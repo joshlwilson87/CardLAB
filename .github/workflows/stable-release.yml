@@ -1,0 +1,103 @@
+name: Stable Android release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cardlab-stable-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Validate release and build
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
+          tests/run.sh
+          ./gradlew :app:lintRelease :app:testDebugUnitTest :app:assembleRelease
+      - name: Sign and verify APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CARDLAB_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.CARDLAB_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CARDLAB_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CARDLAB_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!var}" ]]; then
+              echo "::error::Missing CardLAB signing configuration. See UPDATES.md."
+              exit 1
+            fi
+          done
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          version="${GITHUB_REF_NAME#v}"
+          apk="$RUNNER_TEMP/CardLAB-$version.apk"
+          unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/cardlab-keystore.XXXXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          "$tools/zipalign" -c -P 16 4 "$unsigned"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" "$unsigned"
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" | sed -n '1p' > "$RUNNER_TEMP/cardlab-package.txt"
+          grep -F "name='com.cardlab.android'" "$RUNNER_TEMP/cardlab-package.txt"
+          grep -F "versionName='$version'" "$RUNNER_TEMP/cardlab-package.txt"
+      - name: Check signing continuity and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          version="${GITHUB_REF_NAME#v}"
+          apk="$RUNNER_TEMP/CardLAB-$version.apk"
+          signature() {
+            "$tools/apksigner" verify --print-certs "$1" |
+              sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: (.*)$/\1/p' | sort
+          }
+          version_code() {
+            sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\1/p" <<< "$("$tools/aapt" dump badging "$1")"
+          }
+
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')"
+          previous="$(sed -nE '/^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/p' <<< "$releases" | sort -V | tail -n 1)"
+          if [[ -n "$previous" ]]; then
+            newest="$(printf '%s\n' "$previous" "$GITHUB_REF_NAME" | sort -Vu | tail -n 1)"
+            if [[ "$newest" != "$GITHUB_REF_NAME" || "$previous" == "$GITHUB_REF_NAME" ]]; then
+              echo "::error::The tag must be newer than the last stable release."
+              exit 1
+            fi
+            previous_name="CardLAB-${previous#v}.apk"
+            gh release download "$previous" --pattern "$previous_name" --dir "$RUNNER_TEMP"
+            previous_apk="$RUNNER_TEMP/$previous_name"
+            old_signer="$(signature "$previous_apk")"
+            old_code="$(version_code "$previous_apk")"
+            new_code="$(version_code "$apk")"
+            if [[ -z "$old_signer" || "$(signature "$apk")" != "$old_signer" ]]; then
+              echo "::error::The APK signer differs from the last stable release."
+              exit 1
+            fi
+            if [[ -z "$new_code" || -z "$old_code" ]] || (( new_code <= old_code )); then
+              echo "::error::Increment versionCode for every stable release."
+              exit 1
+            fi
+          fi
+          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --latest --notes-file RELEASE-NOTES.md --title "CardLAB $version"

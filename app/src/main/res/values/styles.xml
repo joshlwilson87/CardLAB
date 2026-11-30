@@ -1,0 +1,1 @@
+<resources><style name="Theme.CardLab" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/cardlab_yellow</item></style></resources>

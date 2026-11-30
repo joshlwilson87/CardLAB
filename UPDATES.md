@@ -1,0 +1,20 @@
+# CardLAB updates and stable releases
+
+CardLAB checks the latest stable GitHub Release for `joshlwilson87/CardLAB` on launch, with a six-hour throttle per installed version code. Settings also offers a manual check, the installed version, the current status, and the last successful verification time. An update offer includes release notes. CardLAB downloads the APK privately, verifies its package, version and signing certificates against the installation, and hands it to Android's installer on request. An interrupted download can be restarted. Temporary files are removed after cancellation, installation, discard, or the next process launch.
+
+## Signing and publishing
+
+Keep one persistent signing key under repository-owner custody, with a secure backup. Configure these GitHub Actions repository secrets at **Settings → Secrets and variables → Actions**.
+
+| Secret | Value |
+| --- | --- |
+| `CARDLAB_KEYSTORE_BASE64` | Base64 of the persistent PKCS#12 or JKS keystore |
+| `CARDLAB_STORE_PASSWORD` | Keystore password |
+| `CARDLAB_KEY_ALIAS` | Alias of the release key |
+| `CARDLAB_KEY_PASSWORD` | Release key password |
+
+If creating a new key, run `keytool -genkeypair -keystore cardlab-release.p12 -storetype PKCS12 -alias cardlab -keyalg RSA -keysize 3072 -validity 10000` in a private directory outside the checkout. Enter the password at the prompt. PKCS#12 uses the same password for the key and keystore. Pipe the encoded keystore directly to `gh secret set CARDLAB_KEYSTORE_BASE64 --repo joshlwilson87/CardLAB` with a GitHub identity authorized to manage Actions secrets. Never commit or paste the keystore or passwords into comments or chat.
+
+Set the app's `versionName` to the new version and increment `versionCode`. Update `RELEASE-NOTES.md`, then tag the tested commit `vX.Y.Z` and push the tag. The stable workflow validates the version and builds, lints, signs and verifies the APK. After the first release, it compares the signer and version code with the previous stable APK. The workflow publishes exactly one stable asset named `CardLAB-X.Y.Z.apk`. Debug builds and prereleases are separate from this workflow.
+
+After a successful first publish, the download URL will be [CardLAB-0.1.0.apk](https://github.com/joshlwilson87/CardLAB/releases/download/v0.1.0/CardLAB-0.1.0.apk).

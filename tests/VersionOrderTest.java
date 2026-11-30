@@ -1,0 +1,2 @@
+import com.cardlab.android.VersionOrder;
+public class VersionOrderTest {public static void main(String[] args){if(VersionOrder.compare("0.10.0","0.9.9")<=0||VersionOrder.compare("1.0.0","1.0.0")!=0||VersionOrder.compare("0.1.0","0.2.0")>=0||VersionOrder.valid("1.0.0-beta")||VersionOrder.valid("01.0.0")||VersionOrder.valid("9999999999.0.0"))throw new AssertionError();System.out.println("6 version checks passed");}}

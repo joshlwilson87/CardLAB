@@ -1,0 +1,43 @@
+package com.cardlab.android
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+val Butter = Color(0xFFFFDF70)
+val Coral = Color(0xFFF47B67)
+val Mint = Color(0xFFC5E4D9)
+val Ink = Color(0xFF25252D)
+val Cream = Color(0xFFFFF8E9)
+private val Light = lightColorScheme(primary=Ink,onPrimary=Cream,primaryContainer=Butter,onPrimaryContainer=Ink,secondaryContainer=Color(0xFFF6B5A8),onSecondaryContainer=Ink,tertiaryContainer=Mint,onTertiaryContainer=Ink,background=Cream,onBackground=Ink,surface=Cream,onSurface=Ink,surfaceVariant=Color(0xFFF0E8D8),onSurfaceVariant=Color(0xFF514B43))
+private val Dark = darkColorScheme(primary=Butter,onPrimary=Ink,primaryContainer=Butter,onPrimaryContainer=Ink,secondaryContainer=Color(0xFFF6B5A8),onSecondaryContainer=Ink,tertiaryContainer=Mint,onTertiaryContainer=Ink,background=Ink,onBackground=Cream,surface=Ink,onSurface=Cream,surfaceVariant=Color(0xFF36363F),onSurfaceVariant=Color(0xFFE4DCCD))
+@Composable fun CardLabTheme(content: @Composable () -> Unit) {
+ val base = Typography()
+ MaterialTheme(colorScheme=if(isSystemInDarkTheme()) Dark else Light, typography=base.copy(headlineLarge=base.headlineLarge.copy(fontWeight=FontWeight.ExtraBold),headlineMedium=base.headlineMedium.copy(fontWeight=FontWeight.Bold),titleLarge=base.titleLarge.copy(fontWeight=FontWeight.Bold)),shapes=Shapes(medium=RoundedCornerShape(16.dp),large=RoundedCornerShape(24.dp)),content=content)
+}
+@Composable fun BrandHeader() {
+ Row(verticalAlignment=Alignment.CenterVertically) {
+  Image(painterResource(R.drawable.cardlab_mark),contentDescription=null,modifier=Modifier.size(64.dp))
+  Column {
+   Text(buildAnnotatedString { append("Card"); withStyle(SpanStyle(color=if(isSystemInDarkTheme()) Coral else Color(0xFFB84432))) { append("LAB") } },style=MaterialTheme.typography.headlineLarge)
+   Text("Little cards. Big possibilities.",style=MaterialTheme.typography.bodySmall)
+  }
+ }
+}
+@Composable fun ActionTile(title:String, subtitle:String, color:Color, onClick:()->Unit, modifier:Modifier=Modifier) {
+ Card(onClick=onClick,modifier=modifier,colors=CardDefaults.cardColors(containerColor=color,contentColor=Ink),shape=RoundedCornerShape(24.dp)) {
+  Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) { Text(title,style=MaterialTheme.typography.titleLarge); Text(subtitle,style=MaterialTheme.typography.bodyMedium) }
+ }
+}

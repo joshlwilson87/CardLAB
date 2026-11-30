@@ -1,0 +1,148 @@
+package com.cardlab.android.nfc;
+
+import dev.dovie.yotocopy.TagMemory;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+
+public final class CardWriteTest {
+    private static final byte[] MESSAGE = Payload.candidate("Personal");
+    private static final byte[] OTHER = Payload.candidate("Other");
+    private static final String UID = "ONE";
+    private static int checks;
+
+    private static final class FakeTag implements CardWrite.Transport {
+        private byte[] memory = new byte[48];
+        private final byte[] header = new byte[16];
+        private final byte[] config = new byte[16];
+        private int writes;
+        private int failOn = -1;
+        private boolean corruptReadback;
+
+        FakeTag() {
+            config[3] = (byte) 255;
+        }
+
+        public byte[] read(int page) {
+            return (page == 0 ? header : config).clone();
+        }
+
+        public byte[] memory() {
+            byte[] copy = memory.clone();
+            if (corruptReadback && writes > 0) copy[47] ^= 1;
+            return copy;
+        }
+
+        public void write(int page, byte[] bytes) throws IOException {
+            require(page >= 3 && page <= 15 && bytes.length == 4);
+            writes++;
+            if (page == 3) {
+                require(Arrays.equals(Arrays.copyOfRange(header, 12, 16), new byte[4]));
+                System.arraycopy(bytes, 0, header, 12, 4);
+            } else {
+                System.arraycopy(bytes, 0, memory, (page - 4) * 4, 4);
+            }
+            if (writes == failOn) throw new IOException("Simulated lost acknowledgement");
+        }
+    }
+
+    private static final class Session {
+        private final AtomicReference<CardWrite.Permission> offer = new AtomicReference<>();
+        private final AtomicReference<CardWrite.Permission> retry = new AtomicReference<>();
+
+        CardWrite.Result run(FakeTag tag, String uid, byte[] payload, boolean donor,
+                             boolean protectedSource, CardWrite.Permission accepted, BooleanSupplier active)
+                throws IOException {
+            return CardWrite.run(tag, uid, payload, protectedSource, donor, accepted, retry.get(), active,
+                    memory -> Arrays.equals(memory, Payload.pack(OTHER)), offer::set, retry::set);
+        }
+
+        CardWrite.Result run(FakeTag tag) throws IOException {
+            return run(tag, UID, MESSAGE, true, false, null, () -> true);
+        }
+    }
+
+    private static void require(boolean condition) {
+        if (!condition) throw new AssertionError("Check " + (checks + 1));
+        checks++;
+    }
+
+    private interface Attempt { void run() throws IOException; }
+
+    private static void rejects(Attempt attempt) {
+        try {
+            attempt.run();
+            throw new AssertionError("Expected card rejection");
+        } catch (IOException | IllegalArgumentException expected) {
+            checks++;
+        }
+    }
+
+    public static void main(String[] args) throws IOException {
+        FakeTag blank = new FakeTag();
+        require(new Session().run(blank) == CardWrite.Result.VERIFIED);
+        require(blank.writes == 14 && Arrays.equals(blank.memory, Payload.pack(MESSAGE)));
+        require(Arrays.equals(Arrays.copyOfRange(blank.header, 12, 16), TagMemory.CC));
+        require(new Session().run(blank) == CardWrite.Result.VERIFIED && blank.writes == 14);
+
+        FakeTag locked = new FakeTag();
+        locked.header[10] = 1;
+        rejects(() -> new Session().run(locked));
+        require(locked.writes == 0);
+        FakeTag password = new FakeTag();
+        password.config[3] = 4;
+        rejects(() -> new Session().run(password));
+        require(password.writes == 0);
+        FakeTag source = new FakeTag();
+        rejects(() -> new Session().run(source, UID, MESSAGE, true, true, null, () -> true));
+        require(source.writes == 0);
+
+        FakeTag overwrite = new FakeTag();
+        overwrite.memory = Payload.pack(OTHER);
+        System.arraycopy(TagMemory.CC, 0, overwrite.header, 12, 4);
+        Session session = new Session();
+        rejects(() -> session.run(overwrite, UID, MESSAGE, false, false, null, () -> true));
+        require(session.run(overwrite) == CardWrite.Result.CONFIRM_OVERWRITE);
+        CardWrite.Permission accepted = session.offer.get();
+        require(session.run(overwrite, "TWO", MESSAGE, true, false, accepted, () -> true)
+                == CardWrite.Result.CONFIRM_OVERWRITE);
+        require(overwrite.writes == 0);
+        overwrite.memory[47] = 1;
+        rejects(() -> session.run(overwrite, UID, MESSAGE, true, false, accepted, () -> true));
+        overwrite.memory[47] = 0;
+        require(session.run(overwrite, UID, MESSAGE, true, false, accepted, () -> true) == CardWrite.Result.VERIFIED);
+        require(overwrite.writes == 13);
+
+        for (int pageAttempt = 1; pageAttempt <= 14; pageAttempt++) {
+            FakeTag intermittent = new FakeTag();
+            intermittent.failOn = pageAttempt;
+            Session recovery = new Session();
+            rejects(() -> recovery.run(intermittent));
+            require(intermittent.writes == pageAttempt);
+            FakeTag otherTag = new FakeTag();
+            rejects(() -> recovery.run(otherTag, "TWO", MESSAGE, true, false, null, () -> true));
+            rejects(() -> recovery.run(otherTag, UID, OTHER, true, false, null, () -> true));
+            require(otherTag.writes == 0);
+            require(recovery.run(intermittent) == CardWrite.Result.VERIFIED);
+            require(Arrays.equals(intermittent.memory, Payload.pack(MESSAGE)));
+        }
+
+        FakeTag cancel = new FakeTag();
+        Session stopped = new Session();
+        rejects(() -> stopped.run(cancel, UID, MESSAGE, true, false, null, () -> false));
+        require(cancel.writes == 0 && stopped.retry.get() == null);
+        rejects(() -> stopped.run(cancel, UID, MESSAGE, true, false, null, () -> cancel.writes < 2));
+        require(cancel.writes == 2 && stopped.retry.get() != null);
+        require(stopped.run(cancel) == CardWrite.Result.VERIFIED);
+
+        FakeTag mismatch = new FakeTag();
+        mismatch.corruptReadback = true;
+        Session failed = new Session();
+        rejects(() -> failed.run(mismatch));
+        require(failed.retry.get() != null);
+        mismatch.corruptReadback = false;
+        require(failed.run(mismatch) == CardWrite.Result.VERIFIED);
+        System.out.println(checks + " NFC transport and policy assertions passed");
+    }
+}

@@ -1,0 +1,29 @@
+package com.cardlab.android
+
+import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.util.concurrent.atomic.AtomicBoolean
+
+class CardLabApp : Application(), ImageLoaderFactory {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val scanning = AtomicBoolean()
+    val updates by lazy { Updates(this) }
+    private val artwork by lazy {
+        ImageLoader.Builder(this).diskCache {
+            DiskCache.Builder().directory(cacheDir.resolve("playlist-artwork")).build()
+        }.build()
+    }
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    val yoto by lazy {
+        YotoClient(this) {
+            artwork.memoryCache?.clear()
+            artwork.diskCache?.clear()
+        }
+    }
+    override fun newImageLoader(): ImageLoader = artwork
+}

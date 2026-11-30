@@ -1,0 +1,87 @@
+package com.cardlab.android
+
+import android.graphics.*
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import kotlin.math.*
+
+object StudioLayerRenderer {
+    fun draw(canvas: Canvas, design: StudioDesign, images: Map<String, Bitmap>,
+             back: Boolean = false, cuttingBorder: Boolean = true) {
+        val d = design.dimensions
+        val w = StudioGeometry.points(d.printWidth)
+        val h = StudioGeometry.points(d.printHeight)
+        val radius = StudioGeometry.points(d.printRadius).coerceAtMost(min(w,h)/2)
+        val outline = Path().apply { addRoundRect(RectF(0f,0f,w,h),radius,radius,Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(outline)
+        canvas.drawColor(design.background)
+        for(layer in if(back) design.backLayers.orEmpty() else design.layers) {
+            val lw=layer.width*w; val lh=layer.height*h
+            canvas.save()
+            canvas.translate(layer.x*w,layer.y*h)
+            canvas.rotate(layer.rotation,lw/2,lh/2)
+            val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                color=layer.color
+                alpha=(Color.alpha(layer.color)*layer.opacity).roundToInt()
+            }
+            val rect=RectF(0f,0f,lw,lh)
+            when(layer.kind) {
+                StudioLayerKind.RECTANGLE -> {
+                    val r=(layer.radius*w).coerceIn(0f,min(lw,lh)/2)
+                    canvas.drawRoundRect(rect,r,r,paint)
+                }
+                StudioLayerKind.ELLIPSE -> canvas.drawOval(rect,paint)
+                StudioLayerKind.LINE -> {
+                    paint.strokeWidth=(layer.radius*w).coerceAtLeast(.5f)
+                    paint.strokeCap=Paint.Cap.ROUND
+                    canvas.drawLine(0f,lh/2,lw,lh/2,paint)
+                }
+                StudioLayerKind.IMAGE -> {
+                    val image=layer.imageRef?.let{images[it]}
+                    if(image!=null) {
+                        val sx=lw/image.width; val sy=lh/image.height
+                        val scale=(if(layer.crop) max(sx,sy) else min(sx,sy))*layer.zoom
+                        val iw=image.width*scale;val ih=image.height*scale
+                        val x=(lw-iw)/2+(iw-lw).coerceAtLeast(0f)*layer.panX.coerceIn(-1f,1f)/2
+                        val y=(lh-ih)/2+(ih-lh).coerceAtLeast(0f)*layer.panY.coerceIn(-1f,1f)/2
+                        paint.alpha=(255*layer.opacity).roundToInt()
+                        canvas.clipRect(rect)
+                        canvas.drawBitmap(image,null,RectF(x,y,x+iw,y+ih),paint)
+                    }
+                }
+                StudioLayerKind.TEXT -> {
+                    val family=when(layer.font) {
+                        StudioFont.SANS -> "sans-serif"
+                        StudioFont.SERIF -> "serif"
+                        StudioFont.MONOSPACE -> "monospace"
+                        StudioFont.CONDENSED -> "sans-serif-condensed"
+                        StudioFont.ROUNDED -> "sans-serif-medium"
+                    }
+                    val style=(if(layer.bold) Typeface.BOLD else 0) or (if(layer.italic) Typeface.ITALIC else 0)
+                    val tp=TextPaint(paint).apply { typeface=Typeface.create(family,style);textSize=layer.fontSize*w }
+                    val alignment=when(layer.align) {
+                        StudioAlign.LEFT -> Layout.Alignment.ALIGN_NORMAL
+                        StudioAlign.CENTER -> Layout.Alignment.ALIGN_CENTER
+                        StudioAlign.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+                    }
+                    fun layout()=StaticLayout.Builder.obtain(layer.text,0,layer.text.length,tp,lw.toInt().coerceAtLeast(1))
+                        .setAlignment(alignment).setIncludePad(false).setEllipsize(TextUtils.TruncateAt.END)
+                        .setMaxLines((lh/tp.textSize).toInt().coerceAtLeast(1)).build()
+                    var text=layout()
+                    while(text.height>lh && tp.textSize>4f){tp.textSize-=.5f;text=layout()}
+                    canvas.clipRect(rect)
+                    canvas.translate(0f,((lh-text.height)/2).coerceAtLeast(0f))
+                    text.draw(canvas)
+                }
+            }
+            canvas.restore()
+        }
+        canvas.restore()
+        if(cuttingBorder && d.bleed>0) canvas.drawPath(outline,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color=Color.BLACK;style=Paint.Style.STROKE;strokeWidth=.6f
+        })
+    }
+}

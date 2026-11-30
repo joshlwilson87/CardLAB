@@ -1,0 +1,107 @@
+package com.cardlab.android
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun StudioDimensionsDialog(initial:CardDimensions,onDismiss:()->Unit,onApply:(CardDimensions)->Unit) {
+    var width by remember { mutableStateOf(initial.width.toString()) }
+    var height by remember { mutableStateOf(initial.height.toString()) }
+    var clearance by remember { mutableStateOf(initial.clearance.toString()) }
+    var radius by remember { mutableStateOf(initial.cornerRadius.toString()) }
+    var bleed by remember { mutableStateOf(initial.bleed.toString()) }
+    val candidate=runCatching {
+        CardDimensions(width.toDouble(),height.toDouble(),clearance.toDouble(),radius.toDouble(),bleed.toDouble())
+            .also{StudioGeometry.pack(listOf(it))}
+    }.getOrNull()
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Card dimensions")},text={
+        Column(Modifier.heightIn(max=460.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Text("Measure the physical blank card in millimetres.")
+            OutlinedTextField(width,{width=it},label={Text("Width (mm)")},singleLine=true)
+            OutlinedTextField(height,{height=it},label={Text("Height (mm)")},singleLine=true)
+            OutlinedTextField(clearance,{clearance=it},label={Text("Edge clearance (mm)")},singleLine=true)
+            OutlinedTextField(radius,{radius=it},label={Text("Card corner radius (mm)")},singleLine=true)
+            OutlinedTextField(bleed,{bleed=it},label={Text("Cutting allowance (mm)")},singleLine=true)
+            if(candidate==null) Text("Enter valid dimensions that fit the printable A4 area.",color=MaterialTheme.colorScheme.error)
+            else {
+                fun mm(v:Double)=String.format(java.util.Locale.ROOT,"%.2f",v)
+                Text("Finished sticker: ${mm(candidate.trimWidth)} × ${mm(candidate.trimHeight)} mm")
+                Text("Printed artwork: ${mm(candidate.printWidth)} × ${mm(candidate.printHeight)} mm")
+            }
+            TextButton(onClick={width="54.0";height="85.6";clearance="0.8";radius="3.0";bleed="1.0"}){Text("Restore standard card")}
+        }
+    },confirmButton={TextButton(enabled=candidate!=null,onClick={candidate?.let(onApply)}){Text("Apply")}},
+        dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}})
+}
+
+@Composable
+fun StudioProjectLibrary(projects:List<StudioDesign>,onNew:()->Unit,onOpen:(StudioDesign)->Unit,
+    onDuplicate:(StudioDesign)->Unit,onDelete:(StudioDesign)->Unit,onPrint:()->Unit,onClose:()->Unit) {
+    var query by remember{mutableStateOf("")}
+    var deleting by remember{mutableStateOf<StudioDesign?>(null)}
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement=Arrangement.spacedBy(10.dp)){
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+            TextButton(onClick=onClose){Text("Back")}
+            Text("Card Studio",style=MaterialTheme.typography.titleLarge)
+            TextButton(onClick=onPrint){Text("Print queue")}
+        }
+        Button(onClick=onNew,modifier=Modifier.fillMaxWidth()){Text("Create a design")}
+        OutlinedTextField(query,{query=it},label={Text("Search saved designs")},singleLine=true,modifier=Modifier.fillMaxWidth())
+        if(projects.isEmpty())Text("Your saved designs will appear here.")
+        for(project in projects.filter{it.title.contains(query,ignoreCase=true)}){
+            Card(Modifier.fillMaxWidth()){
+                Column(Modifier.padding(12.dp)){
+                    Text(project.title,style=MaterialTheme.typography.titleMedium)
+                    Text("${project.dimensions.width} × ${project.dimensions.height} mm")
+                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        TextButton(onClick={onOpen(project)}){Text("Edit")}
+                        TextButton(onClick={onDuplicate(project)}){Text("Duplicate")}
+                        TextButton(onClick={deleting=project}){Text("Delete")}
+                    }
+                }
+            }
+        }
+    }
+    deleting?.let{project->AlertDialog(onDismissRequest={deleting=null},title={Text("Delete design?")},
+        text={Text(project.title)},confirmButton={TextButton(onClick={onDelete(project);deleting=null}){Text("Delete")}},
+        dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}})}
+}
+
+@Composable
+fun StudioQueueScreen(queue:List<StudioPrintItem>,onChange:(List<StudioPrintItem>)->Unit,
+    onExport:()->Unit,onClose:()->Unit,busy:Boolean=false) {
+    val count=queue.sumOf{it.copies}
+    val layout=remember(queue){runCatching{StudioGeometry.pack(queue.flatMap{item->List(item.copies){item.design.dimensions}})}}
+    val pages=layout.getOrNull()?.lastOrNull()?.page?.plus(1)?:0
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement=Arrangement.spacedBy(10.dp)){
+        TextButton(onClick=onClose){Text("Back")}
+        Text("Print queue",style=MaterialTheme.typography.headlineMedium)
+        Text("$count stickers · $pages A4 sheets")
+        if(layout.isFailure)Text("A design does not fit the printable area.",color=MaterialTheme.colorScheme.error)
+        queue.forEachIndexed{index,item->
+            Card(Modifier.fillMaxWidth()){
+                Column(Modifier.padding(12.dp)){
+                    Text(item.design.title,style=MaterialTheme.typography.titleMedium)
+                    Text(if(item.back)"Rear cover" else "Front cover")
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        OutlinedButton(enabled=!busy && item.copies>1,onClick={onChange(queue.mapIndexed{i,v->if(i==index)v.copy(copies=v.copies-1)else v})}){Text("−")}
+                        Text("${item.copies} copies",modifier=Modifier.padding(top=12.dp))
+                        OutlinedButton(enabled=!busy && item.copies<100 && count<200,onClick={onChange(queue.mapIndexed{i,v->if(i==index)v.copy(copies=v.copies+1)else v})}){Text("+")}
+                    }
+                    TextButton(enabled=!busy,onClick={onChange(queue.filterIndexed{i,_->i!=index})}){Text("Remove")}
+                }
+            }
+        }
+        Text("Print at actual size (100%). Check the 50 mm calibration line before cutting.")
+        Button(enabled=!busy && count in 1..200 && layout.isSuccess,onClick=onExport,modifier=Modifier.fillMaxWidth()){
+            Text(if(busy)"Preparing PDF…" else "Export and share PDF")
+        }
+    }
+}

@@ -60,7 +60,12 @@ object StudioLayerRenderer {
                         StudioFont.CONDENSED -> "sans-serif-condensed"
                         StudioFont.ROUNDED -> "sans-serif-medium"
                     }
-                    val style=(if(layer.bold) Typeface.BOLD else 0) or (if(layer.italic) Typeface.ITALIC else 0)
+                    val style=when {
+                        layer.bold && layer.italic -> Typeface.BOLD_ITALIC
+                        layer.bold -> Typeface.BOLD
+                        layer.italic -> Typeface.ITALIC
+                        else -> Typeface.NORMAL
+                    }
                     val tp=TextPaint(paint).apply { typeface=Typeface.create(family,style);textSize=layer.fontSize*w }
                     val alignment=when(layer.align) {
                         StudioAlign.LEFT -> Layout.Alignment.ALIGN_NORMAL

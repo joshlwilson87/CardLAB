@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -93,8 +94,9 @@ fun StudioProjectLibrary(projects:List<StudioDesign>,onNew:()->Unit,onOpen:(Stud
 
 @Composable
 fun StudioQueueScreen(queue:List<StudioPrintItem>,onChange:(List<StudioPrintItem>)->Unit,
-    onExport:()->Unit,onClose:()->Unit,busy:Boolean=false) {
+    onExport:()->Unit,onClose:()->Unit,busy:Boolean=false,images:Map<String,android.graphics.Bitmap> = emptyMap()) {
     val count=queue.sumOf{it.copies}
+    val stickers=remember(queue){queue.flatMap{item->List(item.copies){item}}}
     val layout=remember(queue){runCatching{StudioGeometry.pack(queue.flatMap{item->List(item.copies){item.design.dimensions}})}}
     val pages=layout.getOrNull()?.lastOrNull()?.page?.plus(1)?:0
     var previewPage by remember(queue){mutableStateOf(0)}
@@ -115,13 +117,20 @@ fun StudioQueueScreen(queue:List<StudioPrintItem>,onChange:(List<StudioPrintItem
                 layout.getOrNull().orEmpty().filter{it.page==previewPage}.forEach{p->
                     val pos=Offset(p.x.toFloat()*scale,p.y.toFloat()*scale)
                     val extent=Size(p.width.toFloat()*scale,p.height.toFloat()*scale)
-                    drawRect(Color(0xffffda75),pos,extent)
-                    drawRect(Color.DarkGray,pos,extent,style=Stroke(1f))
+                    val item=stickers[p.index]
+                    val canvas=drawContext.canvas.nativeCanvas
+                    canvas.save()
+                    canvas.translate(pos.x,pos.y)
+                    if(p.rotated){canvas.translate(extent.width,0f);canvas.rotate(90f)}
+                    val factor=scale*25.4f/72f
+                    canvas.scale(factor,factor)
+                    StudioLayerRenderer.draw(canvas,item.design,images,item.back)
+                    canvas.restore()
                 }
                 drawLine(Color.DarkGray,Offset(10f*scale,290f*scale),Offset(60f*scale,290f*scale),strokeWidth=1f)
                 drawRect(Color.Gray,style=Stroke(1f))
             }
-            Text("Layout preview · artwork appears in exported PDF",style=MaterialTheme.typography.bodySmall)
+            Text("Print preview · artwork loads as available",style=MaterialTheme.typography.bodySmall)
         }
         if(layout.isFailure)Text("A design does not fit the printable area.",color=MaterialTheme.colorScheme.error)
         queue.forEachIndexed{index,item->

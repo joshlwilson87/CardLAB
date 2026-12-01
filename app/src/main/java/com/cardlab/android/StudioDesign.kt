@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 enum class StudioLayerKind { TEXT, IMAGE, RECTANGLE, ELLIPSE, LINE }
-enum class StudioFont { SANS, SERIF, MONOSPACE, CONDENSED, ROUNDED }
+enum class StudioFont { SANS, SERIF, MONOSPACE, CONDENSED, ROUNDED, LIGHT, BLACK, HANDWRITTEN, DISPLAY }
 enum class StudioAlign { LEFT, CENTER, RIGHT }
 
 data class StudioLayer(
@@ -55,12 +55,13 @@ data class StudioDesign(
     val title: String, val dimensions: CardDimensions = CardDimensions(),
     val background: Int = 0xffffda75.toInt(), val layers: List<StudioLayer> = emptyList(),
     val backLayers: List<StudioLayer>? = null, val canvaDesignId: String? = null,
-    val canvaEditUrl: String? = null
+    val canvaEditUrl: String? = null,
+    val gradientEnd: Int? = null, val gradientAngle: Float = 90f
 ) {
     fun duplicate() = copy(id=UUID.randomUUID().toString(),canvaDesignId=null,canvaEditUrl=null)
     fun json() = JSONObject().apply {
         put("schema",1);put("id",id);put("playlistId",playlistId ?: JSONObject.NULL);put("title",title)
-        put("background",background);put("dimensions",JSONObject().apply {
+        put("gradientEnd",gradientEnd ?: JSONObject.NULL);put("gradientAngle",gradientAngle);put("background",background);put("dimensions",JSONObject().apply {
             put("width",dimensions.width);put("height",dimensions.height);put("clearance",dimensions.clearance)
             put("cornerRadius",dimensions.cornerRadius);put("bleed",dimensions.bleed)
         })
@@ -78,7 +79,7 @@ data class StudioDesign(
                 CardDimensions(d.getDouble("width"),d.getDouble("height"),d.getDouble("clearance"),
                     d.getDouble("cornerRadius"),d.getDouble("bleed")),o.getInt("background"),
                 layers(o.getJSONArray("layers")),o.optJSONArray("backLayers")?.let{layers(it)},
-                optional("canvaDesignId"),optional("canvaEditUrl"))
+                optional("canvaDesignId"),optional("canvaEditUrl"),if(o.isNull("gradientEnd"))null else o.getInt("gradientEnd"),o.optDouble("gradientAngle",90.0).toFloat())
         }
     }
 }

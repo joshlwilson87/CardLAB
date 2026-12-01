@@ -15,6 +15,10 @@ fun StudioDimensionsDialog(initial:CardDimensions,onDismiss:()->Unit,onApply:(Ca
     var clearance by remember { mutableStateOf(initial.clearance.toString()) }
     var radius by remember { mutableStateOf(initial.cornerRadius.toString()) }
     var bleed by remember { mutableStateOf(initial.bleed.toString()) }
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val prefs=remember{context.getSharedPreferences("studio_dimensions",android.content.Context.MODE_PRIVATE)}
+    var presets by remember{mutableStateOf(prefs.all.keys.sorted())}
+    var presetName by remember{mutableStateOf("")}
     val candidate=runCatching {
         CardDimensions(width.toDouble(),height.toDouble(),clearance.toDouble(),radius.toDouble(),bleed.toDouble())
             .also{StudioGeometry.pack(listOf(it))}
@@ -33,6 +37,15 @@ fun StudioDimensionsDialog(initial:CardDimensions,onDismiss:()->Unit,onApply:(Ca
                 Text("Finished sticker: ${mm(candidate.trimWidth)} × ${mm(candidate.trimHeight)} mm")
                 Text("Printed artwork: ${mm(candidate.printWidth)} × ${mm(candidate.printHeight)} mm")
             }
+            Text("Saved card sizes",style=MaterialTheme.typography.titleMedium)
+            presets.forEach { name ->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                    TextButton(onClick={prefs.getString(name,null)?.split(",")?.takeIf{it.size==5}?.let{v->width=v[0];height=v[1];clearance=v[2];radius=v[3];bleed=v[4]}}){Text(name)}
+                    TextButton(onClick={prefs.edit().remove(name).apply();presets=prefs.all.keys.sorted()}){Text("Remove")}
+                }
+            }
+            OutlinedTextField(presetName,{presetName=it},label={Text("Preset name")},singleLine=true)
+            TextButton(enabled=candidate!=null && presetName.isNotBlank(),onClick={candidate?.let{d->prefs.edit().putString(presetName.trim(),listOf(d.width,d.height,d.clearance,d.cornerRadius,d.bleed).joinToString(",")).apply();presets=prefs.all.keys.sorted();presetName=""}}){Text("Save current dimensions as preset")}
             TextButton(onClick={width="54.0";height="85.6";clearance="0.8";radius="3.0";bleed="1.0"}){Text("Restore standard card")}
         }
     },confirmButton={TextButton(enabled=candidate!=null,onClick={candidate?.let(onApply)}){Text("Apply")}},

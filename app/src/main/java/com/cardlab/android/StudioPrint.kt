@@ -43,8 +43,8 @@ object StudioPrint {
                     bleeds.size==1->"Print at 100%. Cutting allowance: ${bleeds.first()} mm."
                     else->"Print at 100%. Mixed cutting allowances: check project dimensions."
                 }
-                canvas.drawText(instruction,x,StudioGeometry.points(284.0),paint)
-                val y=StudioGeometry.points(288.0)
+                canvas.drawText(instruction,x,StudioGeometry.points(286.0),paint)
+                val y=StudioGeometry.points(290.0)
                 val end=x+StudioGeometry.points(50.0)
                 canvas.drawLine(x,y,end,y,paint)
                 canvas.drawLine(x,y-2,x,y+2,paint);canvas.drawLine(end,y-2,end,y+2,paint)

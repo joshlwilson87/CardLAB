@@ -57,6 +57,8 @@ object StudioPrint {
     suspend fun shareIntent(context:Context,queue:List<StudioPrintItem>,images:Map<String,Bitmap>):Intent =
         withContext(Dispatchers.IO) {
             val dir=File(context.cacheDir,"studio-exports").apply{mkdirs()}
+            val cutoff=System.currentTimeMillis()-7L*24*60*60*1000
+            dir.listFiles()?.filter{it.isFile && it.name.startsWith("CardLAB-") && it.extension=="pdf" && it.lastModified()<cutoff}?.forEach{it.delete()}
             val file=File(dir,"CardLAB-${UUID.randomUUID()}.pdf")
             try {file.outputStream().use{export(queue,images,it)}} catch(e:Exception){file.delete();throw e}
             val uri=FileProvider.getUriForFile(context,context.packageName+".studio",file)

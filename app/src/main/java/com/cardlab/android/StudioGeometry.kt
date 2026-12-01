@@ -22,7 +22,7 @@ object StudioGeometry {
     const val PAGE_HEIGHT = 297.0
     const val MARGIN = 6.0
     const val FOOTER = 8.0
-    const val GAP = 1.5
+    const val GAP = 1.0
     fun points(mm: Double): Float = (mm * 72.0 / 25.4).toFloat()
     // Shelf packing preserves queue order, allows mixed sizes, and prefers the
     // orientation with more columns when starting a new row.

@@ -31,6 +31,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     var dimensions by remember{mutableStateOf(false)}
     var notice by remember{mutableStateOf("")}
     var rename by remember{mutableStateOf(false)}
+    var templates by remember{mutableStateOf(false)}
     val images=remember{mutableStateMapOf<String,Bitmap>()}
     fun task(action:suspend ()->Unit){scope.launch{
         try{error="";action()}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Studio operation failed"}
@@ -83,12 +84,26 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
         },{printing=false},busy,images)
         else if(editor!=null){
             val state=editor!!
-            Row{TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={printing=true}){Text("Print queue")}}
+            Row{TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={templates=true}){Text("Templates")};TextButton(onClick={printing=true}){Text("Print queue")}}
             Box(Modifier.weight(1f)){
                 StudioEditorScreen(state,images,{picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
                     {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},
                     {closeEditor()})
             }
+            if(templates)AlertDialog(onDismissRequest={templates=false},title={Text("Replace front design with template?")},text={
+                Column {
+                    Text("Your current front layers will be replaced. Undo restores them.")
+                    StudioTemplates.names.forEachIndexed{index,name->
+                        TextButton(onClick={
+                            val current=state.design
+                            val artwork=current.layers.firstOrNull{it.kind==StudioLayerKind.IMAGE}?.imageRef
+                            val next=StudioTemplates.create(current.title,artwork,current.playlistId,index)
+                            state.change(current.copy(layers=next.layers,background=next.background,gradientEnd=next.gradientEnd,gradientAngle=next.gradientAngle))
+                            templates=false
+                        }){Text(name)}
+                    }
+                }
+            },confirmButton={TextButton(onClick={templates=false}){Text("Cancel")}})
             if(rename){
                 var title by remember(state.design.id){mutableStateOf(state.design.title)}
                 AlertDialog(onDismissRequest={rename=false},title={Text("Design name")},text={OutlinedTextField(title,{title=it},singleLine=true)},confirmButton={TextButton(enabled=title.isNotBlank(),onClick={state.change(state.design.copy(title=title.trim()));rename=false}){Text("Apply")}},dismissButton={TextButton(onClick={rename=false}){Text("Cancel")}})

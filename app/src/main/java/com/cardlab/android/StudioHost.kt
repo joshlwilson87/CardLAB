@@ -38,8 +38,9 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     fun task(action:suspend ()->Unit){scope.launch{
         try{error="";action()}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Studio operation failed"}
     }}
-    suspend fun load(design:StudioDesign){
-        for(ref in (design.layers+design.backLayers.orEmpty()).mapNotNull{it.imageRef}.distinct()){
+    suspend fun load(design:StudioDesign,back:Boolean?=null){
+        val layers=when(back){true->design.backLayers.orEmpty();false->design.layers;null->design.layers+design.backLayers.orEmpty()}
+        for(ref in layers.mapNotNull{it.imageRef}.distinct()){
             if(images.containsKey(ref))continue
             val bitmap=if(ref.startsWith("local:"))store.loadLocal(ref) else if(ref.startsWith("https://")){
                 store.loadArtwork(ref) ?: run {
@@ -54,7 +55,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     }
     LaunchedEffect(Unit){try{projects=store.list();queue=store.loadQueue();store.recoveryNotice?.let{notice=it};queueReady=true}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Cannot load projects or print queue"}}
     LaunchedEffect(queue,queueReady){if(queueReady){try{store.saveQueue(queue)}catch(e:CancellationException){throw e}catch(e:Exception){error="Print queue could not be saved"}}}
-    LaunchedEffect(printing,queue){if(printing){try{queue.forEach{load(it.design)}}catch(e:CancellationException){throw e}catch(e:Exception){error="Some preview artwork could not be loaded"}}}
+    LaunchedEffect(printing,queue){if(printing){try{queue.forEach{load(it.design,it.back)}}catch(e:CancellationException){throw e}catch(e:Exception){error="Some preview artwork could not be loaded"}}}
     LaunchedEffect(editor?.design){editor?.design?.let{try{load(it)}catch(e:CancellationException){throw e}catch(e:Exception){error="Some artwork could not be loaded"}}}
     LaunchedEffect(editor?.design){
         val draft=editor?.design ?: return@LaunchedEffect
@@ -81,10 +82,11 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
         if(!queueReady){TextButton(onClick=onClose){Text("Back")};if(error.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())}
         else if(printing)StudioQueueScreen(queue,{queue=it},{
             if(!busy){busy=true;task{try{
-                queue.forEach{load(it.design)}
-                val refs=queue.flatMap{if(it.back)it.design.backLayers.orEmpty() else it.design.layers}.mapNotNull{it.imageRef}
+                val snapshot=queue.toList()
+                snapshot.forEach{load(it.design,it.back)}
+                val refs=snapshot.flatMap{if(it.back)it.design.backLayers.orEmpty() else it.design.layers}.mapNotNull{it.imageRef}
                 check(refs.all{images.containsKey(it)}){"Some artwork is unavailable. Reconnect or replace the image."}
-                context.startActivity(StudioPrint.shareIntent(context,queue,images.toMap()))
+                context.startActivity(StudioPrint.shareIntent(context,snapshot,images.filterKeys{it in refs}))
             }finally{busy=false}}}
         },{printing=false},busy,images)
         else if(closing){LinearProgressIndicator(Modifier.fillMaxWidth())}

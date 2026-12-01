@@ -52,7 +52,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
             if(bitmap!=null)images[ref]=bitmap
         }
     }
-    LaunchedEffect(Unit){try{projects=store.list();queue=store.loadQueue();queueReady=true}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Cannot load projects or print queue"}}
+    LaunchedEffect(Unit){try{projects=store.list();queue=store.loadQueue();store.recoveryNotice?.let{notice=it};queueReady=true}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Cannot load projects or print queue"}}
     LaunchedEffect(queue,queueReady){if(queueReady){try{store.saveQueue(queue)}catch(e:CancellationException){throw e}catch(e:Exception){error="Print queue could not be saved"}}}
     LaunchedEffect(printing,queue){if(printing){try{queue.forEach{load(it.design)}}catch(e:CancellationException){throw e}catch(e:Exception){error="Some preview artwork could not be loaded"}}}
     LaunchedEffect(editor?.design){editor?.design?.let{try{load(it)}catch(e:CancellationException){throw e}catch(e:Exception){error="Some artwork could not be loaded"}}}

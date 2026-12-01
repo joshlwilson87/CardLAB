@@ -39,6 +39,10 @@ class StudioEditorState(initial:StudioDesign) {
         val layer=StudioLayer(kind=kind,text=if(kind==StudioLayerKind.TEXT)"Your text" else "",imageRef=imageRef)
         replace(layers+layer);select(layer.id)
     }
+    fun decorate(symbol:String){
+        val layer=StudioLayer(kind=StudioLayerKind.TEXT,text=symbol,x=.32f,y=.3f,width=.36f,height=.25f,fontSize=.26f,bold=false)
+        replace(layers+layer);select(layer.id)
+    }
     fun edit(transform:(StudioLayer)->StudioLayer){val id=selectedId?:return;replace(layers.map{if(it.id==id)transform(it)else it})}
     fun remove(){val s=selected?:return;if(s.locked)return;replace(layers.filterNot{it.id==s.id});selectedId=null}
     fun duplicate(){val s=selected?:return;val copy=s.copy(id=UUID.randomUUID().toString(),x=s.x+.03f,y=s.y+.03f,locked=false);replace(layers+copy);select(copy.id)}

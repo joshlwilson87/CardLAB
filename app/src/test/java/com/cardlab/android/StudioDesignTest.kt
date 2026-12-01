@@ -1,0 +1,28 @@
+package com.cardlab.android
+import org.junit.Assert.*
+import org.junit.Test
+import org.json.JSONObject
+class StudioDesignTest {
+    @Test fun roundTrip(){
+        val original=StudioTemplates.create("Stories","https://example.com/art.png","playlist",4)
+            .copy(dimensions=CardDimensions(53.0,85.0),gradientEnd=0xff123456.toInt(),gradientAngle=135f,
+                backLayers=listOf(StudioLayer(kind=StudioLayerKind.TEXT,text="Rear")),canvaDesignId="design",canvaEditUrl="https://www.canva.com/design/design/edit")
+        assertEquals(original,StudioDesign.read(JSONObject(original.json().toString())))
+    }
+    @Test fun duplicateDoesNotReuseCanvaDesign(){
+        val original=StudioTemplates.create("Test",null).copy(canvaDesignId="d",canvaEditUrl="https://www.canva.com/design/d/edit")
+        val copy=original.duplicate()
+        assertNotEquals(original.id,copy.id);assertNull(copy.canvaDesignId);assertNull(copy.canvaEditUrl);assertEquals(original.layers,copy.layers)
+    }
+    @Test fun legacyProjectWithoutGradient(){
+        val original=StudioTemplates.create("Test",null)
+        val json=original.json();json.remove("gradientEnd");json.remove("gradientAngle")
+        assertEquals(original,StudioDesign.read(json))
+    }
+    @Test fun everyTemplateRoundTrips(){
+        StudioTemplates.names.indices.forEach{index->
+            val design=StudioTemplates.create("Test","https://example.com/image.png",style=index)
+            assertTrue(design.layers.isNotEmpty());assertEquals(design,StudioDesign.read(JSONObject(design.json().toString())))
+        }
+    }
+}

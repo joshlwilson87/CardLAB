@@ -20,13 +20,18 @@ data class StudioPlacement(val index: Int, val page: Int, val x: Double, val y: 
 object StudioGeometry {
     const val PAGE_WIDTH = 210.0
     const val PAGE_HEIGHT = 297.0
-    const val MARGIN = 10.0
-    const val FOOTER = 5.0
+    const val MARGIN = 6.0
+    const val FOOTER = 8.0
     const val GAP = 2.0
     fun points(mm: Double): Float = (mm * 72.0 / 25.4).toFloat()
     // Shelf packing preserves queue order, allows mixed sizes, and prefers the
     // orientation with more columns when starting a new row.
     fun pack(cards: List<CardDimensions>): List<StudioPlacement> {
+        val portrait = packShelves(cards, false)
+        val landscape = packShelves(cards, true)
+        return if ((landscape.lastOrNull()?.page ?: 0) < (portrait.lastOrNull()?.page ?: 0)) landscape else portrait
+    }
+    private fun packShelves(cards: List<CardDimensions>, preferRotated: Boolean): List<StudioPlacement> {
         var page = 0
         var x = MARGIN
         var y = MARGIN
@@ -39,6 +44,8 @@ object StudioGeometry {
             fun choose() = orientations.filter { (w,h,_) ->
                 x+w <= right+1e-7 && y+maxOf(h,rowHeight) <= bottom+1e-7
             }.maxWithOrNull(compareBy<Triple<Double,Double,Boolean>> {
+                if (it.third == preferRotated) 1 else 0
+            }.thenBy {
                 kotlin.math.floor((right-x+GAP)/(it.first+GAP))
             }.thenBy { -it.second })
             var selected = choose()

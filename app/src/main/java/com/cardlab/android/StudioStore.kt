@@ -20,6 +20,13 @@ class StudioStore(context: Context) {
     private val root=File(app.filesDir,"studio").apply{mkdirs()}
     private val projects=File(root,"projects").apply{mkdirs()}
     private val assets=File(root,"assets").apply{mkdirs()}
+    @Volatile var recoveryNotice:String?=null
+        private set
+    private fun quarantine(file:File){
+        val target=File(file.parentFile,file.name+".corrupt-"+UUID.randomUUID())
+        if(!file.renameTo(target))throw IOException("Cannot preserve damaged Studio file")
+        recoveryNotice="A damaged Studio file was preserved separately. Other designs remain available."
+    }
     private fun safeId(id:String):String=UUID.fromString(id).toString()
     suspend fun save(design:StudioDesign)=diskLock.withLock { withContext(Dispatchers.IO) {
         val file=AtomicFile(File(projects,safeId(design.id)+".json"))
@@ -30,7 +37,7 @@ class StudioStore(context: Context) {
     }
     suspend fun list():List<StudioDesign> = diskLock.withLock { withContext(Dispatchers.IO) {
         projects.listFiles{f->f.extension=="json"}.orEmpty().sortedByDescending{it.lastModified()}
-            .map{StudioDesign.read(JSONObject(AtomicFile(it).readFully().toString(Charsets.UTF_8)))}
+            .mapNotNull{file->try{StudioDesign.read(JSONObject(AtomicFile(file).readFully().toString(Charsets.UTF_8)))}catch(e:Exception){quarantine(file);null}}
     }
     }
     suspend fun saveQueue(queue:List<StudioPrintItem>)=diskLock.withLock { withContext(Dispatchers.IO) {
@@ -45,11 +52,13 @@ class StudioStore(context: Context) {
     suspend fun loadQueue():List<StudioPrintItem> = diskLock.withLock { withContext(Dispatchers.IO) {
         val file=AtomicFile(File(root,"queue.json"))
         if(!file.baseFile.exists()) return@withContext emptyList()
+        try {
         val rows=org.json.JSONArray(file.readFully().toString(Charsets.UTF_8))
         (0 until rows.length()).map { i ->
             val row=rows.getJSONObject(i)
             StudioPrintItem(StudioDesign.read(row.getJSONObject("design")),row.getBoolean("back"),row.getInt("copies"))
         }.also { require(it.sumOf{item->item.copies}<=200) }
+        }catch(e:Exception){quarantine(file.baseFile);emptyList()}
     }
     }
     suspend fun delete(id:String)=diskLock.withLock { withContext(Dispatchers.IO) {

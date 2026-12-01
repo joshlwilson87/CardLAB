@@ -11,24 +11,29 @@ import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class StudioStore(context: Context) {
+    companion object { private val diskLock=Mutex() }
     private val app=context.applicationContext
     private val root=File(app.filesDir,"studio").apply{mkdirs()}
     private val projects=File(root,"projects").apply{mkdirs()}
     private val assets=File(root,"assets").apply{mkdirs()}
     private fun safeId(id:String):String=UUID.fromString(id).toString()
-    suspend fun save(design:StudioDesign)=withContext(Dispatchers.IO) {
+    suspend fun save(design:StudioDesign)=diskLock.withLock { withContext(Dispatchers.IO) {
         val file=AtomicFile(File(projects,safeId(design.id)+".json"))
         val stream=file.startWrite()
         try {stream.write(design.json().toString().toByteArray(Charsets.UTF_8));file.finishWrite(stream)}
         catch(e:Exception){file.failWrite(stream);throw e}
     }
-    suspend fun list():List<StudioDesign> = withContext(Dispatchers.IO) {
+    }
+    suspend fun list():List<StudioDesign> = diskLock.withLock { withContext(Dispatchers.IO) {
         projects.listFiles{f->f.extension=="json"}.orEmpty().sortedByDescending{it.lastModified()}
             .map{StudioDesign.read(JSONObject(AtomicFile(it).readFully().toString(Charsets.UTF_8)))}
     }
-    suspend fun saveQueue(queue:List<StudioPrintItem>)=withContext(Dispatchers.IO) {
+    }
+    suspend fun saveQueue(queue:List<StudioPrintItem>)=diskLock.withLock { withContext(Dispatchers.IO) {
         val rows=org.json.JSONArray()
         queue.forEach { rows.put(JSONObject().put("design",it.design.json()).put("back",it.back).put("copies",it.copies)) }
         val file=AtomicFile(File(root,"queue.json"))
@@ -36,7 +41,8 @@ class StudioStore(context: Context) {
         try {stream.write(rows.toString().toByteArray(Charsets.UTF_8));file.finishWrite(stream)}
         catch(e:Exception){file.failWrite(stream);throw e}
     }
-    suspend fun loadQueue():List<StudioPrintItem> = withContext(Dispatchers.IO) {
+    }
+    suspend fun loadQueue():List<StudioPrintItem> = diskLock.withLock { withContext(Dispatchers.IO) {
         val file=AtomicFile(File(root,"queue.json"))
         if(!file.baseFile.exists()) return@withContext emptyList()
         val rows=org.json.JSONArray(file.readFully().toString(Charsets.UTF_8))
@@ -45,8 +51,10 @@ class StudioStore(context: Context) {
             StudioPrintItem(StudioDesign.read(row.getJSONObject("design")),row.getBoolean("back"),row.getInt("copies"))
         }.also { require(it.sumOf{item->item.copies}<=200) }
     }
-    suspend fun delete(id:String)=withContext(Dispatchers.IO) {
+    }
+    suspend fun delete(id:String)=diskLock.withLock { withContext(Dispatchers.IO) {
         AtomicFile(File(projects,safeId(id)+".json")).delete()
+    }
     }
     // Copy selected images into app-owned storage, so designs survive URI permission expiry.
     suspend fun importImage(uri:Uri):String=withContext(Dispatchers.IO) {
@@ -75,11 +83,12 @@ class StudioStore(context: Context) {
     suspend fun loadArtwork(ref:String):Bitmap?=withContext(Dispatchers.IO) {
         BitmapFactory.decodeFile(artworkFile(ref).absolutePath)
     }
-    suspend fun saveArtwork(ref:String,bitmap:Bitmap)=withContext(Dispatchers.IO) {
+    suspend fun saveArtwork(ref:String,bitmap:Bitmap)=diskLock.withLock { withContext(Dispatchers.IO) {
         val file=AtomicFile(artworkFile(ref))
         val stream=file.startWrite()
         try {check(bitmap.compress(Bitmap.CompressFormat.PNG,100,stream));file.finishWrite(stream)}
         catch(e:Exception){file.failWrite(stream);throw e}
+    }
     }
     suspend fun loadLocal(ref:String):Bitmap?=withContext(Dispatchers.IO) {
         if(!ref.startsWith("local:")) return@withContext null

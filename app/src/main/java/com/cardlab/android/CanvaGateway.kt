@@ -35,6 +35,25 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
         require(url.isHttps && (url.host=="canva.com" || url.host.endsWith(".canva.com")) && url.username.isEmpty() && url.password.isEmpty())
         return Design(result.getString("id"),url.toString())
     }
+    suspend fun download(downloadId:String,dimensions:CardDimensions):ByteArray=withContext(Dispatchers.IO){
+        val url=base.newBuilder().addPathSegment("downloads").addPathSegment(downloadId).build()
+        val token=session();require(token.isNotBlank())
+        val request=Request.Builder().url(url).header("Authorization","Bearer "+token).build()
+        http.newCall(request).execute().use{r->
+            if(!r.isSuccessful)throw IOException("Artwork download HTTP "+r.code)
+            val body=r.body ?: throw IOException("Empty artwork")
+            if(body.contentType()?.let{it.type=="image" && it.subtype=="png"}!=true)throw IOException("Expected PNG artwork")
+            val source=body.source()
+            if(source.request(25L*1024*1024+1))throw IOException("Artwork exceeds 25 MiB")
+            val bytes=source.readByteArray()
+            val signature=byteArrayOf(137.toByte(),80,78,71,13,10,26,10)
+            if(bytes.size<24 || !bytes.copyOfRange(0,8).contentEquals(signature))throw IOException("Invalid PNG")
+            val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
+            if(!CanvaGeometry.matches(dimensions,options.outWidth,options.outHeight) || options.outWidth>8000 || options.outHeight>8000 || options.outWidth.toLong()*options.outHeight>25000000)throw IOException("Artwork dimensions do not match card")
+            bytes
+        }
+    }
     suspend fun export(designId:String):String{
         val job=call("designs",designId,"exports",body=JSONObject().put("format","png")).getString("jobId")
         repeat(60){

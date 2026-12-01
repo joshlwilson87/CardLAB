@@ -28,6 +28,23 @@ class StudioStore(context: Context) {
         projects.listFiles{f->f.extension=="json"}.orEmpty().sortedByDescending{it.lastModified()}
             .map{StudioDesign.read(JSONObject(AtomicFile(it).readFully().toString(Charsets.UTF_8)))}
     }
+    suspend fun saveQueue(queue:List<StudioPrintItem>)=withContext(Dispatchers.IO) {
+        val rows=org.json.JSONArray()
+        queue.forEach { rows.put(JSONObject().put("design",it.design.json()).put("back",it.back).put("copies",it.copies)) }
+        val file=AtomicFile(File(root,"queue.json"))
+        val stream=file.startWrite()
+        try {stream.write(rows.toString().toByteArray(Charsets.UTF_8));file.finishWrite(stream)}
+        catch(e:Exception){file.failWrite(stream);throw e}
+    }
+    suspend fun loadQueue():List<StudioPrintItem> = withContext(Dispatchers.IO) {
+        val file=AtomicFile(File(root,"queue.json"))
+        if(!file.baseFile.exists()) return@withContext emptyList()
+        val rows=org.json.JSONArray(file.readFully().toString(Charsets.UTF_8))
+        (0 until rows.length()).map { i ->
+            val row=rows.getJSONObject(i)
+            StudioPrintItem(StudioDesign.read(row.getJSONObject("design")),row.getBoolean("back"),row.getInt("copies"))
+        }.also { require(it.sumOf{item->item.copies}<=200) }
+    }
     suspend fun delete(id:String)=withContext(Dispatchers.IO) {
         AtomicFile(File(projects,safeId(id)+".json")).delete()
     }

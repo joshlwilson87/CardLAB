@@ -68,6 +68,19 @@ class StudioStore(context: Context) {
             "local:"+id
         } finally {bitmap.recycle()}
     }
+    private fun artworkFile(ref:String):File {
+        val key=java.security.MessageDigest.getInstance("SHA-256").digest(ref.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
+        return File(assets,"artwork-"+key+".png")
+    }
+    suspend fun loadArtwork(ref:String):Bitmap?=withContext(Dispatchers.IO) {
+        BitmapFactory.decodeFile(artworkFile(ref).absolutePath)
+    }
+    suspend fun saveArtwork(ref:String,bitmap:Bitmap)=withContext(Dispatchers.IO) {
+        val file=AtomicFile(artworkFile(ref))
+        val stream=file.startWrite()
+        try {check(bitmap.compress(Bitmap.CompressFormat.PNG,100,stream));file.finishWrite(stream)}
+        catch(e:Exception){file.failWrite(stream);throw e}
+    }
     suspend fun loadLocal(ref:String):Bitmap?=withContext(Dispatchers.IO) {
         if(!ref.startsWith("local:")) return@withContext null
         BitmapFactory.decodeFile(File(assets,safeId(ref.removePrefix("local:"))+".png").absolutePath)

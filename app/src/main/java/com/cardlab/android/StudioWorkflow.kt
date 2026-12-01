@@ -1,6 +1,11 @@
 package com.cardlab.android
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -92,11 +97,32 @@ fun StudioQueueScreen(queue:List<StudioPrintItem>,onChange:(List<StudioPrintItem
     val count=queue.sumOf{it.copies}
     val layout=remember(queue){runCatching{StudioGeometry.pack(queue.flatMap{item->List(item.copies){item.design.dimensions}})}}
     val pages=layout.getOrNull()?.lastOrNull()?.page?.plus(1)?:0
+    var previewPage by remember(queue){mutableStateOf(0)}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)){
         TextButton(onClick=onClose){Text("Back")}
         Text("Print queue",style=MaterialTheme.typography.headlineMedium)
         Text("$count stickers · $pages A4 sheets")
+        if(pages>0){
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                TextButton(enabled=previewPage>0,onClick={previewPage--}){Text("Previous")}
+                Text("Sheet ${previewPage+1} of $pages")
+                TextButton(enabled=previewPage+1<pages,onClick={previewPage++}){Text("Next")}
+            }
+            Canvas(Modifier.fillMaxWidth().aspectRatio(210f/297f)){
+                val scale=size.width/210f
+                drawRect(Color.White)
+                layout.getOrNull().orEmpty().filter{it.page==previewPage}.forEach{p->
+                    val pos=Offset(p.x.toFloat()*scale,p.y.toFloat()*scale)
+                    val extent=Size(p.width.toFloat()*scale,p.height.toFloat()*scale)
+                    drawRect(Color(0xffffda75),pos,extent)
+                    drawRect(Color.DarkGray,pos,extent,style=Stroke(1f))
+                }
+                drawLine(Color.DarkGray,Offset(10f*scale,290f*scale),Offset(60f*scale,290f*scale),strokeWidth=1f)
+                drawRect(Color.Gray,style=Stroke(1f))
+            }
+            Text("Layout preview · artwork appears in exported PDF",style=MaterialTheme.typography.bodySmall)
+        }
         if(layout.isFailure)Text("A design does not fit the printable area.",color=MaterialTheme.colorScheme.error)
         queue.forEachIndexed{index,item->
             Card(Modifier.fillMaxWidth()){

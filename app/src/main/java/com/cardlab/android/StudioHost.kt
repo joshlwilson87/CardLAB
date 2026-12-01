@@ -48,10 +48,21 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     }
     LaunchedEffect(Unit){try{projects=store.list()}catch(e:Exception){error=e.message?:"Cannot load projects"}}
     LaunchedEffect(editor?.design){editor?.design?.let{try{load(it)}catch(e:CancellationException){throw e}catch(e:Exception){error="Some artwork could not be loaded"}}}
+    LaunchedEffect(editor?.design){
+        val draft=editor?.design ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(700)
+        try { store.save(draft); projects=store.list() }
+        catch(e:CancellationException){throw e}
+        catch(e:Exception){error="Automatic save failed: "+(e.message?:"storage error")}
+    }
+    fun closeEditor(){
+        val draft=editor?.design ?: return
+        task{store.save(draft);projects=store.list();editor=null;notice="Design saved"}
+    }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
         if(uri!=null)task{val ref=store.importImage(uri);editor?.add(StudioLayerKind.IMAGE,ref)}
     }
-    fun back(){when{printing->printing=false;editor!=null->editor=null;else->onClose()}}
+    fun back(){when{printing->printing=false;editor!=null->closeEditor();else->onClose()}}
     BackHandler{back()}
     Column(Modifier.fillMaxSize().safeDrawingPadding()){
         if(notice.isNotEmpty())Text(notice,modifier=Modifier.padding(12.dp))
@@ -70,7 +81,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
             Box(Modifier.weight(1f)){
                 StudioEditorScreen(state,images,{picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
                     {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},
-                    {editor=null})
+                    {closeEditor()})
             }
             if(rename){
                 var title by remember(state.design.id){mutableStateOf(state.design.title)}

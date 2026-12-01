@@ -139,8 +139,29 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     Slider(value=value.coerceIn(range.start,range.endInclusive),onValueChange=change,valueRange=range)
 }
 @Composable private fun StudioColors(selected:Int,change:(Int)->Unit){
+    var custom by remember{mutableStateOf(false)}
     val colors=listOf(0xff24232a,0xffffffff,0xffffda75,0xfff58a78,0xffbcddd3,0xff243256,0xff183e38,0xffe99aaf).map{it.toInt()}
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
         colors.forEach{c->FilterChip(selected=c==selected,onClick={change(c)},label={Box(Modifier.size(18.dp).background(Color(c)))})}
+        OutlinedButton(onClick={custom=true}){Text("Custom") }
+    }
+    if(custom){
+        var hex by remember{mutableStateOf(String.format(java.util.Locale.ROOT,"%06X",selected and 0xffffff))}
+        val parsed=hex.trim().removePrefix("#").takeIf{it.length==6}?.toIntOrNull(16)?.takeIf{it in 0..0xffffff}
+        AlertDialog(onDismissRequest={custom=false},title={Text("Custom colour")},text={
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Box(Modifier.fillMaxWidth().height(44.dp).background(Color((parsed ?: (selected and 0xffffff)) or 0xff000000.toInt())))
+                OutlinedTextField(hex,{hex=it},label={Text("Hex colour (RRGGBB)")},singleLine=true,isError=parsed==null)
+                for((label,shift) in listOf("Red" to 16,"Green" to 8,"Blue" to 0)){
+                    val rgb=parsed ?: (selected and 0xffffff)
+                    Text("$label: "+((rgb shr shift) and 255))
+                    Slider(value=((rgb shr shift) and 255).toFloat(),valueRange=0f..255f,onValueChange={v->
+                        val next=(rgb and (255 shl shift).inv()) or (v.toInt() shl shift)
+                        hex=String.format(java.util.Locale.ROOT,"%06X",next)
+                    })
+                }
+            }
+        },confirmButton={TextButton(enabled=parsed!=null,onClick={parsed?.let{change(it or 0xff000000.toInt())};custom=false}){Text("Apply")}},
+        dismissButton={TextButton(onClick={custom=false}){Text("Cancel")}})
     }
 }

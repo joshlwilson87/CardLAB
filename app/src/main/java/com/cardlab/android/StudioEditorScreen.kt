@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 @Composable
 fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     onImport:()->Unit,onSave:(StudioDesign)->Unit,onQueue:(StudioDesign,Boolean)->Unit,onClose:()->Unit) {
+    var snap by remember{mutableStateOf(true)}
     val design=state.design
     val artworkColors=remember(design.layers,design.backLayers,images.toMap()){
         val refs=(design.layers+design.backLayers.orEmpty()).mapNotNull{it.imageRef}.distinct()
@@ -60,7 +61,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             Canvas(Modifier.widthIn(max=260.dp).fillMaxWidth()
                 .aspectRatio((design.dimensions.printWidth/design.dimensions.printHeight).toFloat())
                 .background(Color.White)
-                .pointerInput(state,state.back) {
+                .pointerInput(state,state.back,snap) {
                     awaitEachGesture {
                         val down=awaitFirstDown(requireUnconsumed=false)
                         state.select(state.hit(down.position.x/size.width,down.position.y/size.height))
@@ -78,7 +79,13 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                                     event.changes.forEach{if(it.positionChanged())it.consume()}
                                 }
                             }while(event.changes.any{it.pressed})
-                        }finally{state.endGesture()}
+                        }finally{
+                            if(snap && state.selected?.locked==false)state.edit{l->
+                                fun near(v:Float,target:Float)=if(kotlin.math.abs(v-target)<.025f)target else v
+                                l.copy(x=near(near(near(l.x,0f),(1f-l.width)/2),1f-l.width),y=near(near(near(l.y,0f),(1f-l.height)/2),1f-l.height))
+                            }
+                            state.endGesture()
+                        }
                     }
                 }) {
                 val c=drawContext.canvas.nativeCanvas
@@ -104,6 +111,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             OutlinedButton(onClick={state.add(StudioLayerKind.ELLIPSE)}){Text("+ Circle")}
             OutlinedButton(onClick={state.add(StudioLayerKind.LINE)}){Text("+ Line")}
         }
+        FilterChip(selected=snap,onClick={snap=!snap},label={Text("Snap to edges and centre")})
         Text("Layers",style=MaterialTheme.typography.titleMedium)
         for(layer in state.layers.asReversed()) {
             FilterChip(selected=state.selectedId==layer.id,onClick={state.select(layer.id)},
@@ -118,6 +126,14 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                 OutlinedButton(enabled=!layer.locked,onClick={state.remove()}){Text("Delete")}
             }
             if(!layer.locked) {
+                Row(Modifier.horizontalScroll(rememberScrollState())){
+                    TextButton(onClick={state.edit{it.copy(x=0f)}}){Text("Left")}
+                    TextButton(onClick={state.edit{it.copy(x=(1f-it.width)/2)}}){Text("Centre")}
+                    TextButton(onClick={state.edit{it.copy(x=1f-it.width)}}){Text("Right")}
+                    TextButton(onClick={state.edit{it.copy(y=0f)}}){Text("Top")}
+                    TextButton(onClick={state.edit{it.copy(y=(1f-it.height)/2)}}){Text("Middle")}
+                    TextButton(onClick={state.edit{it.copy(y=1f-it.height)}}){Text("Bottom")}
+                }
                 if(layer.kind==StudioLayerKind.TEXT){
                     OutlinedTextField(value=layer.text,onValueChange={v->state.edit{it.copy(text=v)}},label={Text("Text")},modifier=Modifier.fillMaxWidth())
                     Row(Modifier.horizontalScroll(rememberScrollState())){

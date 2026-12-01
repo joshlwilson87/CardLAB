@@ -3,8 +3,13 @@ package com.cardlab.android
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -43,16 +48,25 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                 .aspectRatio((design.dimensions.printWidth/design.dimensions.printHeight).toFloat())
                 .background(Color.White)
                 .pointerInput(state,state.back) {
-                    detectTapGestures { p->state.select(state.hit(p.x/size.width,p.y/size.height)) }
-                }
-                .pointerInput(state,state.back) {
-                    try {
-                        detectTransformGestures { centroid,pan,zoom,rotation->
-                            if(state.selected==null)state.select(state.hit(centroid.x/size.width,centroid.y/size.height))
-                            state.move(pan.x/size.width,pan.y/size.height)
-                            if(zoom!=1f || rotation!=0f)state.transform(zoom,rotation)
-                        }
-                    } finally {state.endGesture()}
+                    awaitEachGesture {
+                        val down=awaitFirstDown(requireUnconsumed=false)
+                        state.select(state.hit(down.position.x/size.width,down.position.y/size.height))
+                        state.beginGesture()
+                        try {
+                            do {
+                                val event=awaitPointerEvent()
+                                if(event.changes.any{it.isConsumed})break
+                                val pan=event.calculatePan()
+                                val zoom=event.calculateZoom()
+                                val rotation=event.calculateRotation()
+                                if(pan!=Offset.Zero || zoom!=1f || rotation!=0f){
+                                    state.move(pan.x/size.width,pan.y/size.height)
+                                    if(zoom!=1f || rotation!=0f)state.transform(zoom,rotation)
+                                    event.changes.forEach{if(it.positionChanged())it.consume()}
+                                }
+                            }while(event.changes.any{it.pressed})
+                        }finally{state.endGesture()}
+                    }
                 }) {
                 val c=drawContext.canvas.nativeCanvas
                 c.save()

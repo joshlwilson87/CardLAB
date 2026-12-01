@@ -24,6 +24,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     var projects by remember{mutableStateOf(emptyList<StudioDesign>())}
     var editor by remember{mutableStateOf(seed?.let{StudioEditorState(StudioTemplates.create(it.title,it.artwork,it.id))})}
     var queue by remember{mutableStateOf(emptyList<StudioPrintItem>())}
+    var queueReady by remember{mutableStateOf(false)}
     var printing by remember{mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
@@ -46,7 +47,8 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
             if(bitmap!=null)images[ref]=bitmap
         }
     }
-    LaunchedEffect(Unit){try{projects=store.list()}catch(e:Exception){error=e.message?:"Cannot load projects"}}
+    LaunchedEffect(Unit){try{projects=store.list();queue=store.loadQueue();queueReady=true}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Cannot load projects or print queue"}}
+    LaunchedEffect(queue,queueReady){if(queueReady){try{store.saveQueue(queue)}catch(e:CancellationException){throw e}catch(e:Exception){error="Print queue could not be saved"}}}
     LaunchedEffect(editor?.design){editor?.design?.let{try{load(it)}catch(e:CancellationException){throw e}catch(e:Exception){error="Some artwork could not be loaded"}}}
     LaunchedEffect(editor?.design){
         val draft=editor?.design ?: return@LaunchedEffect
@@ -67,7 +69,8 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()){
         if(notice.isNotEmpty())Text(notice,modifier=Modifier.padding(12.dp))
         if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
-        if(printing)StudioQueueScreen(queue,{queue=it},{
+        if(!queueReady){TextButton(onClick=onClose){Text("Back")};if(error.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())}
+        else if(printing)StudioQueueScreen(queue,{queue=it},{
             if(!busy){busy=true;task{try{
                 queue.forEach{load(it.design)}
                 val refs=queue.flatMap{it.design.layers+it.design.backLayers.orEmpty()}.mapNotNull{it.imageRef}

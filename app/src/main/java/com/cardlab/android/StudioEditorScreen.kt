@@ -30,6 +30,19 @@ import androidx.compose.ui.graphics.drawscope.rotate
 fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     onImport:()->Unit,onSave:(StudioDesign)->Unit,onQueue:(StudioDesign,Boolean)->Unit,onClose:()->Unit) {
     val design=state.design
+    val artworkColors=remember(design.layers,design.backLayers,images.toMap()){
+        val refs=(design.layers+design.backLayers.orEmpty()).mapNotNull{it.imageRef}.distinct()
+        val counts=mutableMapOf<Int,Int>()
+        for(ref in refs){val bitmap=images[ref] ?: continue
+            for(y in 0 until 16)for(x in 0 until 16){
+                val c=bitmap.getPixel(x*(bitmap.width-1)/15,y*(bitmap.height-1)/15)
+                if(android.graphics.Color.alpha(c)<128)continue
+                val q=(c and 0x00e0e0e0) or 0xff101010.toInt()
+                counts[q]=(counts[q] ?: 0)+1
+            }
+        }
+        counts.entries.sortedByDescending{it.value}.take(8).map{it.key}
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
@@ -122,7 +135,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                     StudioSlider("Image zoom",layer.zoom,1f..3f){v->state.edit{it.copy(zoom=v)}}
                     StudioSlider("Image horizontal",layer.panX,-1f..1f){v->state.edit{it.copy(panX=v)}}
                     StudioSlider("Image vertical",layer.panY,-1f..1f){v->state.edit{it.copy(panY=v)}}
-                } else StudioColors(layer.color){v->state.edit{it.copy(color=v)}}
+                } else StudioColors(layer.color,artworkColors){v->state.edit{it.copy(color=v)}}
                 StudioSlider("Opacity",layer.opacity,0f..1f){v->state.edit{it.copy(opacity=v)}}
                 StudioSlider("Rotation",layer.rotation,-360f..360f){v->state.edit{it.copy(rotation=v)}}
                 StudioSlider("Width",layer.width,.03f..3f){v->state.edit{it.copy(width=v)}}
@@ -130,7 +143,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             }
         }
         Text("Background",style=MaterialTheme.typography.titleMedium)
-        StudioColors(design.background){state.change(state.design.copy(background=it))}
+        StudioColors(design.background,artworkColors){state.change(state.design.copy(background=it))}
         Button(onClick={onQueue(state.design,state.back)},modifier=Modifier.fillMaxWidth()){Text("Add this side to print queue")}
     }
 }
@@ -138,12 +151,18 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     Text(label,style=MaterialTheme.typography.bodySmall)
     Slider(value=value.coerceIn(range.start,range.endInclusive),onValueChange=change,valueRange=range)
 }
-@Composable private fun StudioColors(selected:Int,change:(Int)->Unit){
+@Composable private fun StudioColors(selected:Int,artworkColors:List<Int>,change:(Int)->Unit){
     var custom by remember{mutableStateOf(false)}
     val colors=listOf(0xff24232a,0xffffffff,0xffffda75,0xfff58a78,0xffbcddd3,0xff243256,0xff183e38,0xffe99aaf).map{it.toInt()}
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
         colors.forEach{c->FilterChip(selected=c==selected,onClick={change(c)},label={Box(Modifier.size(18.dp).background(Color(c)))})}
         OutlinedButton(onClick={custom=true}){Text("Custom") }
+    }
+    if(artworkColors.isNotEmpty()){
+        Text("Colours from artwork",style=MaterialTheme.typography.bodySmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+            artworkColors.forEach{c->FilterChip(selected=c==selected,onClick={change(c)},label={Box(Modifier.size(18.dp).background(Color(c)))})}
+        }
     }
     if(custom){
         var hex by remember{mutableStateOf(String.format(java.util.Locale.ROOT,"%06X",selected and 0xffffff))}

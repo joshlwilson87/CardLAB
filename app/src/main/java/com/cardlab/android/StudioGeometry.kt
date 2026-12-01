@@ -43,7 +43,7 @@ object StudioGeometry {
                 Triple(d.printHeight,d.printWidth,true))
             fun choose() = orientations.filter { (w,h,_) ->
                 x+w <= right+1e-7 && y+maxOf(h,rowHeight) <= bottom+1e-7
-            }.maxWithOrNull(compareBy<Triple<Double,Double,Boolean>> {
+            }.filter { (_,h,_) -> rowHeight == 0.0 || h <= rowHeight+1e-7 }.maxWithOrNull(compareBy<Triple<Double,Double,Boolean>> {
                 if (it.third == preferRotated) 1 else 0
             }.thenBy {
                 kotlin.math.floor((right-x+GAP)/(it.first+GAP))

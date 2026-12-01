@@ -28,6 +28,8 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
     var dimensions by remember{mutableStateOf(false)}
+    var notice by remember{mutableStateOf("")}
+    var rename by remember{mutableStateOf(false)}
     val images=remember{mutableStateMapOf<String,Bitmap>()}
     fun task(action:suspend ()->Unit){scope.launch{
         try{error="";action()}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Studio operation failed"}
@@ -52,6 +54,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     fun back(){when{printing->printing=false;editor!=null->editor=null;else->onClose()}}
     BackHandler{back()}
     Column(Modifier.fillMaxSize().safeDrawingPadding()){
+        if(notice.isNotEmpty())Text(notice,modifier=Modifier.padding(12.dp))
         if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
         if(printing)StudioQueueScreen(queue,{queue=it},{
             if(!busy){busy=true;task{try{
@@ -63,11 +66,15 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
         },{printing=false},busy)
         else if(editor!=null){
             val state=editor!!
-            Row{TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={printing=true}){Text("Print queue")}}
+            Row{TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={printing=true}){Text("Print queue")}}
             Box(Modifier.weight(1f)){
-                StudioEditorScreen(state,images,{picker.launch("image/*")},{design->task{store.save(design);projects=store.list()}},
+                StudioEditorScreen(state,images,{picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
                     {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},
                     {editor=null})
+            }
+            if(rename){
+                var title by remember(state.design.id){mutableStateOf(state.design.title)}
+                AlertDialog(onDismissRequest={rename=false},title={Text("Design name")},text={OutlinedTextField(title,{title=it},singleLine=true)},confirmButton={TextButton(enabled=title.isNotBlank(),onClick={state.change(state.design.copy(title=title.trim()));rename=false}){Text("Apply")}},dismissButton={TextButton(onClick={rename=false}){Text("Cancel")}})
             }
             if(dimensions)StudioDimensionsDialog(state.design.dimensions,{dimensions=false}){d->state.change(state.design.copy(dimensions=d));dimensions=false}
         }else StudioProjectLibrary(projects,{editor=StudioEditorState(StudioTemplates.create("New card",null))},

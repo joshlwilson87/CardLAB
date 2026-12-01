@@ -144,6 +144,12 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         }
         Text("Background",style=MaterialTheme.typography.titleMedium)
         StudioColors(design.background,artworkColors){state.change(state.design.copy(background=it))}
+        FilterChip(selected=design.gradientEnd!=null,onClick={state.change(design.copy(gradientEnd=if(design.gradientEnd==null)0xff243256.toInt() else null))},label={Text("Gradient background")})
+        design.gradientEnd?.let{end->
+            Text("Gradient end colour")
+            StudioColors(end,artworkColors){state.change(state.design.copy(gradientEnd=it))}
+            StudioSlider("Gradient direction",design.gradientAngle,0f..360f){state.change(state.design.copy(gradientAngle=it))}
+        }
         Button(onClick={onQueue(state.design,state.back)},modifier=Modifier.fillMaxWidth()){Text("Add this side to print queue")}
     }
 }

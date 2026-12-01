@@ -24,6 +24,8 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     var projects by remember{mutableStateOf(emptyList<StudioDesign>())}
     var editor by remember{mutableStateOf(seed?.let{StudioEditorState(StudioTemplates.create(it.title,it.artwork,it.id))})}
     var queue by remember{mutableStateOf(emptyList<StudioPrintItem>())}
+    var closing by remember{mutableStateOf(false)}
+    var importTarget by remember{mutableStateOf<StudioEditorState?>(null)}
     var queueReady by remember{mutableStateOf(false)}
     var printing by remember{mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
@@ -62,11 +64,14 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
         catch(e:Exception){error="Automatic save failed: "+(e.message?:"storage error")}
     }
     fun closeEditor(){
-        val draft=editor?.design ?: return
-        task{store.save(draft);projects=store.list();editor=null;notice="Design saved"}
+        val target=editor ?: return
+        if(closing)return
+        closing=true
+        task{try{store.save(target.design);projects=store.list();if(editor===target)editor=null;notice="Design saved"}finally{closing=false}}
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
-        if(uri!=null)task{val ref=store.importImage(uri);editor?.add(StudioLayerKind.IMAGE,ref)}
+        val target=importTarget;importTarget=null
+        if(uri!=null && target!=null)task{val ref=store.importImage(uri);if(editor===target)target.add(StudioLayerKind.IMAGE,ref)else notice="Image import cancelled: project changed"}
     }
     fun back(){when{printing->printing=false;editor!=null->closeEditor();else->onClose()}}
     BackHandler{back()}
@@ -82,11 +87,12 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
                 context.startActivity(StudioPrint.shareIntent(context,queue,images.toMap()))
             }finally{busy=false}}}
         },{printing=false},busy,images)
+        else if(closing){LinearProgressIndicator(Modifier.fillMaxWidth())}
         else if(editor!=null){
             val state=editor!!
             Row{TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={templates=true}){Text("Templates")};TextButton(onClick={printing=true}){Text("Print queue")}}
             Box(Modifier.weight(1f)){
-                StudioEditorScreen(state,images,{picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
+                StudioEditorScreen(state,images,{importTarget=state;picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
                     {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},
                     {closeEditor()})
             }

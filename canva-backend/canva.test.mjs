@@ -1,0 +1,5 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {adapter,pkce,authorizationUrl} from './canva.mjs';
+test('PKCE and state are independent',()=>{const a=pkce(),b=pkce();assert.notEqual(a.state,b.state);assert.equal(a.challenge.length,43);assert.equal(new URL(authorizationUrl({clientId:'test',redirectUri:'https://example.com/callback',...a})).searchParams.get('state'),a.state)});
+test('create design sends custom dimensions and bearer',async()=>{const a=adapter({clientId:'test',clientSecret:'secret',redirectUri:'https://example.com/callback',fetcher:async(url,opts)=>{assert.equal(url.pathname,'/rest/v1/designs');assert.equal(opts.headers.Authorization,'Bearer token');assert.deepEqual(JSON.parse(opts.body).design_type,{type:'custom',width:1088,height:1720});return Response.json({design:{id:'d',urls:{edit_url:'https://www.canva.com/design/d/edit'}}})}});assert.equal((await a.create('token',{title:'Test',width:1088,height:1720})).id,'d');await assert.rejects(a.create('token',{width:9000,height:100}))});

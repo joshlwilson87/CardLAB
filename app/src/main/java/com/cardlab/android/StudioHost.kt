@@ -39,10 +39,12 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
         for(ref in (design.layers+design.backLayers.orEmpty()).mapNotNull{it.imageRef}.distinct()){
             if(images.containsKey(ref))continue
             val bitmap=if(ref.startsWith("local:"))store.loadLocal(ref) else if(ref.startsWith("https://")){
+                store.loadArtwork(ref) ?: run {
                 val result=(context.applicationContext as CardLabApp).let{
                     coil.Coil.imageLoader(context).execute(ImageRequest.Builder(context).data(ref).allowHardware(false).size(1600).build())
                 }
-                (result as? SuccessResult)?.drawable?.toBitmap()
+                (result as? SuccessResult)?.drawable?.toBitmap()?.also{store.saveArtwork(ref,it)}
+                }
             }else null
             if(bitmap!=null)images[ref]=bitmap
         }

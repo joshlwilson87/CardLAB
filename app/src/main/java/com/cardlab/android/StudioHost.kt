@@ -1,0 +1,77 @@
+package com.cardlab.android
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+
+@Composable
+fun StudioHost(seed:Playlist?,onClose:()->Unit) {
+    val context=LocalContext.current
+    val store=remember{StudioStore(context)}
+    val scope=rememberCoroutineScope()
+    var projects by remember{mutableStateOf(emptyList<StudioDesign>())}
+    var editor by remember{mutableStateOf(seed?.let{StudioEditorState(StudioTemplates.create(it.title,it.artwork,it.id))})}
+    var queue by remember{mutableStateOf(emptyList<StudioPrintItem>())}
+    var printing by remember{mutableStateOf(false)}
+    var busy by remember{mutableStateOf(false)}
+    var error by remember{mutableStateOf("")}
+    var dimensions by remember{mutableStateOf(false)}
+    val images=remember{mutableStateMapOf<String,Bitmap>()}
+    fun task(action:suspend ()->Unit){scope.launch{
+        try{error="";action()}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Studio operation failed"}
+    }}
+    suspend fun load(design:StudioDesign){
+        for(ref in (design.layers+design.backLayers.orEmpty()).mapNotNull{it.imageRef}.distinct()){
+            if(images.containsKey(ref))continue
+            val bitmap=if(ref.startsWith("local:"))store.loadLocal(ref) else if(ref.startsWith("https://")){
+                val result=(context.applicationContext as CardLabApp).let{
+                    coil.Coil.imageLoader(context).execute(ImageRequest.Builder(context).data(ref).allowHardware(false).size(1600).build())
+                }
+                (result as? SuccessResult)?.drawable?.toBitmap()
+            }else null
+            if(bitmap!=null)images[ref]=bitmap
+        }
+    }
+    LaunchedEffect(Unit){try{projects=store.list()}catch(e:Exception){error=e.message?:"Cannot load projects"}}
+    LaunchedEffect(editor?.design){editor?.design?.let{try{load(it)}catch(e:CancellationException){throw e}catch(e:Exception){error="Some artwork could not be loaded"}}}
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
+        if(uri!=null)task{val ref=store.importImage(uri);editor?.add(StudioLayerKind.IMAGE,ref)}
+    }
+    fun back(){when{printing->printing=false;editor!=null->editor=null;else->onClose()}}
+    BackHandler{back()}
+    Column(Modifier.fillMaxSize().safeDrawingPadding()){
+        if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
+        if(printing)StudioQueueScreen(queue,{queue=it},{
+            if(!busy){busy=true;task{try{
+                queue.forEach{load(it.design)}
+                val refs=queue.flatMap{it.design.layers+it.design.backLayers.orEmpty()}.mapNotNull{it.imageRef}
+                check(refs.all{images.containsKey(it)}){"Some artwork is unavailable. Reconnect or replace the image."}
+                context.startActivity(StudioPrint.shareIntent(context,queue,images.toMap()))
+            }finally{busy=false}}}
+        },{printing=false},busy)
+        else if(editor!=null){
+            val state=editor!!
+            Row{TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={printing=true}){Text("Print queue")}}
+            Box(Modifier.weight(1f)){
+                StudioEditorScreen(state,images,{picker.launch("image/*")},{design->task{store.save(design);projects=store.list()}},
+                    {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},
+                    {editor=null})
+            }
+            if(dimensions)StudioDimensionsDialog(state.design.dimensions,{dimensions=false}){d->state.change(state.design.copy(dimensions=d));dimensions=false}
+        }else StudioProjectLibrary(projects,{editor=StudioEditorState(StudioTemplates.create("New card",null))},
+            {editor=StudioEditorState(it)},{p->task{store.save(p.duplicate());projects=store.list()}},
+            {p->task{store.delete(p.id);projects=store.list()}},{printing=true},onClose)
+    }
+}

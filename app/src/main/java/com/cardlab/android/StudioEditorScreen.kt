@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 @Composable
 fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     onImport:()->Unit,onSave:(StudioDesign)->Unit,onQueue:(StudioDesign,Boolean)->Unit,onClose:()->Unit) {
+    var decorations by remember{mutableStateOf(false)}
     var snap by remember{mutableStateOf(true)}
     val design=state.design
     val artworkColors=remember(design.layers,design.backLayers,images.toMap()){
@@ -110,7 +111,15 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             OutlinedButton(onClick={state.add(StudioLayerKind.RECTANGLE)}){Text("+ Shape")}
             OutlinedButton(onClick={state.add(StudioLayerKind.ELLIPSE)}){Text("+ Circle")}
             OutlinedButton(onClick={state.add(StudioLayerKind.LINE)}){Text("+ Line")}
+            OutlinedButton(onClick={decorations=true}){Text("+ Symbol")}
         }
+        if(decorations)AlertDialog(onDismissRequest={decorations=false},title={Text("Decorative symbols")},text={
+            Column {
+                listOf(listOf("★","♥","☀","☾"),listOf("♫","♪","✿","✦"),listOf("✓","➜","◆","●"),listOf("☁","⚡","✚","∞")).forEach{symbols->
+                    Row {symbols.forEach{symbol->TextButton(onClick={state.decorate(symbol);decorations=false}){Text(symbol,style=MaterialTheme.typography.headlineSmall)}}}
+                }
+            }
+        },confirmButton={TextButton(onClick={decorations=false}){Text("Cancel")}})
         FilterChip(selected=snap,onClick={snap=!snap},label={Text("Snap to edges and centre")})
         Text("Layers",style=MaterialTheme.typography.titleMedium)
         for(layer in state.layers.asReversed()) {

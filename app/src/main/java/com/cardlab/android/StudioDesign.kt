@@ -85,11 +85,18 @@ data class StudioDesign(
 }
 
 object StudioTemplates {
+    val names=listOf("Classic","Storybook","Playful","Midnight","Full artwork","Bold type")
     fun create(title:String, artwork:String?, playlistId:String?=null, style:Int=0): StudioDesign {
         val palettes=listOf(0xffffda75.toInt() to 0xff24232a.toInt(),
             0xff183e38.toInt() to 0xfff5e6bb.toInt(),0xffe99aaf.toInt() to 0xff592a4e.toInt(),
             0xff243256.toInt() to 0xfff6e0a1.toInt())
         val (bg,fg)=palettes[Math.floorMod(style,palettes.size)]
+        if(style==4 && artwork!=null)return StudioDesign(playlistId=playlistId,title=title,background=bg,layers=listOf(
+            StudioLayer(kind=StudioLayerKind.IMAGE,x=0f,y=0f,width=1f,height=1f,imageRef=artwork),
+            StudioLayer(kind=StudioLayerKind.RECTANGLE,x=0f,y=.67f,width=1f,height=.33f,color=0xff24232a.toInt(),opacity=.82f,radius=0f),
+            StudioLayer(kind=StudioLayerKind.TEXT,x=.07f,y=.70f,width=.86f,height=.25f,text=title,color=0xffffffff.toInt(),fontSize=.12f)))
+        if(style==5)return StudioDesign(playlistId=playlistId,title=title,background=bg,gradientEnd=0xff243256.toInt(),layers=listOf(
+            StudioLayer(kind=StudioLayerKind.TEXT,x=.08f,y=.12f,width=.84f,height=.76f,text=title,color=0xffffffff.toInt(),font=StudioFont.BLACK,fontSize=.19f)))
         val layers=mutableListOf<StudioLayer>()
         layers.add(StudioLayer(kind=StudioLayerKind.ELLIPSE,x=-.25f,y=-.18f,width=1.3f,height=.65f,color=fg,opacity=.12f))
         if(artwork!=null) layers.add(StudioLayer(kind=StudioLayerKind.IMAGE,x=.10f,y=.09f,width=.80f,height=.51f,imageRef=artwork))

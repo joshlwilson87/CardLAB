@@ -3,6 +3,7 @@ package com.cardlab.android
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.AtomicFile
 import org.json.JSONObject
@@ -67,24 +68,40 @@ class StudioStore(context: Context) {
     }
     // Copy selected images into app-owned storage, so designs survive URI permission expiry.
     suspend fun importImage(uri:Uri):String=withContext(Dispatchers.IO) {
-        val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-        app.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,bounds)}
-            ?: if(bounds.outWidth<=0) throw IOException("Cannot open image") else Unit
-        require(bounds.outWidth>0 && bounds.outHeight>0){"Unsupported image"}
-        var sample=1
-        while(maxOf(bounds.outWidth,bounds.outHeight)/sample>2400)sample*=2
-        val bitmap=app.contentResolver.openInputStream(uri)?.use{
-            BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})
-        } ?: throw IOException("Cannot decode image")
+        val id=UUID.randomUUID().toString()
+        val file=AtomicFile(File(assets,id+".png"))
+        // Preserve encoded source bytes, including EXIF orientation and full resolution.
+        // The extension is retained for compatibility; ImageDecoder detects the actual format.
+        val staging=File.createTempFile("import-", ".image",assets)
         try {
-            val id=UUID.randomUUID().toString()
-            val file=AtomicFile(File(assets,id+".png"))
-            val stream=file.startWrite()
-            try {check(bitmap.compress(Bitmap.CompressFormat.PNG,100,stream));file.finishWrite(stream)}
-            catch(e:Exception){file.failWrite(stream);throw e}
+            staging.outputStream().use { stream ->
+            app.contentResolver.openInputStream(uri)?.use { input ->
+                val buffer=ByteArray(65536)
+                var total=0L
+                while(true){
+                    val n=input.read(buffer)
+                    if(n<0)break
+                    total+=n
+                    require(total<=50L*1024*1024){"Image exceeds 50 MiB"}
+                    stream.write(buffer,0,n)
+                }
+            } ?: throw IOException("Cannot open image")
+            }
+            val probe=decodeLocal(staging,512)
+            probe.recycle()
+            check(staging.renameTo(file.baseFile)){"Cannot save imported image"}
             "local:"+id
-        } finally {bitmap.recycle()}
+        } finally {staging.delete()}
     }
+    private fun decodeLocal(file:File,maxEdge:Int):Bitmap =
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
+            val w=info.size.width
+            val h=info.size.height
+            require(w>0 && h>0){"Unsupported image"}
+            val scale=minOf(1.0,maxEdge.toDouble()/maxOf(w,h))
+            decoder.setTargetSize((w*scale).toInt().coerceAtLeast(1),(h*scale).toInt().coerceAtLeast(1))
+            decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+        }
     private fun artworkFile(ref:String):File {
         val key=java.security.MessageDigest.getInstance("SHA-256").digest(ref.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
         return File(assets,"artwork-"+key+".png")
@@ -99,8 +116,9 @@ class StudioStore(context: Context) {
         catch(e:Exception){file.failWrite(stream);throw e}
     }
     }
-    suspend fun loadLocal(ref:String):Bitmap?=withContext(Dispatchers.IO) {
+    suspend fun loadLocal(ref:String,maxEdge:Int=2400):Bitmap?=withContext(Dispatchers.IO) {
         if(!ref.startsWith("local:")) return@withContext null
-        BitmapFactory.decodeFile(File(assets,safeId(ref.removePrefix("local:"))+".png").absolutePath)
+        val file=File(assets,safeId(ref.removePrefix("local:"))+".png")
+        if(file.exists())decodeLocal(file,maxEdge) else null
     }
 }

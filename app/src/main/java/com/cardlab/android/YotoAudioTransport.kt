@@ -1,6 +1,7 @@
 package com.cardlab.android
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -64,11 +65,31 @@ internal class YotoAudioTransport(
         require(file.isFile && file.length() > 0)
         val mime = mimeFor(file)
         require(mime.startsWith("audio/"))
-        val (status, body) = get(base.newBuilder().addPathSegments("media/transcode/audio/uploadUrl").build())
+        val checksum = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            android.util.Base64.encodeToString(digest.digest(),
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+        }
+        val (status, body) = get(base.newBuilder().addPathSegments("media/transcode/audio/uploadUrl")
+            .addQueryParameter("sha256", checksum).build())
         check(status in 200..299) { "Upload allocation failed (HTTP $status)" }
         val allocation = JSONObject(body).getJSONObject("upload")
         val id = allocation.getString("uploadId")
         require(id.isNotBlank())
+        check(allocation.has("uploadUrl"))
+        if (allocation.isNull("uploadUrl")) {
+            progress(file.length(), file.length())
+            return CloudAudioReceipt(id)
+        }
         val url = allocation.getString("uploadUrl").toHttpUrl()
         require(url.scheme == "https" && url.username.isEmpty() && url.password.isEmpty())
         val total = file.length()

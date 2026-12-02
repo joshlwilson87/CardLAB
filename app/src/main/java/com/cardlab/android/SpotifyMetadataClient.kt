@@ -5,8 +5,13 @@ import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 import org.json.JSONArray
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class SpotifyPlaylistSummary(val id: String, val title: String, val artwork: String?, val snapshotId: String?)
 data class SpotifyTrackMetadata(val position: Int, val track: ImportedTrack?, val album: String?, val artwork: String?, val isrc: String?, val spotifyUrl: String?, val unavailableReason: String?)
@@ -26,19 +31,32 @@ class SpotifyMetadataClient(
     private val token: suspend (forceRefresh: Boolean) -> String,
     private val http: OkHttpClient = OkHttpClient()
 ) {
+    private val transport = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    private suspend fun request(request: Request): Pair<JSONObject?, SpotifyApiException?> =
+        suspendCancellableCoroutine { continuation ->
+            val call = transport.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(IOException("Spotify network request failed"))
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use {
+                            if (it.isSuccessful) JSONObject(requireNotNull(it.body).string()) to null
+                            else null to SpotifyApiException(it.code, it.header("Retry-After")?.toLongOrNull())
+                        }
+                    }
+                    if (continuation.isActive) result.fold({ continuation.resume(it) }, { continuation.resumeWithException(it) })
+                }
+            })
+        }
     private suspend fun get(url: String): JSONObject {
         val parsed = url.toHttpUrl()
         require(parsed.scheme == "https" && parsed.host == "api.spotify.com" && parsed.port == 443 && parsed.encodedPath.startsWith("/v1/"))
         for (attempt in 0..1) {
             val access = token(attempt == 1)
-            val result = withContext(Dispatchers.IO) {
-                http.newBuilder().followRedirects(false).followSslRedirects(false).build()
-                    .newCall(Request.Builder().url(parsed).header("Authorization", "Bearer $access").build())
-                    .execute().use { response ->
-                        if (response.isSuccessful) JSONObject(requireNotNull(response.body).string()) to null
-                        else null to SpotifyApiException(response.code, response.header("Retry-After")?.toLongOrNull())
-                    }
-            }
+            val result = request(Request.Builder().url(parsed).header("Authorization", "Bearer $access").build())
             result.first?.let { return it }
             val error = requireNotNull(result.second)
             if (error.status != 401 || attempt == 1) throw error

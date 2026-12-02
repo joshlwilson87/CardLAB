@@ -25,6 +25,15 @@ class PlaylistDiscoveryTest {
         assertFalse(row.unmatched)
         assertEquals(listOf(DiscoveryFailure("broken")), row.failures)
     }
+    @Test fun slowProviderDoesNotBlockOtherMatches() = runBlocking {
+        val discovery = PlaylistDiscovery(listOf(
+            DiscoveryProvider("slow", AudioDiscovery { kotlinx.coroutines.delay(10000); emptyList() }),
+            DiscoveryProvider("local", AudioDiscovery { listOf(candidate) })
+        ), providerTimeoutMs = 200)
+        val row = discovery.match(ImportedPlaylist("Mix", listOf(track))).single()
+        assertFalse(row.unmatched)
+        assertEquals(listOf(DiscoveryFailure("slow")), row.failures)
+    }
     @Test fun cacheExpiresAndInvalidatesSnapshots() {
         var now = 0L
         val cache = SpotifyImportCache(100) { now }

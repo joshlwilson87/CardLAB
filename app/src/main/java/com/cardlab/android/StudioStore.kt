@@ -2,7 +2,6 @@ package com.cardlab.android
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.AtomicFile
@@ -106,8 +105,9 @@ class StudioStore(context: Context) {
         val key=java.security.MessageDigest.getInstance("SHA-256").digest(ref.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
         return File(assets,"artwork-"+key+".png")
     }
-    suspend fun loadArtwork(ref:String):Bitmap?=withContext(Dispatchers.IO) {
-        BitmapFactory.decodeFile(artworkFile(ref).absolutePath)
+    suspend fun loadArtwork(ref:String,maxEdge:Int=1600):Bitmap?=withContext(Dispatchers.IO) {
+        val file=artworkFile(ref)
+        if(file.exists())decodeLocal(file,maxEdge) else null
     }
     suspend fun saveArtwork(ref:String,bitmap:Bitmap)=diskLock.withLock { withContext(Dispatchers.IO) {
         val file=AtomicFile(artworkFile(ref))

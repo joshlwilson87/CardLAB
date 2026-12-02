@@ -23,20 +23,27 @@ class SpotifyAuth(context: Context, redirectUri: String = "com.cardlab.android:/
     private val redirect = Uri.parse(redirectUri)
     private var state = store.load()
     private var generation = 0
+    private var pendingState: String? = null
+    private var closed = false
     private val config = AuthorizationServiceConfiguration(
         Uri.parse("https://accounts.spotify.com/authorize"),
         Uri.parse("https://accounts.spotify.com/api/token")
     )
     val connected: Boolean get() = state.isAuthorized
     fun authorizationIntent(): Intent {
+        check(!closed)
+        generation++
         val request = AuthorizationRequest.Builder(config, CLIENT_ID, ResponseTypeValues.CODE, redirect)
             .setScope("playlist-read-private playlist-read-collaborative")
             .build() // AppAuth generates state and S256 PKCE verifier.
+        pendingState = requireNotNull(request.state)
         return service.getAuthorizationRequestIntent(request)
     }
     fun complete(data: Intent?, done: (Result<Unit>) -> Unit) {
+        val expected = pendingState
+        pendingState = null
         val response = data?.let { AuthorizationResponse.fromIntent(it) }
-        if (response == null || response.request.clientId != CLIENT_ID ||
+        if (closed || expected == null || response == null || response.state != expected || response.request.state != expected || response.request.clientId != CLIENT_ID ||
             response.request.redirectUri != redirect || response.request.codeVerifier == null) {
             done(Result.failure(IllegalStateException("Spotify authorization cancelled or invalid")))
             return
@@ -54,7 +61,7 @@ class SpotifyAuth(context: Context, redirectUri: String = "com.cardlab.android:/
         }
     }
     fun accessToken(forceRefresh: Boolean = false, done: (Result<String>) -> Unit) {
-        if (!connected) { done(Result.failure(IllegalStateException("Connect Spotify first"))); return }
+        if (closed || !connected) { done(Result.failure(IllegalStateException("Connect Spotify first"))); return }
         val current = state
         val attempt = generation
         if (forceRefresh) current.setNeedsTokenRefresh(true)
@@ -68,8 +75,8 @@ class SpotifyAuth(context: Context, redirectUri: String = "com.cardlab.android:/
             }
         }
     }
-    fun disconnect() { generation++; store.clear(); state = AuthState() }
-    override fun close() { generation++; service.dispose() }
+    fun disconnect() { generation++; pendingState = null; state = AuthState(); store.clear() }
+    override fun close() { if (!closed) { closed = true; generation++; pendingState = null; service.dispose() } }
 }
 
 private class SpotifyStateStore(context: Context) {

@@ -30,6 +30,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     var printing by remember{mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
+    var pendingResize by remember{mutableStateOf<CardDimensions?>(null)}
     var dimensions by remember{mutableStateOf(false)}
     var notice by remember{mutableStateOf("")}
     var rename by remember{mutableStateOf(false)}
@@ -105,7 +106,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
             val state=editor!!
             Row{TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={templates=true}){Text("Templates")};TextButton(onClick={printing=true}){Text("Print queue")}}
             TextButton(onClick={canva=true}){Text("Canva")}
-            if(canva)StudioCanvaDialog(state.design,store,{state.change(it)},{canva=false})
+            if(canva)StudioCanvaDialog(state.design,state.back,store,{state.change(it)},{canva=false})
             Box(Modifier.weight(1f)){
                 StudioEditorScreen(state,images,{importTarget=state to state.back;picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
                     {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},
@@ -129,7 +130,8 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
                 var title by remember(state.design.id){mutableStateOf(state.design.title)}
                 AlertDialog(onDismissRequest={rename=false},title={Text("Design name")},text={OutlinedTextField(title,{title=it},singleLine=true)},confirmButton={TextButton(enabled=title.isNotBlank(),onClick={state.change(state.design.copy(title=title.trim()));rename=false}){Text("Apply")}},dismissButton={TextButton(onClick={rename=false}){Text("Cancel")}})
             }
-            if(dimensions)StudioDimensionsDialog(state.design.dimensions,{dimensions=false}){d->state.change(state.design.copy(dimensions=d));dimensions=false}
+            if(dimensions)StudioDimensionsDialog(state.design.dimensions,{dimensions=false}){d->dimensions=false;if((state.design.canvaDesignId!=null || state.design.rearCanvaId!=null) && CanvaGeometry.pixels(d)!=CanvaGeometry.pixels(state.design.dimensions))pendingResize=d else state.change(state.design.resize(d))}
+            pendingResize?.let{d->AlertDialog(onDismissRequest={pendingResize=null},title={Text("Change Canva design size?")},text={Text("Existing Canva links will be detached. Your Canva designs and local artwork are preserved. Create new sized designs after resizing. Undo restores the links.")},confirmButton={TextButton(onClick={state.change(state.design.resize(d));pendingResize=null}){Text("Resize")}},dismissButton={TextButton(onClick={pendingResize=null}){Text("Cancel")}})}
         }else StudioProjectLibrary(projects,{editor=StudioEditorState(StudioTemplates.create("New card",null))},
             {editor=StudioEditorState(it)},{p->task{store.save(p.duplicate());projects=store.list()}},
             {p->task{store.delete(p.id);projects=store.list()}},{printing=true},onClose)

@@ -28,6 +28,15 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
             JSONObject(source.readUtf8())
         }
     }
+    suspend fun beginAuthorization():String{
+        val url=call("oauth","begin",body=JSONObject()).getString("url").toHttpUrl()
+        require(url.isHttps && url.host=="www.canva.com" && url.username.isEmpty() && url.password.isEmpty() && url.encodedPath=="/api/oauth/authorize")
+        return url.toString()
+    }
+    suspend fun completeAuthorization(ticket:String){
+        require(ticket.matches(Regex("[A-Za-z0-9_-]{43}"))){"Invalid connection ticket"}
+        check(call("oauth","complete",body=JSONObject().put("ticket",ticket)).getBoolean("connected"))
+    }
     suspend fun create(title:String,dimensions:CardDimensions,assetId:String?=null):Design{
         val p=CanvaGeometry.pixels(dimensions)
         val result=call("designs",body=JSONObject().put("title",title.take(255)).put("width",p.width).put("height",p.height).put("assetId",assetId ?: JSONObject.NULL))

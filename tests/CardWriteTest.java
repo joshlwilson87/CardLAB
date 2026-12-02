@@ -95,6 +95,43 @@ public final class CardWriteTest {
         require(direct.offer.get() == null);
         require(formatted.writes == 13 && Arrays.equals(formatted.memory, Payload.pack(MESSAGE)));
 
+        FakeTag cleared = new FakeTag();
+        System.arraycopy(TagMemory.CC, 0, cleared.header, 12, 4);
+        cleared.memory = Payload.pack(new byte[]{(byte) 0xd8, 0, 0, 0});
+        cleared.memory[10] = 7;
+        Session reuse = new Session();
+        require(reuse.run(cleared, UID, MESSAGE, false, false, null, () -> true)
+                == CardWrite.Result.CONFIRM_OVERWRITE);
+        CardWrite.Permission reuseApproved = reuse.offer.get();
+        require(reuseApproved.isClearedNdef() && cleared.writes == 0);
+        require(reuse.run(cleared, "TWO", MESSAGE, false, false, reuseApproved, () -> true)
+                == CardWrite.Result.CONFIRM_OVERWRITE);
+        require(reuse.run(cleared, UID, OTHER, false, false, reuseApproved, () -> true)
+                == CardWrite.Result.CONFIRM_OVERWRITE);
+        cleared.memory[10] = 6;
+        require(reuse.run(cleared, UID, MESSAGE, false, false, reuseApproved, () -> true)
+                == CardWrite.Result.CONFIRM_OVERWRITE);
+        rejects(() -> reuse.run(cleared, UID, MESSAGE, false, true, reuseApproved, () -> true));
+        require(cleared.writes == 0);
+        cleared.memory[6] = 0; // Remove the terminator, leaving ambiguity about the remaining bytes.
+        rejects(() -> reuse.run(cleared, UID, MESSAGE, false, false, null, () -> true));
+        require(cleared.writes == 0);
+        cleared.memory[6] = (byte) 0xfe;
+        cleared.memory[10] = 7;
+        require(reuse.run(cleared, UID, MESSAGE, false, false, reuseApproved, () -> true)
+                == CardWrite.Result.VERIFIED);
+        require(cleared.writes == 13 && Arrays.equals(cleared.memory, Payload.pack(MESSAGE)));
+
+        FakeTag cancelledReuse = new FakeTag();
+        System.arraycopy(TagMemory.CC, 0, cancelledReuse.header, 12, 4);
+        cancelledReuse.memory[0] = 3;
+        cancelledReuse.memory[2] = (byte) 0xfe;
+        cancelledReuse.memory[15] = 11;
+        var cancelReuse = new Session();
+        require(cancelReuse.run(cancelledReuse) == CardWrite.Result.CONFIRM_OVERWRITE);
+        require(cancelReuse.run(cancelledReuse) == CardWrite.Result.CONFIRM_OVERWRITE);
+        require(cancelledReuse.writes == 0);
+
         FakeTag locked = new FakeTag();
         locked.header[10] = 1;
         rejects(() -> new Session().run(locked));

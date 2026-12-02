@@ -91,12 +91,19 @@ public final class CardEngine implements AutoCloseable {
         String format = Arrays.equals(Arrays.copyOfRange(header, 12, 16), TagMemory.CC)
                 ? "NFC Forum Type 2" : Arrays.equals(Arrays.copyOfRange(header, 12, 16), new byte[4])
                 ? "Uninitialized" : "Unrecognized";
-        String content = MemoryPolicy.blank(bytes) ? "Empty" : "Unsupported card content";
-        try {
-            validate(MemoryPolicy.message(bytes));
-            content = "Supported Yoto link";
-        } catch (IOException | IllegalArgumentException ignored) {
-            // Inspect other content without displaying private URLs or raw memory.
+        String content;
+        if (MemoryPolicy.blank(bytes)) {
+            content = "Empty";
+        } else if (Arrays.equals(Arrays.copyOfRange(header, 12, 16), TagMemory.CC)
+                && MemoryPolicy.terminatedEmptyNdef(bytes)) {
+            content = "Empty NDEF with remaining bytes after the terminator";
+        } else {
+            try {
+                validate(MemoryPolicy.message(bytes));
+                content = "Supported Yoto link";
+            } catch (IOException | IllegalArgumentException ignored) {
+                content = "Unsupported card content";
+            }
         }
         boolean legacy = chip == UltralightProbe.Chip.LEGACY_LAYOUT;
         String access = legacy ? "Read only" : ev1Access();

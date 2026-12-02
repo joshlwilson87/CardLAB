@@ -9,13 +9,32 @@ public final class MemoryPolicy {
  public static boolean blank(byte[] b) {
   if (b.length != 48) return false;
   if (dev.dovie.yotocopy.TagMemory.blank(b)) return true;
+  int end = emptyNdefEnd(b);
+  if (end < 0) return false;
+  if (end < b.length && b[end] == (byte) 0xfe) end++;
+  while (end < b.length) if (b[end++] != 0) return false;
+  return true;
+ }
 
-  // A preformatted blank tag can contain one NFC Forum TNF_EMPTY record.
-  // Require a complete empty record and allow only its terminator and zero padding.
+ // An explicit terminator separates an empty NDEF area from any remaining physical bytes.
+ // Callers must still obtain permission before replacing those bytes.
+ static boolean terminatedEmptyNdef(byte[] b) {
+  int end = emptyNdefEnd(b);
+  if (end < 0) return false;
+  while (end < b.length && b[end] == 0) end++;
+  return end < b.length && b[end] == (byte) 0xfe;
+ }
+
+ private static int emptyNdefEnd(byte[] b) {
+  if (b.length != 48) return -1;
   int offset = 0;
   while (offset < b.length && b[offset] == 0) offset++;
-  if (offset + 3 > b.length || b[offset++] != 3) return false;
+  if (offset + 2 > b.length || b[offset++] != 3) return -1;
   int length = b[offset++] & 0xff;
+  if (length == 0) return offset;
+  if (offset + length > b.length) return -1;
+
+  // A preformatted blank tag can also contain one NFC Forum TNF_EMPTY record.
   int encodedLength = switch (b[offset] & 0xff) {
    case 0xd0 -> 3; // Single record, short payload length.
    case 0xd8 -> 4; // Short payload length and explicit zero ID length.
@@ -23,11 +42,9 @@ public final class MemoryPolicy {
    case 0xc8 -> 7; // Four-byte payload length and explicit zero ID length.
    default -> -1;
   };
-  if (length != encodedLength || offset + length > b.length) return false;
+  if (length != encodedLength) return -1;
   int end = offset + length;
-  while (++offset < end) if (b[offset] != 0) return false;
-  if (offset < b.length && b[offset] == (byte) 0xfe) offset++;
-  while (offset < b.length) if (b[offset++] != 0) return false;
-  return true;
+  while (++offset < end) if (b[offset] != 0) return -1;
+  return end;
  }
 }

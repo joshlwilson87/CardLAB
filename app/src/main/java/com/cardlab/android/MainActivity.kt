@@ -188,7 +188,8 @@ class MainActivity : ComponentActivity() {
      epoch == generation.get() && overwriteOffer != null -> {
       generation.incrementAndGet()
       scan.offer = overwriteOffer
-      scan.status = "Existing link detected. No changes made."
+      scan.status = if (overwriteOffer?.isClearedNdef == true) "Empty record detected with remaining data."
+       else "Existing link detected. No changes made."
       }
     }
    } catch (error: Exception) {
@@ -420,11 +421,17 @@ class MainActivity : ComponentActivity() {
    dismissButton={TextButton(onClick={confirmDirect=false}){Text("Cancel")}})
   scan.offer?.let { permission ->
    fun decline() { scan.offer=null; scan.overwrite=null; scan.status="Present a different generic card." }
-   AlertDialog(onDismissRequest={decline()},title={Text("Replace the existing link?",color=MaterialTheme.colorScheme.error)},
-    text={Text("This permanently replaces the existing Yoto link with the copied MYO link. Only continue for your generic destination card.")},
+   val cleared = permission.isClearedNdef
+   AlertDialog(onDismissRequest={decline()},
+    title={Text(if (cleared) "Reuse this cleared card?" else "Replace the existing link?",color=MaterialTheme.colorScheme.error)},
+    text={Text(if (cleared) "The NDEF record is empty. Writing the new link will permanently replace the data remaining in the user memory. Only continue for your generic destination card."
+     else "This permanently replaces the existing Yoto link with the copied MYO link. Only continue for your generic destination card.")},
     confirmButton={TextButton(onClick={
-     scan.overwrite=permission;scan.offer=null;scan.status="Remove and rescan the same generic card to replace its link."
-    }){Text("Confirm overwrite")}},
+     scan.overwrite=permission
+     scan.offer=null
+     scan.status=if (cleared) "Remove and rescan the same generic card to write the new link."
+      else "Remove and rescan the same generic card to replace its link."
+    }){Text(if (cleared) "Reuse card" else "Confirm overwrite")}},
     dismissButton={TextButton(onClick={decline()}){Text("Use another card")}})
   }
   if(clear) AlertDialog(onDismissRequest={clear=false},title={Text("Clear write history?")},text={Text("Protected source cards will remain protected.")},confirmButton={TextButton(onClick={saveHistory(emptyList());clear=false}){Text("Clear")}},dismissButton={TextButton(onClick={clear=false}){Text("Cancel")}})

@@ -24,6 +24,10 @@ public final class CardWrite {
             this.memory = memory.clone();
         }
 
+        boolean isClearedNdef() {
+            return Arrays.equals(cc, TagMemory.CC) && MemoryPolicy.terminatedEmptyNdef(memory);
+        }
+
         boolean sameAs(Snapshot other) {
             return Arrays.equals(cc, other.cc) && Arrays.equals(memory, other.memory);
         }
@@ -38,6 +42,10 @@ public final class CardWrite {
             this.uid = uid;
             this.message = message.clone();
             this.snapshot = snapshot;
+        }
+
+        public boolean isClearedNdef() {
+            return snapshot.isClearedNdef();
         }
 
         boolean matches(String uid, byte[] message) {
@@ -70,9 +78,11 @@ public final class CardWrite {
             throw new IOException("Card content no longer matches the interrupted write.");
         }
         if (recovery == null && !MemoryPolicy.blank(current.memory)) {
-            if (!allowOverwrite) throw new IOException("This card needs a blank generic destination.");
-            if (!canReplace.test(current.memory)) {
-                throw new IOException("This card has unrecognized data. Use a blank generic destination.");
+            if (!current.isClearedNdef()) {
+                if (!allowOverwrite) throw new IOException("This card needs a blank generic destination.");
+                if (!canReplace.test(current.memory)) {
+                    throw new IOException("This card has unrecognized data. Use a blank generic destination.");
+                }
             }
             if (overwrite == null || !overwrite.matches(uid, message) || !overwrite.snapshot.sameAs(current)) {
                 onSnapshot.accept(new Permission(uid, message, current));

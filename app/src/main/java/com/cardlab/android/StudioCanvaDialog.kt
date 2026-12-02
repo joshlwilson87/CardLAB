@@ -25,6 +25,13 @@ fun StudioCanvaDialog(design:StudioDesign,store:StudioStore,onChange:(StudioDesi
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     var replace by remember{mutableStateOf(false)}
+    val connection=remember{StudioCanvaConnection(context)}
+    LaunchedEffect(Unit){
+        try{
+            val saved=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.load()}
+            if(saved!=null && endpoint.isEmpty() && session.isEmpty()){endpoint=saved.endpoint;session=saved.session}
+        }catch(e:CancellationException){throw e}catch(e:Exception){message="Saved connection unavailable. Enter credentials again."}
+    }
     fun open(url:String){
         val parsed=url.toHttpUrl()
         require(parsed.isHttps && parsed.host=="www.canva.com" && parsed.username.isEmpty() && parsed.password.isEmpty())
@@ -46,6 +53,18 @@ fun StudioCanvaDialog(design:StudioDesign,store:StudioStore,onChange:(StudioDesi
             OutlinedTextField(endpoint,{endpoint=it},label={Text("HTTPS gateway")},singleLine=true,enabled=!busy)
             OutlinedTextField(session,{session=it},label={Text("Gateway session")},singleLine=true,visualTransformation=PasswordVisualTransformation(),enabled=!busy)
             val ready=!busy && endpoint.isNotBlank() && session.isNotBlank()
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                TextButton(enabled=ready,onClick={run{
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.save(StudioCanvaConnection.Settings(endpoint.trim(),session.trim()))}
+                    message="Connection saved securely"
+                }}){Text("Save connection")}
+                TextButton(enabled=!busy,onClick={
+                    scope.launch{
+                        try{kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.clear()};endpoint="";session="";ticket="";message="Local connection removed"}
+                        catch(e:CancellationException){throw e}catch(e:Exception){message="Could not remove saved connection"}
+                    }
+                }){Text("Forget")}
+            }
             Button(enabled=ready,onClick={run{open(it.beginAuthorization());message="Copy the connection ticket from the browser."}}){Text("Authorize Canva")}
             OutlinedTextField(ticket,{ticket=it},label={Text("Connection ticket")},singleLine=true,visualTransformation=PasswordVisualTransformation(),enabled=!busy)
             OutlinedButton(enabled=ready && ticket.isNotBlank(),onClick={run{it.completeAuthorization(ticket.trim());ticket="";message="Canva connected"}}){Text("Complete connection")}

@@ -19,6 +19,22 @@ import kotlinx.coroutines.withContext
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 
+/** Session draft; the owner may retain it in a ViewModel across screen recreation.
+ * Do not persist candidate references containing credentials or expiring URLs.
+ */
+class PlaylistReviewSession {
+    var review by mutableStateOf<PlaylistReview?>(null)
+    var alternatives by mutableStateOf<List<List<AudioCandidate>>>(emptyList())
+    var pending by mutableStateOf<Set<Int>>(emptySet())
+    var importedSpotify by mutableStateOf<ImportedPlaylist?>(null)
+    fun clear() {
+        review = null
+        alternatives = emptyList()
+        pending = emptySet()
+        importedSpotify = null
+    }
+}
+
 /** Engine-owned operations. No authentication or upload implementation in UI. */
 interface PlaylistWorkflowService {
     suspend fun importText(text: String): ImportedPlaylist
@@ -39,12 +55,13 @@ fun PlaylistWorkflowHost(
     spotifyPlaylist: ImportedPlaylist?,
     onExit: () -> Unit,
     onJob: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    session: PlaylistReviewSession = remember { PlaylistReviewSession() }
 ) {
     val scope = rememberCoroutineScope()
-    var review by remember { mutableStateOf<PlaylistReview?>(null) }
-    var alternatives by remember { mutableStateOf<List<List<AudioCandidate>>>(emptyList()) }
-    var input by rememberSaveable { mutableStateOf("") }
+    var review by session::review
+    var alternatives by session::alternatives
+    var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -54,6 +71,7 @@ fun PlaylistWorkflowHost(
     DisposableEffect(service) { onDispose { service.stopPreview() } }
     var choosing by remember { mutableStateOf<Int?>(null) }
     var confirm by remember { mutableStateOf(false) }
+    var discard by remember { mutableStateOf(false) }
     var textImport by rememberSaveable { mutableStateOf(false) }
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
@@ -69,16 +87,31 @@ fun PlaylistWorkflowHost(
             finally { busy = false; progress = "" }
         }
     }
+    suspend fun discover(indices: List<Int>) {
+        var failures = 0
+        indices.forEachIndexed { position, index ->
+            val row = requireNotNull(review).rows[index]
+            progress = "Finding recordings: ${position + 1} of ${indices.size}"
+            try {
+                val found = service.matches(row.track)
+                alternatives = alternatives.toMutableList().apply { set(index, found) }
+                review = requireNotNull(review).let { current ->
+                    current.copy(rows = current.rows.toMutableList().apply {
+                        set(index, if (found.isEmpty()) row else row.select(found.first()))
+                    })
+                }
+                session.pending = session.pending - index
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { failures++ }
+        }
+        if (failures > 0) error = "$failures recording searches failed. Retry them or skip those tracks."
+    }
     suspend fun load(playlist: ImportedPlaylist) {
         require(playlist.tracks.isNotEmpty()) { "No tracks" }
-        val found = playlist.tracks.mapIndexed { index, track ->
-            progress = "Finding recordings: ${index + 1} of ${playlist.tracks.size}"
-            service.matches(track)
-        }
-        alternatives = found
-        review = PlaylistReview(playlist.title, playlist.tracks.mapIndexed { i, track ->
-            TrackReview(track, found[i].firstOrNull())
-        })
+        alternatives = List(playlist.tracks.size) { emptyList() }
+        session.pending = playlist.tracks.indices.toSet()
+        review = PlaylistReview.from(playlist)
+        discover(playlist.tracks.indices.toList())
     }
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -101,7 +134,10 @@ fun PlaylistWorkflowHost(
         }
     }
     LaunchedEffect(spotifyPlaylist) {
-        if (spotifyPlaylist != null) runTask { load(spotifyPlaylist) }
+        if (spotifyPlaylist != null && session.importedSpotify != spotifyPlaylist && review == null) runTask {
+            session.importedSpotify = spotifyPlaylist
+            load(spotifyPlaylist)
+        }
     }
     fun change(index: Int, row: TrackReview) {
         service.stopPreview(); previewing = null
@@ -115,6 +151,7 @@ fun PlaylistWorkflowHost(
         service.stopPreview(); previewing = null
         review = current.copy(rows = current.rows.toMutableList().apply { add(target, removeAt(index)) })
         alternatives = alternatives.toMutableList().apply { add(target, removeAt(index)) }
+        session.pending = session.pending.map { when { it == index -> target; index < target && it in (index + 1)..target -> it - 1; target < index && it in target until index -> it + 1; else -> it } }.toSet()
     }
 
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -136,6 +173,8 @@ fun PlaylistWorkflowHost(
                 Button(onClick = { runTask { load(service.importText(input)) } }, enabled = !busy && input.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Find recordings") }
             }
         } else {
+            TextButton(onClick = { discard = true }, enabled = !busy) { Text("Start a new playlist") }
+            if (session.pending.any { current.rows[it].decision == ReviewDecision.UNREVIEWED }) OutlinedButton(onClick = { runTask { discover(session.pending.filter { current.rows[it].decision == ReviewDecision.UNREVIEWED }.sorted()) } }, enabled = !busy) { Text("Retry unfinished searches") }
             OutlinedTextField(current.title, { review = current.copy(title = it) }, label = { Text("Playlist name") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
             Text("${current.rows.count { it.decision == ReviewDecision.APPROVED }} approved · ${current.rows.count { it.decision == ReviewDecision.UNREVIEWED }} to review")
             OutlinedButton(onClick = { bulkConfirm = true }, enabled = !busy && current.rows.any { it.decision == ReviewDecision.UNREVIEWED && it.candidate != null }, modifier = Modifier.fillMaxWidth()) { Text("Approve suggested recordings") }
@@ -176,7 +215,7 @@ fun PlaylistWorkflowHost(
                                         }
                                     }, enabled = !busy) { Text(if (previewing == index) "Stop preview" else "Preview recording") }
                                 }
-                                Text(row.candidate?.let { "Recording: ${it.title} · ${it.artists.joinToString(", ")}" } ?: "No recording found")
+                                Text(row.candidate?.let { "Recording: ${it.title} · ${it.artists.joinToString(", ")}" } ?: if (index in session.pending) "Search unfinished" else "No recording found")
                                 Text(when (row.decision) {
                                     ReviewDecision.APPROVED -> "Approved"
                                     ReviewDecision.SKIPPED -> "Skipped"
@@ -212,6 +251,7 @@ fun PlaylistWorkflowHost(
                 }
             }, confirmButton = { TextButton(onClick = { choosing = null }) { Text("Close") } })
     }
+    if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard this review?") }, text = { Text("Your current selections and approvals will be lost.") }, confirmButton = { TextButton(onClick = { service.stopPreview(); previewing = null; session.clear(); discard = false }) { Text("Discard") } }, dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } })
     if (bulkConfirm) AlertDialog(onDismissRequest = { bulkConfirm = false },
         title = { Text("Approve suggested recordings?") },
         text = { Text("This approves every unreviewed track with a suggested recording, including alternatives. Tracks without a recording still need your attention.") },
@@ -229,7 +269,7 @@ fun PlaylistWorkflowHost(
             text = { Text("${current.approvedAudio().size} approved recordings will be submitted for processing. Skipped tracks will not be included.") },
             confirmButton = { TextButton(onClick = {
                 confirm = false
-                runTask { progress = "Submitting playlist…"; onJob(service.submit(current.title, current.approvedAudio())) }
+                runTask { progress = "Submitting playlist…"; val id = service.submit(current.title, current.approvedAudio()); session.clear(); onJob(id) }
             }) { Text("Submit") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep editing") } })
     }

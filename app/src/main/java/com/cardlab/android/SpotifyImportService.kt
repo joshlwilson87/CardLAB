@@ -1,0 +1,67 @@
+package com.cardlab.android
+
+import android.content.Context
+import android.content.Intent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** UI-facing session. Own one instance and close when its lifecycle ends. */
+class SpotifyImportService(context: Context) : AutoCloseable {
+    private val auth = SpotifyAuth(context)
+    private val cache = SpotifyImportCache()
+    private val lock = Mutex()
+    private var generation = 0
+    private val client = SpotifyMetadataClient(token = { force ->
+        withContext(Dispatchers.Main.immediate) {
+            suspendCancellableCoroutine { continuation ->
+                auth.accessToken(force) { result ->
+                    if (continuation.isActive) result.fold(
+                        { continuation.resume(it) }, { continuation.resumeWithException(it) })
+                }
+            }
+        }
+    })
+    val connected get() = auth.connected
+    fun authorizationIntent(): Intent = auth.authorizationIntent()
+    suspend fun complete(data: Intent?) = withContext(Dispatchers.Main.immediate) {
+        generation++
+        cache.clear()
+        suspendCancellableCoroutine<Unit> { continuation ->
+            auth.complete(data) { result ->
+                if (continuation.isActive) result.fold(
+                    { continuation.resume(Unit) }, { continuation.resumeWithException(it) })
+            }
+        }
+    }
+    suspend fun playlists(): List<SpotifyPlaylistSummary> = withContext(Dispatchers.Main.immediate) {
+        val session = generation
+        val result = client.playlists()
+        check(session == generation) { "Spotify session changed" }
+        result
+    }
+    suspend fun importPlaylist(summary: SpotifyPlaylistSummary, force: Boolean = false, progress: (Int) -> Unit = {}): SpotifyImport =
+        withContext(Dispatchers.Main.immediate) {
+            val session = generation
+            lock.withLock {
+                check(connected && session == generation) { "Spotify session changed" }
+                val cached = if (force) null else cache.get(summary)
+                if (cached != null) { progress(cached.rows.size); cached }
+                else {
+                    val result = client.importPlaylist(summary) {
+                        check(session == generation) { "Spotify session changed" }
+                        progress(it)
+                    }
+                    check(session == generation) { "Spotify session changed" }
+                    cache.put(result)
+                    result
+                }
+            }
+        }
+    fun disconnect() { generation++; cache.clear(); auth.disconnect() }
+    override fun close() { generation++; cache.clear(); auth.close() }
+}

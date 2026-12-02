@@ -1,6 +1,10 @@
 package com.cardlab.android
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
@@ -165,12 +169,14 @@ fun PlaylistWorkflowHost(
         }
         val current = review
         if (current == null) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionTile("Spotify", "Choose an existing playlist", Mint, onClick = { if (!busy) onSpotify() }, modifier = Modifier.fillMaxWidth())
             ActionTile("Import a list", "Paste track names or playlist text", Butter, onClick = { if (!busy) textImport = true }, modifier = Modifier.fillMaxWidth())
             OutlinedButton(onClick = { picker.launch(arrayOf("text/*", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/octet-stream")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Choose CSV, M3U or text file") }
             if (textImport) {
-                OutlinedTextField(input, { input = it }, label = { Text("Playlist text") }, modifier = Modifier.fillMaxWidth().weight(1f), enabled = !busy)
+                OutlinedTextField(input, { input = it }, label = { Text("Playlist text") }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 280.dp), enabled = !busy)
                 Button(onClick = { runTask { load(service.importText(input)) } }, enabled = !busy && input.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Find recordings") }
+            }
             }
         } else {
             TextButton(onClick = { discard = true }, enabled = !busy) { Text("Start a new playlist") }
@@ -178,8 +184,8 @@ fun PlaylistWorkflowHost(
             OutlinedTextField(current.title, { review = current.copy(title = it) }, label = { Text("Playlist name") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
             Text("${current.rows.count { it.decision == ReviewDecision.APPROVED }} approved · ${current.rows.count { it.decision == ReviewDecision.UNREVIEWED }} to review")
             OutlinedButton(onClick = { bulkConfirm = true }, enabled = !busy && current.rows.any { it.decision == ReviewDecision.UNREVIEWED && it.candidate != null }, modifier = Modifier.fillMaxWidth()) { Text("Approve suggested recordings") }
-            Row {
-                Checkbox(checked = filter, onCheckedChange = { filter = it })
+            Row(Modifier.fillMaxWidth().toggleable(value = filter, role = Role.Checkbox, onValueChange = { filter = it })) {
+                Checkbox(checked = filter, onCheckedChange = null)
                 Text("Only tracks needing review", modifier = Modifier.padding(top = 12.dp))
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -221,12 +227,12 @@ fun PlaylistWorkflowHost(
                                     ReviewDecision.SKIPPED -> "Skipped"
                                     ReviewDecision.UNREVIEWED -> "Needs review"
                                 })
-                                Row {
+                                Column {
                                     TextButton(onClick = { change(index, row.approve()) }, enabled = !busy && row.candidate != null) { Text("Approve") }
                                     TextButton(onClick = { change(index, row.skip()) }, enabled = !busy) { Text("Skip") }
                                     TextButton(onClick = { choosing = index }, enabled = !busy && alternatives[index].isNotEmpty()) { Text("Recordings") }
                                 }
-                                Row {
+                                Column {
                                     TextButton(onClick = { move(index, index - 1) }, enabled = !busy && index > 0) { Text("Move up") }
                                     TextButton(onClick = { move(index, index + 1) }, enabled = !busy && index < current.rows.lastIndex) { Text("Move down") }
                                 }

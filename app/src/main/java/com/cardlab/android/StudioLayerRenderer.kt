@@ -99,7 +99,7 @@ object StudioLayerRenderer {
         }
         canvas.restore()
         if(cuttingBorder && d.bleed>0) canvas.drawPath(outline,Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color=Color.BLACK;style=Paint.Style.STROKE;strokeWidth=.6f
+            color=Color.BLACK;this.style=Paint.Style.STROKE;strokeWidth=.6f
         })
     }
 }

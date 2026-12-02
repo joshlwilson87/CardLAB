@@ -92,6 +92,18 @@ class StudioStore(context: Context) {
             "local:"+id
         } finally {staging.delete()}
     }
+    suspend fun importCanvaPng(bytes:ByteArray):String=withContext(Dispatchers.IO){
+        require(bytes.size<=25*1024*1024){"Artwork exceeds 25 MiB"}
+        val id=UUID.randomUUID().toString()
+        val staging=File.createTempFile("canva-", ".png",assets)
+        try{
+            staging.writeBytes(bytes)
+            val probe=decodeLocal(staging,512)
+            probe.recycle()
+            check(staging.renameTo(File(assets,id+".png"))){"Cannot save Canva artwork"}
+            "local:"+id
+        }finally{staging.delete()}
+    }
     private fun decodeLocal(file:File,maxEdge:Int):Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
             val w=info.size.width

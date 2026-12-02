@@ -43,7 +43,7 @@ fun PlaylistFlowScreen(
                     spotify.clearSelection()
                     page = "jobs"
                 }, modifier = Modifier.weight(1f), session = session)
-                OutlinedButton(onClick = { page = "jobs" }, modifier = Modifier.fillMaxWidth()) { Text("View playlist jobs") }
+                OutlinedButton(onClick = { page = "jobs" }, enabled = !session.busy, modifier = Modifier.fillMaxWidth()) { Text("View playlist jobs") }
             }
         }
     }

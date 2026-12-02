@@ -50,17 +50,24 @@ data class StudioLayer(
     }
 }
 
+data class StudioBackground(val color:Int,val end:Int?=null,val angle:Float=90f){
+    fun json()=JSONObject().put("color",color).put("end",end ?: JSONObject.NULL).put("angle",angle)
+    companion object {fun read(o:JSONObject)=StudioBackground(o.getInt("color"),if(o.isNull("end"))null else o.getInt("end"),o.optDouble("angle",90.0).toFloat())}
+}
+
 data class StudioDesign(
     val id: String = UUID.randomUUID().toString(), val playlistId: String? = null,
     val title: String, val dimensions: CardDimensions = CardDimensions(),
     val background: Int = 0xffffda75.toInt(), val layers: List<StudioLayer> = emptyList(),
     val backLayers: List<StudioLayer>? = null, val canvaDesignId: String? = null,
     val canvaEditUrl: String? = null,
-    val gradientEnd: Int? = null, val gradientAngle: Float = 90f
+    val gradientEnd: Int? = null, val gradientAngle: Float = 90f,
+    val rearStyle: StudioBackground? = null
 ) {
+    fun style(back:Boolean)=if(back) rearStyle ?: StudioBackground(background,gradientEnd,gradientAngle) else StudioBackground(background,gradientEnd,gradientAngle)
     fun duplicate() = copy(id=UUID.randomUUID().toString(),canvaDesignId=null,canvaEditUrl=null)
     fun json() = JSONObject().apply {
-        put("schema",1);put("id",id);put("playlistId",playlistId ?: JSONObject.NULL);put("title",title)
+        put("rearStyle",rearStyle?.json() ?: JSONObject.NULL);put("schema",1);put("id",id);put("playlistId",playlistId ?: JSONObject.NULL);put("title",title)
         put("gradientEnd",gradientEnd ?: JSONObject.NULL);put("gradientAngle",gradientAngle);put("background",background);put("dimensions",JSONObject().apply {
             put("width",dimensions.width);put("height",dimensions.height);put("clearance",dimensions.clearance)
             put("cornerRadius",dimensions.cornerRadius);put("bleed",dimensions.bleed)
@@ -79,7 +86,7 @@ data class StudioDesign(
                 CardDimensions(d.getDouble("width"),d.getDouble("height"),d.getDouble("clearance"),
                     d.getDouble("cornerRadius"),d.getDouble("bleed")),o.getInt("background"),
                 layers(o.getJSONArray("layers")),o.optJSONArray("backLayers")?.let{layers(it)},
-                optional("canvaDesignId"),optional("canvaEditUrl"),if(o.isNull("gradientEnd"))null else o.getInt("gradientEnd"),o.optDouble("gradientAngle",90.0).toFloat())
+                optional("canvaDesignId"),optional("canvaEditUrl"),if(o.isNull("gradientEnd"))null else o.getInt("gradientEnd"),o.optDouble("gradientAngle",90.0).toFloat(),o.optJSONObject("rearStyle")?.let{StudioBackground.read(it)})
         }
     }
 }

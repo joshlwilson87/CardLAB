@@ -31,6 +31,12 @@ class PlaylistReviewSession {
     var alternatives by mutableStateOf<List<List<AudioCandidate>>>(emptyList())
     var pending by mutableStateOf<Set<Int>>(emptySet())
     var artwork by mutableStateOf<String?>(null)
+    fun restore(draft: PlaylistReview) {
+        clear()
+        alternatives = List(draft.rows.size) { emptyList() }
+        pending = draft.rows.indices.filter { draft.rows[it].decision == ReviewDecision.UNREVIEWED }.toSet()
+        review = draft
+    }
     var importedSpotify by mutableStateOf<ImportedPlaylist?>(null)
     fun move(index: Int, target: Int) {
         val current = review ?: return
@@ -142,6 +148,26 @@ fun PlaylistWorkflowHost(
         discover(playlist.tracks.indices.toList())
     }
     val context = LocalContext.current
+    val draftStore = remember(context.applicationContext) { PlaylistDraftStore(context.applicationContext) }
+    var draftReady by remember { mutableStateOf(false) }
+    LaunchedEffect(draftStore, session) {
+        try {
+            if (review == null && spotifyPlaylist == null) {
+                val restored = withContext(Dispatchers.IO) { draftStore.restore() }
+                if (restored != null && review == null) session.restore(restored)
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = "Saved review could not be restored." }
+        finally { draftReady = true }
+    }
+    LaunchedEffect(review, draftReady) {
+        if (draftReady) {
+            val snapshot = review
+            try { withContext(Dispatchers.IO) { if (snapshot == null) draftStore.clear() else draftStore.save(snapshot) } }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = "Review could not be saved for restart." }
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runTask {
             val text = withContext(Dispatchers.IO) {
@@ -190,7 +216,9 @@ fun PlaylistWorkflowHost(
             OutlinedButton(onClick = { job?.cancel() }) { Text("Cancel") }
         }
         val current = review
-        if (current == null) {
+        if (!draftReady) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        } else if (current == null) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionTile("Spotify", "Choose an existing playlist", Mint, onClick = { if (!busy) onSpotify() }, modifier = Modifier.fillMaxWidth())
             ActionTile("Import a list", "Paste track names or playlist text", Butter, onClick = { if (!busy) textImport = true }, modifier = Modifier.fillMaxWidth())
@@ -305,7 +333,7 @@ fun PlaylistWorkflowHost(
             text = { Text("${current.approvedAudio().size} approved recordings will be submitted for processing. Skipped tracks will not be included.") },
             confirmButton = { TextButton(onClick = {
                 confirm = false
-                runTask { progress = "Submitting playlist…"; val id = service.submit(current, session.artwork); session.clear(); onJob(id) }
+                runTask { progress = "Submitting playlist…"; val id = service.submit(current, session.artwork); withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { draftStore.clear() }; session.clear(); onJob(id) }
             }) { Text("Submit") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep editing") } })
     }

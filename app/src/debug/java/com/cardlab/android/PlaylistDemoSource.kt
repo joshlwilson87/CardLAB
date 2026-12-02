@@ -10,6 +10,7 @@ import java.util.UUID
 
 /** Synthetic fixtures only: no network, authentication, playback or cloud writes. */
 class PlaylistDemoSource : PlaylistWorkflowService, PlaylistFlowSpotifySource, PlaylistJobsUiSource {
+    override val persistDrafts = false
     private val browser = MutableStateFlow(SpotifyBrowserState())
     override val state: StateFlow<SpotifyBrowserState> = browser
     private val selection = MutableStateFlow<ImportedPlaylist?>(null)

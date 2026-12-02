@@ -32,7 +32,11 @@ class StudioEditorState(initial:StudioDesign) {
     fun undo(){endGesture();if(canUndo){redo.add(design);design=undo.removeAt(undo.lastIndex);validateSelection()}}
     fun redo(){endGesture();if(canRedo){undo.add(design);design=redo.removeAt(redo.lastIndex);validateSelection()}}
     private fun validateSelection(){if(design.backLayers==null)back=false;if(selected==null)selectedId=null}
-    fun side(value:Boolean){endGesture();if(value && design.backLayers==null)change(design.copy(backLayers=emptyList()));back=value;selectedId=null}
+    fun background(transform:(StudioBackground)->StudioBackground){
+        val next=transform(design.style(back))
+        change(if(back)design.copy(rearStyle=next) else design.copy(background=next.color,gradientEnd=next.end,gradientAngle=next.angle,rearStyle=design.rearStyle ?: if(design.backLayers!=null)design.style(true) else null))
+    }
+    fun side(value:Boolean){endGesture();if(value && design.backLayers==null)change(design.copy(backLayers=emptyList(),rearStyle=design.style(false)));back=value;selectedId=null}
     fun select(id:String?){selectedId=id?.takeIf{key->layers.any{it.id==key}}}
     private fun replace(next:List<StudioLayer>)=change(if(back)design.copy(backLayers=next)else design.copy(layers=next))
     fun add(kind:StudioLayerKind,imageRef:String?=null){

@@ -30,6 +30,7 @@ class PlaylistReviewSession {
     var review by mutableStateOf<PlaylistReview?>(null)
     var alternatives by mutableStateOf<List<List<AudioCandidate>>>(emptyList())
     var pending by mutableStateOf<Set<Int>>(emptySet())
+    var artwork by mutableStateOf<String?>(null)
     var importedSpotify by mutableStateOf<ImportedPlaylist?>(null)
     fun move(index: Int, target: Int) {
         val current = review ?: return
@@ -43,12 +44,16 @@ class PlaylistReviewSession {
         alternatives = emptyList()
         pending = emptySet()
         importedSpotify = null
+        artwork = null
     }
 }
 
 /** Engine-owned operations. No authentication or upload implementation in UI. */
+enum class PlaylistTextFormat { TEXT, CSV, M3U }
+
 interface PlaylistWorkflowService {
     suspend fun importText(text: String): ImportedPlaylist
+    suspend fun importText(text: String, format: PlaylistTextFormat): ImportedPlaylist = importText(text)
     suspend fun matches(track: ImportedTrack): List<AudioCandidate>
     /** Optional provider metadata; unknown confidence is not inferred by the UI. */
     fun confidence(track: ImportedTrack, candidate: AudioCandidate): Int? = null
@@ -57,6 +62,7 @@ interface PlaylistWorkflowService {
     suspend fun preview(candidate: AudioCandidate) {}
     fun stopPreview() {}
     suspend fun submit(title: String, audio: List<AudioCandidate>): String
+    suspend fun submit(review: PlaylistReview, artwork: String?): String = submit(review.title, review.approvedAudio())
 }
 
 @Composable
@@ -73,6 +79,7 @@ fun PlaylistWorkflowHost(
     var review by session::review
     var alternatives by session::alternatives
     var input by remember { mutableStateOf("") }
+    var format by rememberSaveable { mutableStateOf(PlaylistTextFormat.TEXT) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -128,6 +135,7 @@ fun PlaylistWorkflowHost(
     }
     suspend fun load(playlist: ImportedPlaylist) {
         require(playlist.tracks.isNotEmpty()) { "No tracks" }
+        session.artwork = playlist.artwork
         alternatives = List(playlist.tracks.size) { emptyList() }
         session.pending = playlist.tracks.indices.toSet()
         review = PlaylistReview.from(playlist)
@@ -188,8 +196,15 @@ fun PlaylistWorkflowHost(
             ActionTile("Import a list", "Paste track names or playlist text", Butter, onClick = { if (!busy) textImport = true }, modifier = Modifier.fillMaxWidth())
             OutlinedButton(onClick = { picker.launch(arrayOf("text/*", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/octet-stream")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Choose CSV, M3U or text file") }
             if (textImport) {
+                Text("Playlist format")
+                PlaylistTextFormat.values().forEach { option ->
+                    Row(Modifier.fillMaxWidth().toggleable(value = format == option, role = Role.RadioButton, onValueChange = { if (it) format = option })) {
+                        RadioButton(selected = format == option, onClick = null)
+                        Text(option.name, Modifier.padding(8.dp))
+                    }
+                }
                 OutlinedTextField(input, { input = it }, label = { Text("Playlist text") }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 280.dp), enabled = !busy)
-                Button(onClick = { runTask { load(service.importText(input)) } }, enabled = !busy && input.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Find recordings") }
+                Button(onClick = { runTask { load(service.importText(input, format)) } }, enabled = !busy && input.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Find recordings") }
             }
             }
         } else {
@@ -290,7 +305,7 @@ fun PlaylistWorkflowHost(
             text = { Text("${current.approvedAudio().size} approved recordings will be submitted for processing. Skipped tracks will not be included.") },
             confirmButton = { TextButton(onClick = {
                 confirm = false
-                runTask { progress = "Submitting playlist…"; val id = service.submit(current.title, current.approvedAudio()); session.clear(); onJob(id) }
+                runTask { progress = "Submitting playlist…"; val id = service.submit(current, session.artwork); session.clear(); onJob(id) }
             }) { Text("Submit") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep editing") } })
     }

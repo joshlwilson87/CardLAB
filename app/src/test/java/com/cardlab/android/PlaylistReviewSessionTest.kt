@@ -37,4 +37,15 @@ class PlaylistReviewSessionTest {
         assertTrue(session.alternatives.isEmpty())
         assertTrue(session.pending.isEmpty())
     }
+    @Test fun restoredMetadataRequiresNewRecordingSearches() {
+        val session = PlaylistReviewSession()
+        val draft = PlaylistReview("Recovered", listOf(TrackReview(track), TrackReview(track).skip()))
+        session.restore(draft)
+        assertEquals(draft, session.review)
+        assertEquals(setOf(0), session.pending)
+        assertEquals(2, session.alternatives.size)
+        assertTrue(session.alternatives.all { it.isEmpty() })
+        assertFalse(session.review!!.ready)
+        assertNull(session.artwork)
+    }
 }

@@ -2,6 +2,9 @@ package com.cardlab.android
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
 data class DiscoveryProvider(val name: String, val discovery: AudioDiscovery)
@@ -12,7 +15,8 @@ data class TrackMatches(val position: Int, val track: ImportedTrack, val alterna
 }
 
 /** Discovery never approves or downloads audio. Provider failures are isolated per track. */
-class PlaylistDiscovery(private val providers: List<DiscoveryProvider>) {
+class PlaylistDiscovery(private val providers: List<DiscoveryProvider>, private val providerTimeoutMs: Long = 30_000) {
+    init { require(providerTimeoutMs > 0) }
     suspend fun match(playlist: ImportedPlaylist, progress: (Int, Int) -> Unit = { _, _ -> }): List<TrackMatches> {
         val results = mutableListOf<TrackMatches>()
         val cache = mutableMapOf<ImportedTrack, Pair<List<RankedAudio>, List<DiscoveryFailure>>>()
@@ -24,12 +28,20 @@ class PlaylistDiscovery(private val providers: List<DiscoveryProvider>) {
                 val failures = mutableListOf<DiscoveryFailure>()
                 for (provider in providers) {
                     coroutineContext.ensureActive()
-                    try { candidates.addAll(provider.discovery.discover(track)) }
+                    try {
+                        val found = withTimeoutOrNull(providerTimeoutMs) {
+                            withContext(Dispatchers.Default) { provider.discovery.discover(track) }
+                        }
+                        if (found == null) failures.add(DiscoveryFailure(provider.name))
+                        else candidates.addAll(found)
+                    }
                     catch (e: CancellationException) { throw e }
                     catch (_: Exception) { failures.add(DiscoveryFailure(provider.name)) }
                 }
-                val ranked = AudioMatcher.rank(track, candidates.filter { it.reference.isNotBlank() })
-                    .distinctBy { it.candidate.origin to it.candidate.reference }
+                val ranked = withContext(Dispatchers.Default) {
+                    AudioMatcher.rank(track, candidates.filter { it.reference.isNotBlank() })
+                        .distinctBy { it.candidate.origin to it.candidate.reference }
+                }
                 (ranked to failures.toList()).also { if (failures.isEmpty()) cache[track] = it }
             }
             results.add(TrackMatches(index, track, found.first, found.second))

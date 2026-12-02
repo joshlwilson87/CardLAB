@@ -1,0 +1,55 @@
+package com.cardlab.android
+
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.asRequestBody
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+internal class YotoCoverUpload(private val token: suspend () -> String) {
+    private val client = OkHttpClient.Builder().followRedirects(false)
+        .followSslRedirects(false).retryOnConnectionFailure(false)
+        .callTimeout(90, TimeUnit.SECONDS).build()
+
+    suspend fun upload(file: File, mime: String): String {
+        require(file.isFile && file.length() in 1..(10L * 1024 * 1024))
+        require(mime in setOf("image/jpeg", "image/png"))
+        val url = "https://api.yotoplay.com/media/coverImage/user/me/upload".toHttpUrl()
+            .newBuilder().addQueryParameter("autoconvert", "true")
+            .addQueryParameter("coverType", "myo").build()
+        val request = Request.Builder().url(url)
+            .header("Authorization", "Bearer ${token()}")
+            .post(file.asRequestBody(mime.toMediaType())).build()
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(IOException("Cover upload failed"))
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val result = response.use {
+                            check(it.isSuccessful)
+                            val source = requireNotNull(it.body).source()
+                            check(!source.request(1024L * 1024 + 1))
+                            val media = JSONObject(source.readUtf8()).getJSONObject("coverImage")
+                                .getString("mediaUrl").toHttpUrl()
+                            require(media.scheme == "https" && media.username.isEmpty() && media.password.isEmpty())
+                            media.toString()
+                        }
+                        if (continuation.isActive) continuation.resume(result)
+                    } catch (e: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(IOException("Cover upload response invalid or unsuccessful"))
+                    }
+                }
+            })
+        }
+    }
+}

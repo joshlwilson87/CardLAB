@@ -1,0 +1,119 @@
+package com.cardlab.android
+
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.delay
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+internal class YotoAudioGateway(
+    private val token: suspend () -> String,
+    mimeFor: suspend (File) -> String,
+    private val coverFor: suspend (String) -> String = { error("Cover upload is not configured") }
+) : AudioCloudGateway {
+    private val transport = YotoAudioTransport(token, mimeFor)
+    private val base = "https://api.yotoplay.com/".toHttpUrl()
+    private val client = OkHttpClient.Builder().followRedirects(false)
+        .followSslRedirects(false).retryOnConnectionFailure(false)
+        .callTimeout(60, TimeUnit.SECONDS).build()
+
+    private suspend fun request(path: HttpUrl, payload: JSONObject? = null): JSONObject {
+        require(path.host == base.host && path.scheme == "https")
+        val builder = Request.Builder().url(path).header("Authorization", "Bearer ${token()}")
+            .header("Accept", "application/json")
+        if (payload != null) builder.post(payload.toString().toRequestBody("application/json".toMediaType()))
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(builder.build())
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(IOException("Yoto content request failed"))
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val result = response.use {
+                            check(it.isSuccessful) { "Yoto content request failed (HTTP ${it.code})" }
+                            val source = requireNotNull(it.body).source()
+                            check(!source.request(8L * 1024 * 1024 + 1))
+                            JSONObject(source.readUtf8())
+                        }
+                        if (continuation.isActive) continuation.resume(result)
+                    } catch (e: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(IOException("Yoto content response unsuccessful or invalid"))
+                    }
+                }
+            })
+        }
+    }
+    private fun contentUrl(id: String? = null): HttpUrl = base.newBuilder().addPathSegment("content").apply {
+        id?.let { require(it.matches(Regex("[A-Za-z0-9]{5}"))); addPathSegment(it) }
+    }.build()
+
+    override suspend fun upload(file: File, progress: (Long, Long?) -> Unit) = transport.upload(file, progress)
+    override suspend fun awaitReady(receipt: CloudAudioReceipt) = transport.awaitReady(receipt)
+
+    override suspend fun publish(title: String, tracks: List<CloudTrack>, artwork: String?,
+                                 existing: CloudPlaylistReceipt?): CloudPlaylistReceipt {
+        val cover = artwork?.let { coverFor(it) }
+        val payload = YotoAudioPayload.create(title, tracks, cover, existing)
+        if (existing != null) {
+            val owned = request(base.newBuilder().addPathSegments("content/mine").build()).getJSONArray("cards")
+            check((0 until owned.length()).any {
+                owned.getJSONObject(it).optString("cardId") == existing.reference &&
+                    !owned.getJSONObject(it).optBoolean("deleted")
+            }) { "Target is not an owned MYO playlist" }
+            val previous = request(contentUrl(existing.reference)).getJSONObject("card")
+            val oldContent = previous.getJSONObject("content")
+            val newContent = payload.getJSONObject("content")
+            oldContent.put("chapters", newContent.getJSONArray("chapters"))
+            oldContent.put("playbackType", "linear")
+            payload.put("content", oldContent)
+            val metadata = previous.optJSONObject("metadata") ?: JSONObject()
+            val newMetadata = payload.getJSONObject("metadata")
+            val media = metadata.optJSONObject("media") ?: JSONObject()
+            val newMedia = newMetadata.getJSONObject("media")
+            media.put("duration", newMedia.getDouble("duration"))
+            media.put("fileSize", newMedia.getLong("fileSize"))
+            media.put("hasStreams", false)
+            metadata.put("media", media)
+            if (cover != null) metadata.put("cover", newMetadata.getJSONObject("cover"))
+            payload.put("metadata", metadata)
+        }
+        val result = request(contentUrl(), payload).getJSONObject("card").getString("cardId")
+        require(result.matches(Regex("[A-Za-z0-9]{5}")))
+        check(existing == null || existing.reference == result)
+        return CloudPlaylistReceipt(result)
+    }
+
+    override suspend fun verify(playlist: CloudPlaylistReceipt, title: String, tracks: List<CloudTrack>): Boolean {
+        repeat(4) { attempt ->
+            val card = request(contentUrl(playlist.reference)).getJSONObject("card")
+            if (matches(card, playlist.reference, title, tracks)) return true
+            if (attempt < 3) delay(1500)
+        }
+        return false
+    }
+
+    companion object {
+        internal fun matches(card: JSONObject, id: String, title: String, tracks: List<CloudTrack>): Boolean {
+            if (card.optString("cardId") != id || card.optString("title") != title || card.optBoolean("deleted")) return false
+            val chapters = card.optJSONObject("content")?.optJSONArray("chapters") ?: return false
+            if (chapters.length() != tracks.size) return false
+            return tracks.withIndex().all { (index, expected) ->
+                val chapter = chapters.optJSONObject(index) ?: return@all false
+                val entries = chapter.optJSONArray("tracks") ?: return@all false
+                val entry = entries.optJSONObject(0) ?: return@all false
+                entries.length() == 1 && chapter.optString("title") == expected.title &&
+                    entry.optString("title") == expected.title &&
+                    entry.optString("trackUrl") == "yoto:#${YotoTranscodedAudio.fromReceipt(expected.audio).hash}"
+            }
+        }
+    }
+}

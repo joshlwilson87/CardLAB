@@ -1,0 +1,98 @@
+package com.cardlab.android
+
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class AudioJobSnapshot(
+    val job: AudioJob,
+    val running: Boolean = false,
+    val progress: AudioProgress? = null,
+    val failed: Boolean = false
+)
+
+/** Own one instance at application scope. Survives screen changes, not process death.
+ * Persisted jobs can be restored explicitly after reconnecting the original account.
+ */
+class AudioJobManager(
+    private val store: AudioJobStore,
+    private val engine: AudioProcessingEngine,
+    parentScope: CoroutineScope
+) : AutoCloseable {
+    private val lifetime = SupervisorJob(parentScope.coroutineContext[Job])
+    private val scope = CoroutineScope(parentScope.coroutineContext + lifetime + Dispatchers.IO)
+    private val lock = Any()
+    private val running = mutableMapOf<String, Job>()
+    private val mutable = MutableStateFlow<Map<String, AudioJobSnapshot>>(emptyMap())
+    val snapshots = mutable.asStateFlow()
+
+    private fun update(id: String, snapshot: AudioJobSnapshot) {
+        synchronized(lock) { mutable.value = mutable.value + (id to snapshot) }
+    }
+
+    suspend fun restore() = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val restored = store.list().associate { it.id to AudioJobSnapshot(it) }
+            mutable.value = restored + mutable.value.filterKeys { it in running }
+        }
+    }
+
+    suspend fun enqueue(collection: AudioCollection, accountKey: String,
+                        target: CloudPlaylistReceipt? = null): AudioJob = withContext(Dispatchers.IO) {
+        val job = AudioJob(collection = collection, accountKey = accountKey, target = target)
+        store.save(job)
+        update(job.id, AudioJobSnapshot(job))
+        job
+    }
+
+    suspend fun start(id: String, accountKey: String): Boolean = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            check(lifetime.isActive)
+            if (running.containsKey(id)) return@synchronized false
+            val job = requireNotNull(store.load(id))
+            check(job.accountKey == accountKey)
+            if (job.stage == AudioStage.COMPLETE || job.stage == AudioStage.NEEDS_RECONCILIATION)
+                return@synchronized false
+            val task = scope.launch(start = CoroutineStart.LAZY) {
+                var failed = false
+                try {
+                    engine.run(id, accountKey) { progress ->
+                        val current = store.load(id) ?: job
+                        update(id, AudioJobSnapshot(current, true, progress))
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    failed = true
+                } finally {
+                    synchronized(lock) {
+                        running.remove(id)
+                        val current = runCatching { store.load(id) }.getOrNull() ?: job
+                        update(id, AudioJobSnapshot(current, failed = failed))
+                    }
+                }
+            }
+            running[id] = task
+            update(id, AudioJobSnapshot(job, true))
+            task.invokeOnCompletion {
+                synchronized(lock) {
+                    if (running[id] === task) {
+                        running.remove(id)
+                        val current = runCatching { store.load(id) }.getOrNull() ?: job
+                        update(id, AudioJobSnapshot(current))
+                    }
+                }
+            }
+            task.start()
+            true
+        }
+    }
+
+    fun cancel(id: String): Boolean = synchronized(lock) {
+        val task = running[id] ?: return@synchronized false
+        task.cancel()
+        true
+    }
+
+    override fun close() { lifetime.cancel() }
+}

@@ -34,6 +34,21 @@ class StudioDesignTest {
         val restored=StudioDesign.read(json)
         assertEquals(restored.style(false),restored.style(true))
     }
+    @Test fun independentRearStyleRoundTrips(){
+        val original=StudioTemplates.create("Test",null).copy(backLayers=emptyList(),
+            rearStyle=StudioBackground(0xff112233.toInt(),0xff445566.toInt(),45f))
+        val restored=StudioDesign.read(JSONObject(original.json().toString()))
+        assertEquals(original,restored)
+        assertEquals(original.rearStyle,restored.style(true))
+        assertEquals(original.rearStyle,restored.copy(background=0xffabcdef.toInt()).style(true))
+        assertNotEquals(restored.style(false),restored.style(true))
+    }
+    @Test fun legacyRearInheritsFrontStyle(){
+        val original=StudioTemplates.create("Test",null).copy(backLayers=emptyList(),gradientEnd=123,gradientAngle=45f)
+        val json=original.json();json.remove("rearStyle")
+        val restored=StudioDesign.read(json)
+        assertEquals(restored.style(false),restored.style(true))
+    }
     @Test fun everyTemplateRoundTrips(){
         StudioTemplates.names.indices.forEach{index->
             val design=StudioTemplates.create("Test","https://example.com/image.png",style=index)

@@ -34,6 +34,28 @@ class StudioDesignTest {
         val restored=StudioDesign.read(json)
         assertEquals(restored.style(false),restored.style(true))
     }
+    @Test fun independentCanvaLinksRoundTrip(){
+        val original=StudioTemplates.create("Test",null).linkCanva(false,"front","https://www.canva.com/design/front/edit")
+            .linkCanva(true,"rear","https://www.canva.com/design/rear/edit")
+        val restored=StudioDesign.read(JSONObject(original.json().toString()))
+        assertEquals(original,restored)
+        assertEquals("front",restored.canvaId(false))
+        assertEquals("rear",restored.canvaId(true))
+        assertNull(restored.duplicate().canvaId(true))
+        assertNull(restored.duplicate().canvaId(false))
+        val legacy=original.json().apply{remove("rearCanvaId");remove("rearCanvaUrl")}
+        assertEquals("front",StudioDesign.read(legacy).canvaId(false))
+        assertNull(StudioDesign.read(legacy).canvaId(true))
+    }
+    @Test fun resizingDetachesOnlyWhenCanvasChanges(){
+        val original=StudioTemplates.create("Test",null).linkCanva(false,"front","url").linkCanva(true,"rear","url")
+        val corners=original.resize(original.dimensions.copy(cornerRadius=2.0))
+        assertEquals("front",corners.canvaId(false));assertEquals("rear",corners.canvaId(true))
+        val resized=original.resize(original.dimensions.copy(width=60.0))
+        assertNull(resized.canvaId(false));assertNull(resized.canvaId(true))
+        assertEquals(original.layers,resized.layers)
+        assertEquals(original.backLayers,resized.backLayers)
+    }
     @Test fun everyTemplateRoundTrips(){
         StudioTemplates.names.indices.forEach{index->
             val design=StudioTemplates.create("Test","https://example.com/image.png",style=index)

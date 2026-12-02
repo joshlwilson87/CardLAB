@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
  * Do not persist candidate references containing credentials or expiring URLs.
  */
 class PlaylistReviewSession {
+    var busy by mutableStateOf(false)
     var review by mutableStateOf<PlaylistReview?>(null)
     var alternatives by mutableStateOf<List<List<AudioCandidate>>>(emptyList())
     var pending by mutableStateOf<Set<Int>>(emptySet())
@@ -58,6 +59,7 @@ class PlaylistReviewSession {
 enum class PlaylistTextFormat { TEXT, CSV, M3U }
 
 interface PlaylistWorkflowService {
+    val persistDrafts: Boolean get() = true
     suspend fun importText(text: String): ImportedPlaylist
     suspend fun importText(text: String, format: PlaylistTextFormat): ImportedPlaylist = importText(text)
     suspend fun matches(track: ImportedTrack): List<AudioCandidate>
@@ -86,7 +88,8 @@ fun PlaylistWorkflowHost(
     var alternatives by session::alternatives
     var input by remember { mutableStateOf("") }
     var format by rememberSaveable { mutableStateOf(PlaylistTextFormat.TEXT) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by session::busy
+    var submitting by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(false) }
@@ -152,7 +155,7 @@ fun PlaylistWorkflowHost(
     var draftReady by remember { mutableStateOf(false) }
     LaunchedEffect(draftStore, session) {
         try {
-            if (review == null && spotifyPlaylist == null) {
+            if (service.persistDrafts && review == null && spotifyPlaylist == null) {
                 val restored = withContext(Dispatchers.IO) { draftStore.restore() }
                 if (restored != null && review == null) session.restore(restored)
             }
@@ -161,7 +164,7 @@ fun PlaylistWorkflowHost(
         finally { draftReady = true }
     }
     LaunchedEffect(review, draftReady) {
-        if (draftReady) {
+        if (draftReady && service.persistDrafts) {
             val snapshot = review
             try { withContext(Dispatchers.IO) { if (snapshot == null) draftStore.clear() else draftStore.save(snapshot) } }
             catch (e: CancellationException) { throw e }
@@ -213,7 +216,7 @@ fun PlaylistWorkflowHost(
         if (busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(progress.ifBlank { "Working…" })
-            OutlinedButton(onClick = { job?.cancel() }) { Text("Cancel") }
+            OutlinedButton(onClick = { job?.cancel() }, enabled = !submitting) { Text("Cancel") }
         }
         val current = review
         if (!draftReady) {
@@ -333,7 +336,16 @@ fun PlaylistWorkflowHost(
             text = { Text("${current.approvedAudio().size} approved recordings will be submitted for processing. Skipped tracks will not be included.") },
             confirmButton = { TextButton(onClick = {
                 confirm = false
-                runTask { progress = "Submitting playlist…"; val id = service.submit(current, session.artwork); withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { draftStore.clear() }; session.clear(); onJob(id) }
+                runTask {
+                    submitting = true
+                    try {
+                        progress = "Submitting playlist…"
+                        val id = service.submit(current, session.artwork)
+                        session.clear()
+                        if (service.persistDrafts) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { draftStore.clear() }
+                        onJob(id)
+                    } finally { submitting = false }
+                }
             }) { Text("Submit") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep editing") } })
     }

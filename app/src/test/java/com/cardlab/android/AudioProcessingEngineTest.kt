@@ -1,0 +1,120 @@
+package com.cardlab.android
+
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class AudioProcessingEngineTest {
+    @get:Rule val temp = TemporaryFolder()
+    private class Store : AudioJobStore {
+        val jobs = mutableMapOf<String, AudioJob>()
+        override fun save(job: AudioJob) { jobs[job.id] = job }
+        override fun load(id: String) = jobs[id]
+        override fun list() = jobs.values.toList()
+    }
+    private class Gateway : AudioCloudGateway {
+        var uploads = 0
+        var publications = 0
+        var failReady = false
+        var failPublish = false
+        var verified = true
+        var tracks = emptyList<CloudTrack>()
+        override suspend fun upload(file: File, progress: (Long, Long?) -> Unit): CloudAudioReceipt {
+            uploads++
+            return CloudAudioReceipt("audio-$uploads")
+        }
+        override suspend fun awaitReady(receipt: CloudAudioReceipt): CloudAudioReceipt {
+            check(!failReady)
+            return receipt
+        }
+        override suspend fun publish(title: String, tracks: List<CloudTrack>, artwork: String?, existing: CloudPlaylistReceipt?): CloudPlaylistReceipt {
+            publications++
+            this.tracks = tracks
+            check(!failPublish)
+            return CloudPlaylistReceipt("playlist")
+        }
+        override suspend fun verify(playlist: CloudPlaylistReceipt, title: String, tracks: List<CloudTrack>) = verified
+    }
+    private class Fixture(root: File) {
+        val store = Store()
+        val gateway = Gateway()
+        val original = File(root, "original.mp3").apply { writeText("original") }
+        val working = File(root, "working")
+        val source = AudioCandidate("Song", listOf("Artist"), 1000, AudioOrigin.LOCAL_FILE, original.path)
+        val job = AudioJob(collection = AudioCollection("Mix", listOf(
+            AudioWorkItem(2, "First", source), AudioWorkItem(0, "Second", source)
+        )), accountKey = "account")
+        val engine = AudioProcessingEngine(store, working, listOf(object : AudioAcquisitionProvider {
+            override fun supports(source: AudioCandidate) = true
+            override suspend fun acquire(source: AudioCandidate, destination: File, progress: (Long, Long?) -> Unit) {
+                original.copyTo(destination)
+            }
+        }), object : AudioPreparation {
+            override suspend fun inspect(input: File) = AudioMetadata(1000, "audio/mpeg", null, null)
+            override suspend fun prepare(input: File, destination: File) = input
+        }, { gateway })
+        init { store.save(job) }
+        fun current() = requireNotNull(store.load(job.id))
+        fun directory() = File(working, job.id)
+        suspend fun run() = engine.run(job.id, "account")
+    }
+
+    @Test fun orderedDuplicatesAndCleanup() { runBlocking {
+        val f = Fixture(temp.newFolder())
+        assertEquals(AudioStage.COMPLETE, f.run().stage)
+        assertEquals(listOf(2, 0), f.gateway.tracks.map { it.occurrence })
+        assertEquals(2, f.gateway.uploads)
+        assertFalse(f.directory().exists())
+        assertEquals("original", f.original.readText())
+        f.run()
+        assertEquals(1, f.gateway.publications)
+    } }
+
+    @Test fun resumesSavedUpload() { runBlocking {
+        val f = Fixture(temp.newFolder())
+        f.gateway.failReady = true
+        assertTrue(runCatching { f.run() }.isFailure)
+        assertEquals(AudioStage.FAILED, f.current().stage)
+        assertEquals(1, f.current().uploaded.size)
+        f.gateway.failReady = false
+        assertEquals(AudioStage.COMPLETE, f.run().stage)
+        assertEquals(2, f.gateway.uploads)
+    } }
+
+    @Test fun ambiguousPublicationDoesNotRepeat() { runBlocking {
+        val f = Fixture(temp.newFolder())
+        f.gateway.failPublish = true
+        assertTrue(runCatching { f.run() }.isFailure)
+        assertEquals(AudioStage.NEEDS_RECONCILIATION, f.run().stage)
+        assertEquals(1, f.gateway.publications)
+        assertTrue(f.directory().exists())
+    } }
+
+    @Test fun failedVerificationRetainsFilesAndReceipt() { runBlocking {
+        val f = Fixture(temp.newFolder())
+        f.gateway.verified = false
+        assertTrue(runCatching { f.run() }.isFailure)
+        assertTrue(f.directory().exists())
+        assertNotNull(f.current().playlist)
+        f.gateway.verified = true
+        assertEquals(AudioStage.COMPLETE, f.run().stage)
+        assertEquals(1, f.gateway.publications)
+    } }
+
+    @Test fun rejectsWrongAccount() { runBlocking {
+        val f = Fixture(temp.newFolder())
+        assertTrue(runCatching { f.engine.run(f.job.id, "other") }.isFailure)
+        assertEquals(0, f.gateway.uploads)
+        assertEquals(AudioStage.QUEUED, f.current().stage)
+    } }
+
+    @Test fun checkpointRoundTrip() {
+        val f = Fixture(temp.newFolder())
+        val job = f.job.copy(uploaded = mapOf(2 to CloudAudioReceipt("receipt")), ready = setOf(2),
+            publicationPending = true, stage = AudioStage.NEEDS_RECONCILIATION)
+        assertEquals(job, AudioJobCodec.decode(AudioJobCodec.encode(job)))
+    }
+}

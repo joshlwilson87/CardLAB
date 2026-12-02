@@ -167,13 +167,14 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                 StudioSlider("Height",layer.height,.03f..3f){v->state.edit{it.copy(height=v)}}
             }
         }
-        Text("Background",style=MaterialTheme.typography.titleMedium)
-        StudioColors(design.background,artworkColors){state.change(state.design.copy(background=it))}
-        FilterChip(selected=design.gradientEnd!=null,onClick={state.change(design.copy(gradientEnd=if(design.gradientEnd==null)0xff243256.toInt() else null))},label={Text("Gradient background")})
-        design.gradientEnd?.let{end->
+        val style=design.style(state.back)
+        Text(if(state.back)"Rear background" else "Front background",style=MaterialTheme.typography.titleMedium)
+        StudioColors(style.color,artworkColors){v->state.background{it.copy(color=v)}}
+        FilterChip(selected=style.end!=null,onClick={state.background{it.copy(end=if(it.end==null)0xff243256.toInt() else null)}},label={Text("Gradient background")})
+        style.end?.let{end->
             Text("Gradient end colour")
-            StudioColors(end,artworkColors){state.change(state.design.copy(gradientEnd=it))}
-            StudioSlider("Gradient direction",design.gradientAngle,0f..360f){state.change(state.design.copy(gradientAngle=it))}
+            StudioColors(end,artworkColors){v->state.background{it.copy(end=v)}}
+            StudioSlider("Gradient direction",style.angle,0f..360f){v->state.background{it.copy(angle=v)}}
         }
         Button(onClick={onQueue(state.design,state.back)},modifier=Modifier.fillMaxWidth()){Text("Add this side to print queue")}
     }

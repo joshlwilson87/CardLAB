@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
   generation.incrementAndGet()
   scan.mode = ""
   scan.payload = null
+  scan.donorTagId = null
   scan.overwrite = null
   scan.offer = null
   scan.recovery.set(null)
@@ -116,8 +117,7 @@ class MainActivity : ComponentActivity() {
 
  private fun enableReader() {
   val nfc = adapter ?: return
-  if (!foreground || !topResumed || scan.mode.isEmpty() || scan.verified || scan.diagnostics != null ||
-   scan.offer != null || scan.retryRequired || scan.busy || !nfc.isEnabled) return
+  if (!foreground || !topResumed || scan.mode.isEmpty() || scan.readerPaused || scan.busy || !nfc.isEnabled) return
   val readerGeneration = generation.get()
   nfc.enableReaderMode(this, { tag -> runOnUiThread { handleTag(tag, readerGeneration) } },
    NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK or NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS,
@@ -125,8 +125,13 @@ class MainActivity : ComponentActivity() {
  }
 
  private fun handleTag(tag: Tag, epoch: Int) {
-  if (!foreground || !topResumed || epoch != generation.get() || scan.mode.isEmpty() || scan.verified ||
-   scan.diagnostics != null || scan.offer != null || scan.retryRequired || !scanning.compareAndSet(false, true)) return
+  if (!foreground || !topResumed || epoch != generation.get() || scan.mode.isEmpty() || scan.readerPaused || scan.busy) return
+  if (scan.mode == "write" && scan.donorTagId?.contentEquals(tag.id) == true) {
+   // A phone can rediscover the source while it is still nearby. Keep waiting for a destination.
+   runCatching { adapter?.ignore(tag, 250, null, null) }
+   return
+  }
+  if (!scanning.compareAndSet(false, true)) return
   scan.busy = true
   val mode = scan.mode
   val bytes = scan.payload
@@ -148,13 +153,14 @@ class MainActivity : ComponentActivity() {
         source
        }
        "inspect" -> card.inspect()
-       else -> {
+       "write" -> {
         check(card.uid !in written) { "Already verified in this session. Present a different card." }
         val result = card.writeVerified(requireNotNull(bytes),
          protectedCards.getBoolean(card.uid, false), donorsOnlyOverwrite, allowedOverwrite, recovery,
          { epoch == generation.get() }, { overwriteOffer = it }, { scan.recovery.set(it) })
         if (result == CardWrite.Result.VERIFIED) card.uid else null
        }
+       else -> error("Scan is not armed.")
       }
      }
     }
@@ -171,8 +177,9 @@ class MainActivity : ComponentActivity() {
      epoch == generation.get() && mode == "source" -> {
       generation.incrementAndGet()
       scan.payload = outcome as ByteArray
-      scan.mode = "write"
-      scan.status = "Set the source aside. Scan a blank generic card. Initialization permanently sets its format bits."
+      scan.donorTagId = tag.id.clone()
+      scan.mode = "sourceRead"
+      scan.status = "Take the source card away from the phone before continuing."
      }
      epoch == generation.get() && mode == "inspect" -> {
       scan.diagnostics = outcome as String
@@ -308,8 +315,8 @@ class MainActivity : ComponentActivity() {
   val connected by client.connected.collectAsState()
   val library by client.library.collectAsState()
   val playlists = library.playlists
-  LaunchedEffect(scan.mode, scan.busy, scan.offer, scan.verified, scan.diagnostics, scan.retryRequired, nfcEnabled) {
-   if (scan.mode.isNotEmpty() && (scan.offer != null || scan.verified || scan.diagnostics != null || scan.retryRequired)) {
+  LaunchedEffect(scan.mode, scan.busy, scan.readerPaused, nfcEnabled) {
+   if (scan.mode.isNotEmpty() && scan.readerPaused) {
     adapter?.disableReaderMode(this@MainActivity)
    } else {
     enableReader()
@@ -324,6 +331,13 @@ class MainActivity : ComponentActivity() {
    if(scan.mode.isNotEmpty()) {
     ScanPanel(scan.mode,scan.title,scan.status,scan.busy,scan.verified,scan.diagnostics,scan.count,adapter!=null,nfcEnabled,scan.retryRequired,
      {startActivity(Intent(Settings.ACTION_NFC_SETTINGS))},
+     {
+      if (scan.awaitingDestination && !scan.busy && scan.payload != null) {
+       generation.incrementAndGet()
+       scan.mode = "write"
+       scan.status = "Scan a blank generic card. Initialization permanently sets its format bits."
+      }
+     },
      {
       scan.status = if (scan.recovery.get() != null) "Present the same card to recover the write."
        else "Present a card and hold it in place until the scan finishes."

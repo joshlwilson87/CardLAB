@@ -9,6 +9,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 class NfcSession : ViewModel() {
     var mode by mutableStateOf("")
+    val awaitingDestination get() = mode == "sourceRead"
+    val readerPaused get() = awaitingDestination || verified || diagnostics != null || offer != null || retryRequired
     var title by mutableStateOf("")
     var method = ""
     var status by mutableStateOf("")
@@ -19,6 +21,7 @@ class NfcSession : ViewModel() {
     var count by mutableStateOf(0)
     var playlistId: String? = null
     var payload: ByteArray? = null
+    var donorTagId: ByteArray? = null
     var offer by mutableStateOf<CardWrite.Permission?>(null)
     var overwrite: CardWrite.Permission? = null
     val recovery = AtomicReference<CardWrite.Permission?>()

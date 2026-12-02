@@ -29,11 +29,11 @@ data class WriteEntry(val title:String,val id:String?,val time:Long,val method:S
   }
  }
 }
-@Composable fun ScanPanel(mode:String,title:String,status:String,busy:Boolean,verified:Boolean,diagnostics:String?,count:Int,available:Boolean,enabled:Boolean,retryRequired:Boolean,enableNfc:()->Unit,retry:()->Unit,another:()->Unit,choose:()->Unit,finish:()->Unit) {
+@Composable fun ScanPanel(mode:String,title:String,status:String,busy:Boolean,verified:Boolean,diagnostics:String?,count:Int,available:Boolean,enabled:Boolean,retryRequired:Boolean,enableNfc:()->Unit,scanDestination:()->Unit,retry:()->Unit,another:()->Unit,choose:()->Unit,finish:()->Unit) {
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-  Text(when(mode){"source"->"Copy a card · Step 1 of 2";"inspect"->"Read a card";else->"Write card"},style=MaterialTheme.typography.titleLarge)
+  Text(when(mode){"source","sourceRead"->"Copy a card · Step 1 of 2";"inspect"->"Read a card";else->"Write card"},style=MaterialTheme.typography.titleLarge)
   Text(title)
-  Surface(color=if(verified||mode=="inspect") Mint else if(mode=="source") Color(0xFFF6B5A8) else Butter,shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth()) {
+  Surface(color=if(verified||mode=="inspect") Mint else if(mode=="source"||mode=="sourceRead") Color(0xFFF6B5A8) else Butter,shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth()) {
    Canvas(Modifier.fillMaxWidth().height(220.dp).padding(24.dp)) {
     val w=size.width;val h=size.height;val u=minOf(w,h)/160f;val x=w/2-80*u;val y=h/2-80*u
     fun pt(a:Float,b:Float)=Offset(x+a*u,y+b*u)
@@ -44,7 +44,7 @@ data class WriteEntry(val title:String,val id:String?,val time:Long,val method:S
     if(verified){drawLine(Color(0xFF397D69),pt(65f,78f),pt(78f,91f),7*u,StrokeCap.Round);drawLine(Color(0xFF397D69),pt(78f,91f),pt(99f,63f),7*u,StrokeCap.Round)}else{drawLine(Ink,pt(cx+18,60f),pt(cx+38,80f),4*u,StrokeCap.Round);drawLine(Ink,pt(cx+38,80f),pt(cx+18,100f),4*u,StrokeCap.Round)}
    }
   }
-  Text(if(verified) "Written and verified" else if(diagnostics!=null) "Card detected" else if(busy) "Checking card…" else if(retryRequired) "Scan paused" else if(mode=="source") "Scan your original" else if(mode=="inspect") "Scan your card" else "Ready to write!",style=MaterialTheme.typography.headlineMedium)
+  Text(if(verified) "Written and verified" else if(diagnostics!=null) "Card detected" else if(busy) "Checking card…" else if(retryRequired) "Scan paused" else if(mode=="sourceRead") "Source card read" else if(mode=="source") "Scan your original" else if(mode=="inspect") "Scan your card" else "Ready to write!",style=MaterialTheme.typography.headlineMedium)
   Text(status)
   if (diagnostics != null) {
    var expanded by androidx.compose.runtime.remember(diagnostics) { androidx.compose.runtime.mutableStateOf(false) }
@@ -54,6 +54,7 @@ data class WriteEntry(val title:String,val id:String?,val time:Long,val method:S
   if(count>0) Text("$count distinct cards verified this session")
   if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
   if(!available) Text("NFC unavailable on this phone") else if(!enabled) Button(onClick=enableNfc){Text("Enable NFC")}
+  if(mode=="sourceRead" && enabled && !busy) Button(onClick=scanDestination,modifier=Modifier.fillMaxWidth()){Text("Scan destination")}
   if(retryRequired && enabled && !busy) Button(onClick=retry,modifier=Modifier.fillMaxWidth()){Text("Try again")}
   if(verified){Button(onClick=another,modifier=Modifier.fillMaxWidth()){Text("Write another copy")};OutlinedButton(onClick=choose,modifier=Modifier.fillMaxWidth()){Text("Choose another playlist")}}
   OutlinedButton(onClick=finish,enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(verified||diagnostics!=null)"Done" else "Finish / cancel")}

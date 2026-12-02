@@ -86,6 +86,15 @@ public final class CardWriteTest {
         require(Arrays.equals(Arrays.copyOfRange(blank.header, 12, 16), TagMemory.CC));
         require(new Session().run(blank) == CardWrite.Result.VERIFIED && blank.writes == 14);
 
+        FakeTag formatted = new FakeTag();
+        System.arraycopy(TagMemory.CC, 0, formatted.header, 12, 4);
+        formatted.memory = Payload.pack(new byte[]{(byte) 0xd8, 0, 0, 0});
+        Session direct = new Session();
+        require(direct.run(formatted, UID, MESSAGE, false, false, null, () -> true)
+                == CardWrite.Result.VERIFIED);
+        require(direct.offer.get() == null);
+        require(formatted.writes == 13 && Arrays.equals(formatted.memory, Payload.pack(MESSAGE)));
+
         FakeTag locked = new FakeTag();
         locked.header[10] = 1;
         rejects(() -> new Session().run(locked));

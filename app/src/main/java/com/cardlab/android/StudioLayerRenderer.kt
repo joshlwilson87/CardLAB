@@ -17,13 +17,14 @@ object StudioLayerRenderer {
         val outline = Path().apply { addRoundRect(RectF(0f,0f,w,h),radius,radius,Path.Direction.CW) }
         canvas.save()
         canvas.clipPath(outline)
-        val end=design.gradientEnd
-        if(end==null)canvas.drawColor(design.background)
+        val style=design.style(back)
+        val end=style.end
+        if(end==null)canvas.drawColor(style.color)
         else {
-            val angle=design.gradientAngle*PI/180
+            val angle=style.angle*PI/180
             val dx=cos(angle).toFloat();val dy=sin(angle).toFloat()
             val extent=(abs(dx)*w+abs(dy)*h)/2
-            val paint=Paint().apply{shader=LinearGradient(w/2-dx*extent,h/2-dy*extent,w/2+dx*extent,h/2+dy*extent,design.background,end,Shader.TileMode.CLAMP)}
+            val paint=Paint().apply{shader=LinearGradient(w/2-dx*extent,h/2-dy*extent,w/2+dx*extent,h/2+dy*extent,style.color,end,Shader.TileMode.CLAMP)}
             canvas.drawRect(0f,0f,w,h,paint)
         }
         for(layer in if(back) design.backLayers.orEmpty() else design.layers) {

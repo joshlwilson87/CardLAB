@@ -33,6 +33,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     var dimensions by remember{mutableStateOf(false)}
     var notice by remember{mutableStateOf("")}
     var rename by remember{mutableStateOf(false)}
+    var canva by remember{mutableStateOf(false)}
     var templates by remember{mutableStateOf(false)}
     val images=remember{mutableStateMapOf<String,Bitmap>()}
     fun task(action:suspend ()->Unit){scope.launch{
@@ -103,6 +104,8 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
         else if(editor!=null){
             val state=editor!!
             Row{TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={templates=true}){Text("Templates")};TextButton(onClick={printing=true}){Text("Print queue")}}
+            TextButton(onClick={canva=true}){Text("Canva")}
+            if(canva)StudioCanvaDialog(state.design,store,{state.change(it)},{canva=false})
             Box(Modifier.weight(1f)){
                 StudioEditorScreen(state,images,{importTarget=state to state.back;picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
                     {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},

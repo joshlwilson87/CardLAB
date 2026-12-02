@@ -22,6 +22,14 @@ class AudioMatcherTest {
     @Test fun unrelatedTitleExcluded() {
         assertTrue(AudioMatcher.rank(track, listOf(candidate("Unrelated", "Other"))).isEmpty())
     }
+    @Test fun unrelatedTitleWithSameArtistAndDurationExcluded() {
+        assertTrue(AudioMatcher.rank(track, listOf(candidate("Different Song"))).isEmpty())
+    }
+    @Test fun typoWithMatchingArtistIsAnAlternative() {
+        val target = ImportedTrack("Wonderful Song", listOf("Artist"), 180000)
+        val result = AudioMatcher.rank(target, listOf(candidate("Wonderfull Song"))).single()
+        assertTrue(result.confidence in 50..85)
+    }
     @Test fun exactRanksBeforeAlternative() {
         val exact = candidate()
         assertEquals(exact, AudioMatcher.rank(track, listOf(candidate("Cafe Song - Acoustic"), exact)).first().candidate)

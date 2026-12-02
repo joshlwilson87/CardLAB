@@ -16,8 +16,8 @@ import kotlin.coroutines.resumeWithException
 data class SpotifyPlaylistSummary(val id: String, val title: String, val artwork: String?, val snapshotId: String?)
 data class SpotifyTrackMetadata(val position: Int, val track: ImportedTrack?, val album: String?, val artwork: String?, val isrc: String?, val spotifyUrl: String?, val unavailableReason: String?)
 data class SpotifyImport(val playlist: SpotifyPlaylistSummary, val rows: List<SpotifyTrackMetadata>) {
-    /** Explicitly excludes unavailable rows; UI must show them before conversion. */
-    fun availablePlaylist() = ImportedPlaylist(playlist.title, rows.mapNotNull { it.track }, playlist.artwork)
+    /** Excludes unavailable rows and Spotify artwork from downstream transfer; UI must show unavailable rows first. */
+    fun availablePlaylist() = ImportedPlaylist(playlist.title, rows.mapNotNull { it.track }, null)
 }
 class SpotifyApiException(val status: Int, val retryAfterSeconds: Long?) : Exception(
     when(status) {
@@ -53,7 +53,7 @@ class SpotifyMetadataClient(
         }
     private suspend fun get(url: String): JSONObject {
         val parsed = url.toHttpUrl()
-        require(parsed.scheme == "https" && parsed.host == "api.spotify.com" && parsed.port == 443 && parsed.encodedPath.startsWith("/v1/"))
+        require(parsed.scheme == "https" && parsed.host == "api.spotify.com" && parsed.port == 443 && parsed.username.isEmpty() && parsed.password.isEmpty() && parsed.encodedPath.startsWith("/v1/"))
         for (attempt in 0..1) {
             val access = token(attempt == 1)
             val result = request(Request.Builder().url(parsed).header("Authorization", "Bearer $access").build())
@@ -67,7 +67,7 @@ class SpotifyMetadataClient(
         var next: String? = start
         val visited = mutableSetOf<String>()
         while (next != null) {
-            check(visited.add(next)) { "Spotify pagination loop" }
+            check(visited.size < 1000 && visited.add(next)) { "Spotify pagination limit or loop" }
             val page = get(next)
             val items = page.getJSONArray("items")
             for (i in 0 until items.length()) consume(items.optJSONObject(i))

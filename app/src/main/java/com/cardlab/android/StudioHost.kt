@@ -25,7 +25,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     var editor by remember{mutableStateOf(seed?.let{StudioEditorState(StudioTemplates.create(it.title,it.artwork,it.id))})}
     var queue by remember{mutableStateOf(emptyList<StudioPrintItem>())}
     var closing by remember{mutableStateOf(false)}
-    var importTarget by remember{mutableStateOf<StudioEditorState?>(null)}
+    var importTarget by remember{mutableStateOf<Pair<StudioEditorState,Boolean>?>(null)}
     var queueReady by remember{mutableStateOf(false)}
     var printing by remember{mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
@@ -72,7 +72,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
         val target=importTarget;importTarget=null
-        if(uri!=null && target!=null)task{val ref=store.importImage(uri);if(editor===target)target.add(StudioLayerKind.IMAGE,ref)else notice="Image import cancelled: project changed"}
+        if(uri!=null && target!=null)task{val ref=store.importImage(uri);if(editor===target.first && target.first.back==target.second)target.first.add(StudioLayerKind.IMAGE,ref)else notice="Image import cancelled: project changed"}
     }
     fun back(){when{printing->printing=false;editor!=null->closeEditor();else->onClose()}}
     BackHandler{back()}
@@ -94,7 +94,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
             val state=editor!!
             Row{TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={templates=true}){Text("Templates")};TextButton(onClick={printing=true}){Text("Print queue")}}
             Box(Modifier.weight(1f)){
-                StudioEditorScreen(state,images,{importTarget=state;picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
+                StudioEditorScreen(state,images,{importTarget=state to state.back;picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
                     {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},
                     {closeEditor()})
             }
@@ -106,7 +106,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
                             val current=state.design
                             val artwork=current.layers.firstOrNull{it.kind==StudioLayerKind.IMAGE}?.imageRef
                             val next=StudioTemplates.create(current.title,artwork,current.playlistId,index)
-                            state.change(current.copy(layers=next.layers,background=next.background,gradientEnd=next.gradientEnd,gradientAngle=next.gradientAngle))
+                            state.change(current.copy(layers=next.layers,rearStyle=current.rearStyle ?: if(current.backLayers!=null)current.style(true) else null,background=next.background,gradientEnd=next.gradientEnd,gradientAngle=next.gradientAngle))
                             templates=false
                         }){Text(name)}
                     }

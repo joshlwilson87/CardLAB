@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Composable
-fun StudioCanvaDialog(design:StudioDesign,store:StudioStore,onChange:(StudioDesign)->Unit,onClose:()->Unit){
+fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChange:(StudioDesign)->Unit,onClose:()->Unit){
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var endpoint by remember{mutableStateOf("")}
@@ -47,7 +47,7 @@ fun StudioCanvaDialog(design:StudioDesign,store:StudioStore,onChange:(StudioDesi
             finally{busy=false}
         }
     }
-    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text("Canva · front cover")},text={
+    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text(if(back)"Canva · rear cover" else "Canva · front cover")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Use your CardLAB gateway, or import a Canva PNG manually using the editor image tool.")
             OutlinedTextField(endpoint,{endpoint=it},label={Text("HTTPS gateway")},singleLine=true,enabled=!busy)
@@ -69,25 +69,26 @@ fun StudioCanvaDialog(design:StudioDesign,store:StudioStore,onChange:(StudioDesi
             OutlinedTextField(ticket,{ticket=it},label={Text("Connection ticket")},singleLine=true,visualTransformation=PasswordVisualTransformation(),enabled=!busy)
             OutlinedButton(enabled=ready && ticket.isNotBlank(),onClick={run{it.completeAuthorization(ticket.trim());ticket="";message="Canva connected"}}){Text("Complete connection")}
             HorizontalDivider()
-            if(design.canvaDesignId==null){
+            if(design.canvaId(back)==null){
                 Button(enabled=ready,onClick={run{
-                    val created=it.create(design.title,design.dimensions)
-                    onChange(design.copy(canvaDesignId=created.id,canvaEditUrl=created.editUrl))
+                    val created=it.create(design.title+if(back)" · rear" else " · front",design.dimensions)
+                    onChange(design.linkCanva(back,created.id,created.editUrl))
                     open(created.editUrl)
                 }}){Text("Create sized design")}
             }else{
-                OutlinedButton(enabled=!busy && design.canvaEditUrl!=null,onClick={try{open(design.canvaEditUrl!!)}catch(e:Exception){message="Cannot open Canva editor"}}){Text("Open Canva design")}
+                OutlinedButton(enabled=!busy && design.canvaUrl(back)!=null,onClick={try{open(design.canvaUrl(back)!!)}catch(e:Exception){message="Cannot open Canva editor"}}){Text("Open Canva design")}
                 Button(enabled=ready,onClick={replace=true}){Text("Retrieve artwork")}
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(message.isNotEmpty())Text(message)
         }
     },confirmButton={TextButton(enabled=!busy,onClick=onClose){Text("Done")}})
-    if(replace)AlertDialog(onDismissRequest={replace=false},title={Text("Replace front layers?")},text={Text("The exported Canva image replaces the front artwork. Undo restores the previous layers.")},
+    if(replace)AlertDialog(onDismissRequest={replace=false},title={Text(if(back)"Replace rear layers?" else "Replace front layers?")},text={Text("The exported Canva image replaces the selected side's artwork. Undo restores the previous layers.")},
         confirmButton={TextButton(onClick={replace=false;run{
-            val bytes=it.download(it.export(requireNotNull(design.canvaDesignId)),design.dimensions)
+            val bytes=it.download(it.export(requireNotNull(design.canvaId(back))),design.dimensions)
             val ref=store.importCanvaPng(bytes)
-            onChange(design.copy(layers=listOf(StudioLayer(kind=StudioLayerKind.IMAGE,x=0f,y=0f,width=1f,height=1f,imageRef=ref,crop=false))))
+            val layers=listOf(StudioLayer(kind=StudioLayerKind.IMAGE,x=0f,y=0f,width=1f,height=1f,imageRef=ref,crop=false))
+            onChange(if(back)design.copy(backLayers=layers) else design.copy(layers=layers))
             message="Artwork imported"
         }}){Text("Import")}},dismissButton={TextButton(onClick={replace=false}){Text("Cancel")}})
 }

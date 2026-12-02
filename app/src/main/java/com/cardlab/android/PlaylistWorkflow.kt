@@ -10,6 +10,12 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 
@@ -38,7 +44,7 @@ fun PlaylistWorkflowHost(
     val scope = rememberCoroutineScope()
     var review by remember { mutableStateOf<PlaylistReview?>(null) }
     var alternatives by remember { mutableStateOf<List<List<AudioCandidate>>>(emptyList()) }
-    var input by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -48,13 +54,14 @@ fun PlaylistWorkflowHost(
     DisposableEffect(service) { onDispose { service.stopPreview() } }
     var choosing by remember { mutableStateOf<Int?>(null) }
     var confirm by remember { mutableStateOf(false) }
-    var textImport by remember { mutableStateOf(false) }
+    var textImport by rememberSaveable { mutableStateOf(false) }
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun runTask(action: suspend () -> Unit) {
         if (busy) return
         busy = true
         error = null
+        service.stopPreview(); previewing = null
         job = scope.launch {
             try { action() }
             catch (e: CancellationException) { throw e }
@@ -63,6 +70,7 @@ fun PlaylistWorkflowHost(
         }
     }
     suspend fun load(playlist: ImportedPlaylist) {
+        require(playlist.tracks.isNotEmpty()) { "No tracks" }
         val found = playlist.tracks.mapIndexed { index, track ->
             progress = "Finding recordings: ${index + 1} of ${playlist.tracks.size}"
             service.matches(track)
@@ -71,6 +79,26 @@ fun PlaylistWorkflowHost(
         review = PlaylistReview(playlist.title, playlist.tracks.mapIndexed { i, track ->
             TrackReview(track, found[i].firstOrNull())
         })
+    }
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runTask {
+            val text = withContext(Dispatchers.IO) {
+                requireNotNull(context.contentResolver.openInputStream(uri)).bufferedReader().use { reader ->
+                    val buffer = CharArray(4096)
+                    val result = StringBuilder()
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        require(result.length + count <= 1_000_000) { "Playlist file too large" }
+                        result.append(buffer, 0, count)
+                    }
+                    result.toString()
+                }
+            }
+            input = text
+            textImport = true
+        }
     }
     LaunchedEffect(spotifyPlaylist) {
         if (spotifyPlaylist != null) runTask { load(spotifyPlaylist) }
@@ -102,6 +130,7 @@ fun PlaylistWorkflowHost(
         if (current == null) {
             ActionTile("Spotify", "Choose an existing playlist", Mint, onClick = { if (!busy) onSpotify() }, modifier = Modifier.fillMaxWidth())
             ActionTile("Import a list", "Paste track names or playlist text", Butter, onClick = { if (!busy) textImport = true }, modifier = Modifier.fillMaxWidth())
+            OutlinedButton(onClick = { picker.launch(arrayOf("text/*", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/octet-stream")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Choose CSV, M3U or text file") }
             if (textImport) {
                 OutlinedTextField(input, { input = it }, label = { Text("Playlist text") }, modifier = Modifier.fillMaxWidth().weight(1f), enabled = !busy)
                 Button(onClick = { runTask { load(service.importText(input)) } }, enabled = !busy && input.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Find recordings") }

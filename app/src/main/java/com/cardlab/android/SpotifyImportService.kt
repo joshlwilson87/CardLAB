@@ -16,18 +16,21 @@ class SpotifyImportService(context: Context) : AutoCloseable {
     private val cache = SpotifyImportCache()
     private val lock = Mutex()
     private var generation = 0
-    private val client = SpotifyMetadataClient(token = { force ->
+    private fun client(session: Int) = SpotifyMetadataClient(token = { force ->
         withContext(Dispatchers.Main.immediate) {
+            check(session == generation) { "Spotify session changed" }
             suspendCancellableCoroutine { continuation ->
                 auth.accessToken(force) { result ->
-                    if (continuation.isActive) result.fold(
-                        { continuation.resume(it) }, { continuation.resumeWithException(it) })
+                    if (continuation.isActive) {
+                        if (session != generation) continuation.resumeWithException(IllegalStateException("Spotify session changed"))
+                        else result.fold({ continuation.resume(it) }, { continuation.resumeWithException(it) })
+                    }
                 }
             }
         }
     })
     val connected get() = auth.connected
-    fun authorizationIntent(): Intent = auth.authorizationIntent()
+    fun authorizationIntent(): Intent { generation++; cache.clear(); return auth.authorizationIntent() }
     suspend fun complete(data: Intent?) = withContext(Dispatchers.Main.immediate) {
         generation++
         cache.clear()
@@ -40,7 +43,7 @@ class SpotifyImportService(context: Context) : AutoCloseable {
     }
     suspend fun playlists(): List<SpotifyPlaylistSummary> = withContext(Dispatchers.Main.immediate) {
         val session = generation
-        val result = client.playlists()
+        val result = client(session).playlists()
         check(session == generation) { "Spotify session changed" }
         result
     }
@@ -52,7 +55,7 @@ class SpotifyImportService(context: Context) : AutoCloseable {
                 val cached = if (force) null else cache.get(summary)
                 if (cached != null) { progress(cached.rows.size); cached }
                 else {
-                    val result = client.importPlaylist(summary) {
+                    val result = client(session).importPlaylist(summary) {
                         check(session == generation) { "Spotify session changed" }
                         progress(it)
                     }

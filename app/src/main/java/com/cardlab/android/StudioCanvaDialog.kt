@@ -25,6 +25,23 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     var replace by remember{mutableStateOf(false)}
+    var manual by remember{mutableStateOf(false)}
+    val manualPicker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()){uri->
+        if(uri!=null && !busy){
+            busy=true
+            scope.launch{
+                try{
+                    val ref=store.importImage(uri)
+                    val image=store.loadLocal(ref,1024) ?: error("Image unavailable")
+                    val matches=try{CanvaGeometry.matches(design.dimensions,image.width,image.height)}finally{image.recycle()}
+                    if(!matches){message="Image proportions do not match the card. Export at the specified dimensions.";return@launch}
+                    val layers=listOf(StudioLayer(kind=StudioLayerKind.IMAGE,x=0f,y=0f,width=1f,height=1f,imageRef=ref,crop=false))
+                    onChange(if(back)design.copy(backLayers=layers) else design.copy(layers=layers))
+                    message="Manual artwork imported. Undo restores previous layers."
+                }catch(e:CancellationException){throw e}catch(e:Exception){message="Cannot import artwork"}finally{busy=false}
+            }
+        }
+    }
     val connection=remember{StudioCanvaConnection(context)}
     LaunchedEffect(Unit){
         try{
@@ -49,7 +66,15 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
     }
     AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text(if(back)"Canva · rear cover" else "Canva · front cover")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("Use your CardLAB gateway, or import a Canva PNG manually using the editor image tool.")
+            val pixels=CanvaGeometry.pixels(design.dimensions)
+            Text("Manual Canva workflow")
+            Text("Create a custom design: ${pixels.width} × ${pixels.height} px. Export one page as PNG, including the cutting allowance.")
+            OutlinedButton(enabled=!busy,onClick={
+                try{open("https://www.canva.com/")}catch(e:Exception){message="Cannot open Canva"}
+            }){Text("Open Canva")}
+            OutlinedButton(enabled=!busy,onClick={manual=true}){Text("Import finished PNG")}
+            HorizontalDivider()
+            Text("Optional connected gateway")
             OutlinedTextField(endpoint,{endpoint=it},label={Text("HTTPS gateway")},singleLine=true,enabled=!busy)
             OutlinedTextField(session,{session=it},label={Text("Gateway session")},singleLine=true,visualTransformation=PasswordVisualTransformation(),enabled=!busy)
             val ready=!busy && endpoint.isNotBlank() && session.isNotBlank()
@@ -83,6 +108,8 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
             if(message.isNotEmpty())Text(message)
         }
     },confirmButton={TextButton(enabled=!busy,onClick=onClose){Text("Done")}})
+    if(manual)AlertDialog(onDismissRequest={manual=false},title={Text("Replace selected cover?")},text={Text("Choose a PNG exported from Canva. Undo restores the previous layers.")},
+        confirmButton={TextButton(onClick={manual=false;manualPicker.launch("image/png")}){Text("Choose PNG")}},dismissButton={TextButton(onClick={manual=false}){Text("Cancel")}})
     if(replace)AlertDialog(onDismissRequest={replace=false},title={Text(if(back)"Replace rear layers?" else "Replace front layers?")},text={Text("The exported Canva image replaces the selected side's artwork. Undo restores the previous layers.")},
         confirmButton={TextButton(onClick={replace=false;run{
             val bytes=it.download(it.export(requireNotNull(design.canvaId(back))),design.dimensions)

@@ -1,0 +1,125 @@
+package com.cardlab.android
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** Gateway must be bound to the specified account for its entire lifetime,
+ * including across token refresh. Never reuse a gateway after account change.
+ */
+class AudioProcessingEngine(
+    private val store: AudioJobStore,
+    private val workingRoot: File,
+    private val providers: List<AudioAcquisitionProvider>,
+    private val preparation: AudioPreparation,
+    private val gatewayForAccount: suspend (String) -> AudioCloudGateway
+) {
+    private val mutex = Mutex()
+
+    suspend fun run(id: String, accountKey: String,
+                    progress: (AudioProgress) -> Unit = {}): AudioJob = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            var job = requireNotNull(store.load(id))
+            check(job.accountKey == accountKey) { "Reconnect the original Yoto account." }
+            if (job.stage == AudioStage.COMPLETE) return@withContext job
+            fun checkpoint(next: AudioJob) {
+                store.save(next)
+                job = next
+            }
+            fun stage(value: AudioStage) {
+                checkpoint(job.copy(stage = value))
+                progress(AudioProgress(value, job.ready.size, job.collection.items.size))
+            }
+            val root = workingRoot.canonicalFile
+            val directory = File(root, job.id).canonicalFile
+            check(directory.parentFile == root)
+            fun cleanup() {
+                // Only engine-owned job directory; never use a source reference as a path.
+                check(directory.deleteRecursively()) { "Working audio cleanup failed." }
+            }
+            try {
+                if (job.verified) {
+                    stage(AudioStage.CLEANING)
+                    cleanup()
+                    stage(AudioStage.COMPLETE)
+                    return@withContext job
+                }
+                if (job.publicationPending && job.playlist == null) {
+                    stage(AudioStage.NEEDS_RECONCILIATION)
+                    return@withContext job
+                }
+                val gateway = gatewayForAccount(accountKey)
+                check(directory.isDirectory || directory.mkdirs())
+                for (item in job.collection.items) {
+                    coroutineContext.ensureActive()
+                    val key = item.occurrence
+                    if (key in job.ready) continue
+                    var receipt = job.uploaded[key]
+                    if (receipt == null) {
+                        val input = File(directory, "source-$key")
+                        val output = File(directory, "prepared-$key")
+                        stage(AudioStage.ACQUIRING)
+                        // Incomplete copies from interrupted attempts are not trusted.
+                        if (input.exists()) check(input.delete())
+                        if (output.exists()) check(output.delete())
+                        val provider = providers.firstOrNull { it.supports(item.source) }
+                            ?: error("No authorised audio provider for this track.")
+                        provider.acquire(item.source, input) { bytes, total ->
+                            progress(AudioProgress(AudioStage.ACQUIRING, job.ready.size,
+                                job.collection.items.size, total?.takeIf { it > 0 }?.let {
+                                    (bytes.toDouble() / it).coerceIn(0.0, 1.0)
+                                }))
+                        }
+                        stage(AudioStage.PREPARING)
+                        preparation.inspect(input)
+                        val prepared = preparation.prepare(input, output).canonicalFile
+                        check(prepared == input.canonicalFile || prepared == output.canonicalFile)
+                        check(prepared.isFile && prepared.length() > 0)
+                        stage(AudioStage.UPLOADING)
+                        receipt = gateway.upload(prepared) { bytes, total ->
+                            progress(AudioProgress(AudioStage.UPLOADING, job.ready.size,
+                                job.collection.items.size, total?.takeIf { it > 0 }?.let {
+                                    (bytes.toDouble() / it).coerceIn(0.0, 1.0)
+                                }))
+                        }
+                        checkpoint(job.copy(uploaded = job.uploaded + (key to receipt)))
+                    }
+                    stage(AudioStage.TRANSCODING)
+                    val ready = gateway.awaitReady(requireNotNull(receipt))
+                    checkpoint(job.copy(uploaded = job.uploaded + (key to ready), ready = job.ready + key))
+                }
+                val tracks = job.collection.items.map {
+                    CloudTrack(it.occurrence, it.title, job.uploaded.getValue(it.occurrence))
+                }
+                if (job.playlist == null) {
+                    stage(AudioStage.PUBLISHING)
+                    checkpoint(job.copy(publicationPending = true))
+                    val published = gateway.publish(job.collection.title, tracks, job.collection.artwork, job.target)
+                    checkpoint(job.copy(playlist = published, publicationPending = false))
+                }
+                stage(AudioStage.VERIFYING)
+                check(gateway.verify(requireNotNull(job.playlist), job.collection.title, tracks)) {
+                    "Cloud playlist could not be verified."
+                }
+                checkpoint(job.copy(verified = true))
+                stage(AudioStage.CLEANING)
+                cleanup()
+                stage(AudioStage.COMPLETE)
+                job
+            } catch (error: CancellationException) {
+                withContext(NonCancellable) {
+                    checkpoint(job.copy(stage = if (job.publicationPending) AudioStage.NEEDS_RECONCILIATION else AudioStage.CANCELLED))
+                }
+                throw error
+            } catch (error: Exception) {
+                checkpoint(job.copy(stage = if (job.publicationPending) AudioStage.NEEDS_RECONCILIATION else AudioStage.FAILED))
+                throw error
+            }
+        }
+    }
+}

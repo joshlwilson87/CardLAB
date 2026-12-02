@@ -13,6 +13,7 @@ class NfcSession : ViewModel() {
     var method = ""
     var status by mutableStateOf("")
     var busy by mutableStateOf(false)
+    var retryRequired by mutableStateOf(false)
     var verified by mutableStateOf(false)
     var diagnostics by mutableStateOf<String?>(null)
     var count by mutableStateOf(0)

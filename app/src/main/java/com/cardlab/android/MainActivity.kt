@@ -85,14 +85,14 @@ class MainActivity : ComponentActivity() {
   scan.payload = bytes
   scan.mode = mode
   scan.title = when (mode) {
-   "source" -> "Personal MYO card"
+   "source" -> "Personal Yoto card"
    "inspect" -> "Read only"
    else -> selected?.title ?: "Personal MYO playlist"
   }
   scan.method = if (mode == "source") "Donor copy" else "Experimental direct"
   scan.playlistId = if (mode == "write") selected?.id else null
   scan.status = when (mode) {
-   "source" -> "Scan your linked personal MYO card."
+   "source" -> "Scan a card linked to your personal Yoto content."
    "inspect" -> "Scan a supported card."
    else -> "Scan a blank generic card. Initializing a blank card permanently sets its format bits."
   }
@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
   scan.offer = null
   scan.recovery.set(null)
   scan.verified = false
+  scan.retryRequired = false
   scan.diagnostics = null
   scan.written.clear()
   scan.count = 0
@@ -116,7 +117,7 @@ class MainActivity : ComponentActivity() {
  private fun enableReader() {
   val nfc = adapter ?: return
   if (!foreground || !topResumed || scan.mode.isEmpty() || scan.verified || scan.diagnostics != null ||
-   scan.offer != null || scan.busy || !nfc.isEnabled) return
+   scan.offer != null || scan.retryRequired || scan.busy || !nfc.isEnabled) return
   val readerGeneration = generation.get()
   nfc.enableReaderMode(this, { tag -> runOnUiThread { handleTag(tag, readerGeneration) } },
    NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK or NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS,
@@ -125,7 +126,7 @@ class MainActivity : ComponentActivity() {
 
  private fun handleTag(tag: Tag, epoch: Int) {
   if (!foreground || !topResumed || epoch != generation.get() || scan.mode.isEmpty() || scan.verified ||
-   scan.diagnostics != null || scan.offer != null || !scanning.compareAndSet(false, true)) return
+   scan.diagnostics != null || scan.offer != null || scan.retryRequired || !scanning.compareAndSet(false, true)) return
   scan.busy = true
   val mode = scan.mode
   val bytes = scan.payload
@@ -139,7 +140,7 @@ class MainActivity : ComponentActivity() {
    var overwriteOffer: CardWrite.Permission? = null
    try {
     val outcome = withContext(Dispatchers.IO) {
-     CardEngine(tag).use { card ->
+     CardEngine(tag, mode == "write").use { card ->
       when (mode) {
        "source" -> {
         val source = card.source()
@@ -185,11 +186,14 @@ class MainActivity : ComponentActivity() {
     }
    } catch (error: Exception) {
     if (scan.recovery.get() != null) {
-     scan.status = "Write incomplete. Remove the card, then scan that same card to recover it."
+     scan.status = "Write incomplete. Remove the card, then retry with the same card to recover it."
+     scan.retryRequired = true
      generation.incrementAndGet()
     } else if (epoch == generation.get()) {
+     scan.retryRequired = true
+     generation.incrementAndGet()
      scan.status = when (error) {
-      is android.nfc.TagLostException -> "Card removed during scan. Hold it in place and try again."
+      is android.nfc.TagLostException -> "NFC communication lost during the scan. Remove the card and try again."
       is java.io.IOException, is IllegalArgumentException, is IllegalStateException ->
        error.message ?: "Could not read the card. Try again."
       else -> "Could not read the card. Try again."
@@ -304,8 +308,8 @@ class MainActivity : ComponentActivity() {
   val connected by client.connected.collectAsState()
   val library by client.library.collectAsState()
   val playlists = library.playlists
-  LaunchedEffect(scan.mode, scan.busy, scan.offer, scan.verified, scan.diagnostics, nfcEnabled) {
-   if (scan.mode.isNotEmpty() && (scan.offer != null || scan.verified || scan.diagnostics != null)) {
+  LaunchedEffect(scan.mode, scan.busy, scan.offer, scan.verified, scan.diagnostics, scan.retryRequired, nfcEnabled) {
+   if (scan.mode.isNotEmpty() && (scan.offer != null || scan.verified || scan.diagnostics != null || scan.retryRequired)) {
     adapter?.disableReaderMode(this@MainActivity)
    } else {
     enableReader()
@@ -318,8 +322,13 @@ class MainActivity : ComponentActivity() {
     if (scan.mode.isNotEmpty()) finish("Home") else selected = null
    }
    if(scan.mode.isNotEmpty()) {
-    ScanPanel(scan.mode,scan.title,scan.status,scan.busy,scan.verified,scan.diagnostics,scan.count,adapter!=null,nfcEnabled,
+    ScanPanel(scan.mode,scan.title,scan.status,scan.busy,scan.verified,scan.diagnostics,scan.count,adapter!=null,nfcEnabled,scan.retryRequired,
      {startActivity(Intent(Settings.ACTION_NFC_SETTINGS))},
+     {
+      scan.status = if (scan.recovery.get() != null) "Present the same card to recover the write."
+       else "Present a card and hold it in place until the scan finishes."
+      scan.retryRequired = false
+     },
      { generation.incrementAndGet(); scan.verified=false; scan.status="Remove the previous card and present a different blank card."; enableReader() },
      {finish("Library")},{finish("Home")})
    } else {
@@ -383,9 +392,9 @@ class MainActivity : ComponentActivity() {
     text={Text(license, Modifier.heightIn(max=300.dp).verticalScroll(rememberScrollState()))},
     confirmButton={TextButton(onClick={showLicense=false}){Text("Done")}})
   }
-  if (confirmDonor) AlertDialog(onDismissRequest={confirmDonor=false},title={Text("Copy a personal MYO card")},
-   text={Text("Confirm that the source is your linked personal MYO card. Use a separate generic card as the destination.")},
-   confirmButton={TextButton(onClick={confirmDonor=false;arm("source")}){Text("Scan my MYO card")}},
+  if (confirmDonor) AlertDialog(onDismissRequest={confirmDonor=false},title={Text("Copy a personal Yoto card")},
+   text={Text("Confirm that the source is linked to your own Yoto content. Use a separate generic card as the destination.")},
+   confirmButton={TextButton(onClick={confirmDonor=false;arm("source")}){Text("Scan my card")}},
    dismissButton={TextButton(onClick={confirmDonor=false}){Text("Cancel")}})
   if (confirmDirect) AlertDialog(onDismissRequest={confirmDirect=false},title={Text("Try experimental writing?")},
    text={Text("Use a blank generic card. Physical Yoto playback is unconfirmed.")},

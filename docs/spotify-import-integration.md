@@ -23,3 +23,11 @@ Official references:
 
 ## Acceptance checks
 CI compile/lint/unit tests; device login, cancellation, expired token, reconnect, disconnect, playlist pagination, duplicate and unavailable items, rate limiting, local URI grants across restart, audio metadata formats. Confirm current Spotify development-mode account and playlist access limits. No live device tests claimed.
+
+## Optional authorized audio catalog
+Import a user-provided JSON document with explicit rights confirmation:
+```json
+{"tracks":[{"title":"Family song","artists":["Family"],"duration_ms":120000,"url":"https://example.com/recording.mp3","permission":"Our own recording"}]}
+```
+Call AuthorizedAudioCatalog.parse(json, permissionConfirmed=true), then add DiscoveryProvider("Authorized catalog", catalog) to PlaylistDiscovery. The catalog does not fetch any URL or verify licenses. Display permissionFor(candidate) during review. Preserve the permission note separately if the audio engine needs durable provenance; the shared AudioCandidate does not currently carry it. Do not log or persist signed URLs in unencrypted job records. HTTPS validation is not sufficient for safe acquisition: the audio engine must validate redirects, destination, media type, size and permissions. No Spotify audio extraction or third-party search is implemented.
+OAuth pending state is memory-only: retain the service across configuration changes; if the process dies, restart authorization.

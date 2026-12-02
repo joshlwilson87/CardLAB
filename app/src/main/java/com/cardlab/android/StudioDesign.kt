@@ -62,12 +62,18 @@ data class StudioDesign(
     val backLayers: List<StudioLayer>? = null, val canvaDesignId: String? = null,
     val canvaEditUrl: String? = null,
     val gradientEnd: Int? = null, val gradientAngle: Float = 90f,
-    val rearStyle: StudioBackground? = null
+    val rearStyle: StudioBackground? = null,
+    val rearCanvaId:String?=null, val rearCanvaUrl:String?=null
 ) {
     fun style(back:Boolean)=if(back) rearStyle ?: StudioBackground(background,gradientEnd,gradientAngle) else StudioBackground(background,gradientEnd,gradientAngle)
-    fun duplicate() = copy(id=UUID.randomUUID().toString(),canvaDesignId=null,canvaEditUrl=null)
+    fun canvaId(back:Boolean)=if(back)rearCanvaId else canvaDesignId
+    fun canvaUrl(back:Boolean)=if(back)rearCanvaUrl else canvaEditUrl
+    fun linkCanva(back:Boolean,id:String?,url:String?)=if(back)copy(rearCanvaId=id,rearCanvaUrl=url) else copy(canvaDesignId=id,canvaEditUrl=url)
+    fun resize(d:CardDimensions)=if(CanvaGeometry.pixels(d)==CanvaGeometry.pixels(dimensions))copy(dimensions=d)
+        else copy(dimensions=d,canvaDesignId=null,canvaEditUrl=null,rearCanvaId=null,rearCanvaUrl=null)
+    fun duplicate() = copy(id=UUID.randomUUID().toString(),canvaDesignId=null,canvaEditUrl=null,rearCanvaId=null,rearCanvaUrl=null)
     fun json() = JSONObject().apply {
-        put("rearStyle",rearStyle?.json() ?: JSONObject.NULL);put("schema",1);put("id",id);put("playlistId",playlistId ?: JSONObject.NULL);put("title",title)
+        put("rearCanvaId",rearCanvaId ?: JSONObject.NULL);put("rearCanvaUrl",rearCanvaUrl ?: JSONObject.NULL);put("rearStyle",rearStyle?.json() ?: JSONObject.NULL);put("schema",1);put("id",id);put("playlistId",playlistId ?: JSONObject.NULL);put("title",title)
         put("gradientEnd",gradientEnd ?: JSONObject.NULL);put("gradientAngle",gradientAngle);put("background",background);put("dimensions",JSONObject().apply {
             put("width",dimensions.width);put("height",dimensions.height);put("clearance",dimensions.clearance)
             put("cornerRadius",dimensions.cornerRadius);put("bleed",dimensions.bleed)
@@ -86,7 +92,7 @@ data class StudioDesign(
                 CardDimensions(d.getDouble("width"),d.getDouble("height"),d.getDouble("clearance"),
                     d.getDouble("cornerRadius"),d.getDouble("bleed")),o.getInt("background"),
                 layers(o.getJSONArray("layers")),o.optJSONArray("backLayers")?.let{layers(it)},
-                optional("canvaDesignId"),optional("canvaEditUrl"),if(o.isNull("gradientEnd"))null else o.getInt("gradientEnd"),o.optDouble("gradientAngle",90.0).toFloat(),o.optJSONObject("rearStyle")?.let{StudioBackground.read(it)})
+                optional("canvaDesignId"),optional("canvaEditUrl"),if(o.isNull("gradientEnd"))null else o.getInt("gradientEnd"),o.optDouble("gradientAngle",90.0).toFloat(),o.optJSONObject("rearStyle")?.let{StudioBackground.read(it)},optional("rearCanvaId"),optional("rearCanvaUrl"))
         }
     }
 }

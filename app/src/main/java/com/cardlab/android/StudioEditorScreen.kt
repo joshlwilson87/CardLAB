@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
@@ -30,6 +31,13 @@ import androidx.compose.ui.graphics.drawscope.rotate
 @Composable
 fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     onImport:()->Unit,onSave:(StudioDesign)->Unit,onQueue:(StudioDesign,Boolean)->Unit,onClose:()->Unit) {
+    var editingText by remember { mutableStateOf<String?>(null) }
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val scroll = rememberScrollState()
+    LaunchedEffect(editingText) {
+        if (editingText != null) { focusRequester.requestFocus(); keyboard?.show() }
+    }
     var decorations by remember{mutableStateOf(false)}
     var snap by remember{mutableStateOf(true)}
     var panel by remember{mutableStateOf("Layers")}
@@ -47,7 +55,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         }
         counts.entries.sortedByDescending{it.value}.take(8).map{it.key}
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(scroll).padding(12.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             TextButton(onClick=onClose){Text("Back")}
@@ -55,8 +63,8 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             TextButton(onClick={onSave(state.design)}){Text("Save")}
         }
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            FilterChip(selected=!state.back,onClick={state.side(false)},label={Text("Front")})
-            FilterChip(selected=state.back,onClick={state.side(true)},label={Text("Rear")})
+            FilterChip(selected=!state.back,onClick={editingText=null;keyboard?.hide();state.side(false)},label={Text("Front")})
+            FilterChip(selected=state.back,onClick={editingText=null;keyboard?.hide();state.side(true)},label={Text("Rear")})
             OutlinedButton(enabled=state.canUndo,onClick={state.undo()}){Text("Undo")}
             OutlinedButton(enabled=state.canRedo,onClick={state.redo()}){Text("Redo")}
         }
@@ -66,29 +74,46 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                 .clipToBounds()
                 .background(Color.White)
                 .pointerInput(state,state.back,snap) {
+                    var lastTapTime = 0L
+                    var lastTapId: String? = null
                     awaitEachGesture {
                         val down=awaitFirstDown(requireUnconsumed=false)
                         state.select(state.hit(down.position.x/size.width,down.position.y/size.height))
+                        val tappedId = state.selectedId
+                        var moved = false
+                        var released = false
                         state.beginGesture()
                         try {
                             do {
                                 val event=awaitPointerEvent()
                                 if(event.changes.any{it.isConsumed})break
+                                if(event.changes.size > 1) moved = true
+                                released = event.changes.none{it.pressed}
                                 val pan=event.calculatePan()
                                 val zoom=event.calculateZoom()
                                 val rotation=event.calculateRotation()
                                 if(pan!=Offset.Zero || zoom!=1f || rotation!=0f){
+                                    moved = true
                                     state.move(pan.x/size.width,pan.y/size.height)
                                     if(zoom!=1f || rotation!=0f)state.transform(zoom,rotation)
                                     event.changes.forEach{if(it.positionChanged())it.consume()}
                                 }
                             }while(event.changes.any{it.pressed})
                         }finally{
-                            if(snap && state.selected?.locked==false)state.edit{l->
+                            if(moved && snap && state.selected?.locked==false)state.edit{l->
                                 fun near(v:Float,target:Float)=if(kotlin.math.abs(v-target)<.025f)target else v
                                 l.copy(x=near(near(near(l.x,0f),(1f-l.width)/2),1f-l.width),y=near(near(near(l.y,0f),(1f-l.height)/2),1f-l.height))
                             }
                             state.endGesture()
+                            if(released && !moved){
+                                val now=android.os.SystemClock.uptimeMillis()
+                                if(tappedId!=null && tappedId==lastTapId && now-lastTapTime<=viewConfiguration.doubleTapTimeoutMillis && state.selected?.kind==StudioLayerKind.TEXT && state.selected?.locked==false){
+                                    editingText=tappedId;lastTapId=null
+                                }else{
+                                    if(editingText!=tappedId){editingText=null;keyboard?.hide()}
+                                    lastTapId=tappedId;lastTapTime=now
+                                }
+                            }else lastTapId=null
                         }
                     }
                 }) {
@@ -107,9 +132,13 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                 }
             }
         }
-        Text("Tap a layer to select. Drag to move; pinch to resize or rotate.",style=MaterialTheme.typography.bodySmall)
+        if(editingText!=null && state.selectedId==editingText && state.selected?.kind==StudioLayerKind.TEXT){
+            OutlinedTextField(value=state.selected?.text.orEmpty(),onValueChange={v->state.edit{it.copy(text=v)}},modifier=Modifier.fillMaxWidth().focusRequester(focusRequester),label={Text("Edit card text")})
+            TextButton(onClick={editingText=null;keyboard?.hide()}){Text("Done")}
+        }
+        Text("Tap to select; double tap text to edit. Drag, pinch or twist to transform.",style=MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedButton(modifier=Modifier.weight(1f),onClick={state.add(StudioLayerKind.TEXT);panel="Style"}){Text("+ Text")}
+            OutlinedButton(modifier=Modifier.weight(1f),onClick={state.add(StudioLayerKind.TEXT);panel="Style";editingText=state.selectedId}){Text("+ Text")}
             OutlinedButton(modifier=Modifier.weight(1f),onClick=onImport){Text("+ Image")}
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -155,7 +184,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                     TextButton(onClick={state.edit{it.copy(y=1f-it.height)}}){Text("Bottom")}
                 }
                 if(layer.kind==StudioLayerKind.TEXT){
-                    OutlinedTextField(value=layer.text,onValueChange={v->state.edit{it.copy(text=v)}},label={Text("Text")},modifier=Modifier.fillMaxWidth())
+                    TextButton(onClick={editingText=layer.id;}){Text("Edit text near canvas")}
                     Row(Modifier.horizontalScroll(rememberScrollState())){
                         StudioFont.values().forEach{font->FilterChip(selected=layer.font==font,onClick={state.edit{it.copy(font=font)}},label={Text(font.name.lowercase())})}
                     }
@@ -176,9 +205,6 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                     StudioSlider("Image vertical",layer.panY,-1f..1f){v->state.edit{it.copy(panY=v)}}
                 } else StudioColors(layer.color,artworkColors){v->state.edit{it.copy(color=v)}}
                 StudioSlider("Opacity",layer.opacity,0f..1f){v->state.edit{it.copy(opacity=v)}}
-                StudioSlider("Rotation",layer.rotation,-360f..360f){v->state.edit{it.copy(rotation=v)}}
-                StudioSlider("Width",layer.width,.03f..3f){v->state.edit{it.copy(width=v)}}
-                StudioSlider("Height",layer.height,.03f..3f){v->state.edit{it.copy(height=v)}}
             }
         }
         if(panel=="Background"){

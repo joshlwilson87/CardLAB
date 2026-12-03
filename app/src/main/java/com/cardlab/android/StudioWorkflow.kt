@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -60,9 +61,10 @@ fun StudioDimensionsDialog(initial:CardDimensions,onDismiss:()->Unit,onApply:(Ca
 
 @Composable
 fun StudioProjectLibrary(projects:List<StudioDesign>,onNew:()->Unit,onOpen:(StudioDesign)->Unit,
-    onDuplicate:(StudioDesign)->Unit,onDelete:(StudioDesign)->Unit,onPrint:()->Unit,onClose:()->Unit) {
+    onDuplicate:(StudioDesign)->Unit,onDelete:(StudioDesign)->Unit,onPrint:()->Unit,onClose:()->Unit,images:Map<String,android.graphics.Bitmap>,onRename:(StudioDesign,String)->Unit) {
     var query by remember{mutableStateOf("")}
     var deleting by remember{mutableStateOf<StudioDesign?>(null)}
+    var renaming by remember{mutableStateOf<StudioDesign?>(null)}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
@@ -76,16 +78,33 @@ fun StudioProjectLibrary(projects:List<StudioDesign>,onNew:()->Unit,onOpen:(Stud
         for(project in projects.filter{it.title.contains(query,ignoreCase=true)}){
             Card(Modifier.fillMaxWidth()){
                 Column(Modifier.padding(12.dp)){
-                    Text(project.title,style=MaterialTheme.typography.titleMedium)
-                    Text("${project.dimensions.width} × ${project.dimensions.height} mm")
-                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                        Canvas(Modifier.width(64.dp).aspectRatio((project.dimensions.printWidth/project.dimensions.printHeight).toFloat())){
+                            val canvas=drawContext.canvas.nativeCanvas
+                            canvas.save()
+                            canvas.clipRect(0f,0f,size.width,size.height)
+                            canvas.scale(size.width/StudioGeometry.points(project.dimensions.printWidth),size.height/StudioGeometry.points(project.dimensions.printHeight))
+                            StudioLayerRenderer.draw(canvas,project,images,false)
+                            canvas.restore()
+                        }
+                        Column(Modifier.weight(1f)){
+                            Text(project.title,style=MaterialTheme.typography.titleMedium)
+                            Text("${project.dimensions.width} × ${project.dimensions.height} mm")
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         TextButton(onClick={onOpen(project)}){Text("Edit")}
+                        TextButton(onClick={renaming=project}){Text("Rename")}
                         TextButton(onClick={onDuplicate(project)}){Text("Duplicate")}
                         TextButton(onClick={deleting=project}){Text("Delete")}
                     }
                 }
             }
         }
+    }
+    renaming?.let{project->
+        var title by remember(project.id){mutableStateOf(project.title)}
+        AlertDialog(onDismissRequest={renaming=null},title={Text("Rename design")},text={OutlinedTextField(title,{title=it},singleLine=true)},confirmButton={TextButton(enabled=title.isNotBlank(),onClick={onRename(project,title.trim());renaming=null}){Text("Save")}},dismissButton={TextButton(onClick={renaming=null}){Text("Cancel")}})
     }
     deleting?.let{project->AlertDialog(onDismissRequest={deleting=null},title={Text("Delete design?")},
         text={Text(project.title)},confirmButton={TextButton(onClick={onDelete(project);deleting=null}){Text("Delete")}},

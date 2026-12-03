@@ -24,7 +24,7 @@ export function service(config){
   const store=persistentStore(config.database),encryption=vault(config.key);
   const auth=sessions(store),api=adapter(config);
   const serial=ownerLock();
-  const route=handler({sessions:auth,oauth:oauth({...config,store,vault:encryption,adapter:api,serial}),designs:designs({store,vault:encryption,adapter:api}),store,download:pngDownloader(config)});
+  const route=handler({sessions:auth,oauth:oauth({...config,store,vault:encryption,adapter:api,serial}),designs:designs({store,vault:encryption,adapter:api,serial}),store,download:pngDownloader(config)});
   // Global process limit; reverse proxy must enforce per-client limits separately.
   let windowStart=Date.now(),count=0,active=0;
   const server=createServer({requestTimeout:30000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{

@@ -25,6 +25,7 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     var replace by remember{mutableStateOf(false)}
+    var advanced by remember { mutableStateOf(false) }
     var manual by remember{mutableStateOf(false)}
     val manualPicker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()){uri->
         if(uri!=null && !busy){
@@ -71,10 +72,12 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
             }){Text("Open Canva")}
             OutlinedButton(enabled=!busy,onClick={manual=true}){Text("Import finished PNG")}
             HorizontalDivider()
+            val ready=!busy && endpoint.isNotBlank() && session.isNotBlank()
+            TextButton(enabled=!busy,onClick={advanced=!advanced}){Text(if(advanced)"Hide connection settings" else "Connected Canva settings")}
+            if(advanced){
             Text("Optional connected gateway")
             OutlinedTextField(endpoint,{endpoint=it},label={Text("HTTPS gateway")},singleLine=true,enabled=!busy)
             OutlinedTextField(session,{session=it},label={Text("Gateway session")},singleLine=true,visualTransformation=PasswordVisualTransformation(),enabled=!busy)
-            val ready=!busy && endpoint.isNotBlank() && session.isNotBlank()
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 TextButton(enabled=ready,onClick={run{
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.save(StudioCanvaConnection.Settings(endpoint.trim(),session.trim()))}
@@ -90,6 +93,8 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
             Button(enabled=ready,onClick={run{open(it.beginAuthorization());message="Copy the connection ticket from the browser."}}){Text("Authorize Canva")}
             OutlinedTextField(ticket,{ticket=it},label={Text("Connection ticket")},singleLine=true,visualTransformation=PasswordVisualTransformation(),enabled=!busy)
             OutlinedButton(enabled=ready && ticket.isNotBlank(),onClick={run{it.completeAuthorization(ticket.trim());ticket="";message="Canva connected"}}){Text("Complete connection")}
+            }
+            if(ready || design.canvaId(back)!=null){
             HorizontalDivider()
             if(design.canvaId(back)==null){
                 Button(enabled=ready,onClick={run{
@@ -100,6 +105,7 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
             }else{
                 OutlinedButton(enabled=!busy && design.canvaUrl(back)!=null,onClick={try{open(design.canvaUrl(back)!!)}catch(e:Exception){message="Cannot open Canva editor"}}){Text("Open Canva design")}
                 Button(enabled=ready,onClick={replace=true}){Text("Retrieve artwork")}
+            }
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(message.isNotEmpty())Text(message)

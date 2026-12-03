@@ -27,6 +27,16 @@ import androidx.compose.ui.draw.clip
  * Do not persist candidate references containing credentials or expiring URLs.
  */
 class PlaylistReviewSession {
+    private var submittedReview: Pair<PlaylistReview, String?>? = null
+    private var submissionId: String? = null
+    fun submissionFor(review: PlaylistReview, artwork: String?): String {
+        val snapshot = review to artwork
+        if (submittedReview != snapshot) {
+            submittedReview = snapshot
+            submissionId = java.util.UUID.randomUUID().toString()
+        }
+        return requireNotNull(submissionId)
+    }
     var busy by mutableStateOf(false)
     var review by mutableStateOf<PlaylistReview?>(null)
     var alternatives by mutableStateOf<List<List<AudioCandidate>>>(emptyList())
@@ -47,6 +57,8 @@ class PlaylistReviewSession {
         pending = pending.map { when { it == index -> target; index < target && it in (index + 1)..target -> it - 1; target < index && it in target until index -> it + 1; else -> it } }.toSet()
     }
     fun clear() {
+        submittedReview = null
+        submissionId = null
         review = null
         alternatives = emptyList()
         pending = emptySet()
@@ -71,6 +83,7 @@ interface PlaylistWorkflowService {
     fun stopPreview() {}
     suspend fun submit(title: String, audio: List<AudioCandidate>): String
     suspend fun submit(review: PlaylistReview, artwork: String?): String = submit(review.title, review.approvedAudio())
+    suspend fun submit(review: PlaylistReview, artwork: String?, submissionId: String): String = submit(review, artwork)
 }
 
 @Composable
@@ -340,7 +353,7 @@ fun PlaylistWorkflowHost(
                     submitting = true
                     try {
                         progress = "Submitting playlist…"
-                        val id = service.submit(current, session.artwork)
+                        val id = service.submit(current, session.artwork, session.submissionFor(current, session.artwork))
                         session.clear()
                         if (service.persistDrafts) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { draftStore.clear() }
                         onJob(id)

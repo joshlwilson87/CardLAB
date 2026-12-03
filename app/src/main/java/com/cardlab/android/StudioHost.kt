@@ -100,22 +100,47 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
     }
     fun back(){when{cleaning||busy->Unit;printing->printing=false;editor!=null->closeEditor();else->onClose()}}
     BackHandler{back()}
+    var downloadSnapshot by remember { mutableStateOf<List<StudioPrintItem>?>(null) }
+    fun exportPdf(destination:android.net.Uri?,snapshot:List<StudioPrintItem> = queue.toList()){
+        if(busy)return
+        busy=true
+        task{try{
+            val printImages=mutableMapOf<String,Bitmap>()
+            val keys=snapshot.flatMap{refs(it.design,it.back)}.distinct()
+            val edge=minOf(3200,kotlin.math.sqrt(16_000_000.0/keys.size.coerceAtLeast(1)).toInt())
+            for(ref in keys)printImages[ref]=artwork(ref,edge)
+                ?: kotlin.error("Some artwork is unavailable. Reconnect or replace the image.")
+            if(destination==null)context.startActivity(StudioPrint.shareIntent(context,snapshot,printImages))
+            else {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                    requireNotNull(context.contentResolver.openOutputStream(destination,"wt")).use{
+                        StudioPrint.export(snapshot,printImages,it)
+                    }
+                }
+                notice="PDF saved"
+            }
+        }finally{busy=false}}
+    }
+    val downloadPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->
+        val snapshot=downloadSnapshot
+        downloadSnapshot=null
+        if(uri!=null && snapshot!=null)exportPdf(uri,snapshot)
+        else if(uri!=null)error="Download interrupted. Please try again."
+    }
+    LaunchedEffect(notice){
+        if(notice.isNotEmpty()){
+            android.widget.Toast.makeText(context,notice,android.widget.Toast.LENGTH_SHORT).show()
+            notice=""
+        }
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding()){
-        if(notice.isNotEmpty())Text(notice,modifier=Modifier.padding(12.dp))
         if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
         if(!queueReady){TextButton(onClick=onClose){Text("Back")};if(error.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())}
         else if(printing)StudioQueueScreen(queue,{queue=it},{
-            if(!busy){busy=true;task{try{
-                val snapshot=queue.toList()
-                val printImages=mutableMapOf<String,Bitmap>()
-                val keys=snapshot.flatMap{refs(it.design,it.back)}.distinct()
-                // Bound aggregate decoded pixels for large queues.
-                val edge=minOf(3200,kotlin.math.sqrt(16_000_000.0/keys.size.coerceAtLeast(1)).toInt())
-                for(ref in keys)printImages[ref]=artwork(ref,edge)
-                    ?: kotlin.error("Some artwork is unavailable. Reconnect or replace the image.")
-                context.startActivity(StudioPrint.shareIntent(context,snapshot,printImages))
-            }finally{busy=false}}}
-        },{printing=false},busy,images)
+            exportPdf(null)
+        },{printing=false},busy,images,onDownload={
+            if(!busy){downloadSnapshot=queue.toList();downloadPicker.launch("CardLAB-print.pdf")}
+        })
         else if(cleaning){LinearProgressIndicator(Modifier.fillMaxWidth())}
         else if(closing){LinearProgressIndicator(Modifier.fillMaxWidth())}
         else if(editor!=null){

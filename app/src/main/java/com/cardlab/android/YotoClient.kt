@@ -142,7 +142,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     }
 
     private fun hasManagementIdentityScope(): Boolean {
-        val scopes = state.scope.orEmpty().split(' ')
+        val scopes = state.scope.orEmpty().split(Regex("\\s+")).filter { it.isNotBlank() }
         return "openid" in scopes && "user:content:manage" in scopes
     }
 
@@ -151,8 +151,9 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         val epoch = mutex.withLock { account }
         try {
             mutex.withLock {
-                check(connection.value && hasManagementIdentityScope()) {
-                    "Authorize Yoto with playlist management access."
+                check(connection.value) { "Yoto session is not connected." }
+                check(hasManagementIdentityScope()) {
+                    "Yoto session is missing OpenID or content management permission."
                 }
             }
             var credential = access(expectedAccount = epoch)

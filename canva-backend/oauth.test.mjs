@@ -9,7 +9,7 @@ function setup(t){
   const encryption=vault(Buffer.alloc(32,7));
   const flow=oauth({store,vault:encryption,adapter:{async exchange(code,verifier){
     calls++;assert.equal(code,'code');assert.ok(verifier.length>=43);
-    return {access_token:'access',refresh_token:'refresh'};
+    return {access_token:'access',refresh_token:'refresh',expires_in:3600};
   }},clientId:'client',redirectUri:'https://example.com/callback',clock:()=>now,ttl:100});
   return {flow,store,encryption,advance:()=>now+=101,calls:()=>calls};
 }
@@ -25,6 +25,7 @@ test('OAuth state and exchange are single use and session bound',async t=>{
   await assert.rejects(flow.complete('owner','session',ticket));
   const saved=await store.get('credentials:owner');
   assert.equal(encryption.open('owner',saved.envelope).refresh_token,'refresh');
+  assert.equal(encryption.open('owner',saved.envelope).expiresAt,3601000);
   assert.equal(calls(),1);
 });
 test('expired authorization and exchange are rejected',async t=>{

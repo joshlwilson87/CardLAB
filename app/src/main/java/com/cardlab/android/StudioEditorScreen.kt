@@ -31,6 +31,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     onImport:()->Unit,onSave:(StudioDesign)->Unit,onQueue:(StudioDesign,Boolean)->Unit,onClose:()->Unit) {
     var decorations by remember{mutableStateOf(false)}
     var snap by remember{mutableStateOf(true)}
+    var panel by remember{mutableStateOf("Layers")}
     val design=state.design
     val artworkColors=remember(design.layers,design.backLayers,images.toMap()){
         val refs=(design.layers+design.backLayers.orEmpty()).mapNotNull{it.imageRef}.distinct()
@@ -121,12 +122,18 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             }
         },confirmButton={TextButton(onClick={decorations=false}){Text("Cancel")}})
         FilterChip(selected=snap,onClick={snap=!snap},label={Text("Snap to edges and centre")})
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            listOf("Layers","Style","Background").forEach{tab->FilterChip(selected=panel==tab,onClick={panel=tab},label={Text(tab)})}
+        }
+        if(panel=="Layers"){
         Text("Layers",style=MaterialTheme.typography.titleMedium)
         for(layer in state.layers.asReversed()) {
-            FilterChip(selected=state.selectedId==layer.id,onClick={state.select(layer.id)},
+            FilterChip(selected=state.selectedId==layer.id,onClick={state.select(layer.id);panel="Style"},
                 label={Text((if(layer.locked)"Locked · " else "")+if(layer.kind==StudioLayerKind.TEXT)layer.text.take(45) else layer.kind.name.lowercase())})
         }
-        state.selected?.let{layer->
+        }
+        if(panel=="Style" && state.selected==null)Text("Select a layer on the canvas or in Layers.")
+        if(panel=="Style")state.selected?.let{layer->
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 OutlinedButton(onClick={state.edit{it.copy(locked=!it.locked)}}){Text(if(layer.locked)"Unlock" else "Lock")}
                 OutlinedButton(onClick={state.duplicate()}){Text("Duplicate")}
@@ -167,6 +174,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                 StudioSlider("Height",layer.height,.03f..3f){v->state.edit{it.copy(height=v)}}
             }
         }
+        if(panel=="Background"){
         val style=design.style(state.back)
         Text(if(state.back)"Rear background" else "Front background",style=MaterialTheme.typography.titleMedium)
         StudioColors(style.color,artworkColors){v->state.background{it.copy(color=v)}}
@@ -175,6 +183,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             Text("Gradient end colour")
             StudioColors(end,artworkColors){v->state.background{it.copy(end=v)}}
             StudioSlider("Gradient direction",style.angle,0f..360f){v->state.background{it.copy(angle=v)}}
+        }
         }
         Button(onClick={onQueue(state.design,state.back)},modifier=Modifier.fillMaxWidth()){Text("Add this side to print queue")}
     }

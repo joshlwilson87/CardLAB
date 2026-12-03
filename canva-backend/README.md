@@ -27,6 +27,6 @@ The server binds only to 127.0.0.1. A TLS reverse proxy is required for remote a
 Do not log authorization headers, callback query strings or export URLs.
 The service limits global request rate and concurrent handlers; configure per-client limits at the proxy.
 Run a single service process; distributed token rotation and coordination are not implemented.
-Session issuance is deliberately not exposed over HTTP. An authenticated provisioning mechanism is still required.
+Session issuance is deliberately not exposed over HTTP. On the trusted gateway host, run `node canva-backend/session-cli.mjs issue OWNER HOURS` with CARDLAB_DATABASE set. HOURS defaults to 1 and may be 1–168. Use a stable owner identifier when replacing an expired session to retain existing design associations. Transfer the printed bearer token privately to Android; never log or share it. To revoke, run `node canva-backend/session-cli.mjs revoke` and supply the token on stdin. Longer sessions increase exposure if stolen. Automatic renewal and public account registration are not implemented.
 OAuth callback currently returns a manual exchange ticket; verified Android app links are future work.
-Do not expose publicly until session provisioning, proxy security and live Canva compatibility have been verified.
+Do not expose publicly until operator provisioning, proxy security and live Canva compatibility have been verified.

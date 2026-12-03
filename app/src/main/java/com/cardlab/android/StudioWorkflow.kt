@@ -94,7 +94,7 @@ fun StudioProjectLibrary(projects:List<StudioDesign>,onNew:()->Unit,onOpen:(Stud
 
 @Composable
 fun StudioQueueScreen(queue:List<StudioPrintItem>,onChange:(List<StudioPrintItem>)->Unit,
-    onExport:()->Unit,onClose:()->Unit,busy:Boolean=false,images:Map<String,android.graphics.Bitmap> = emptyMap()) {
+    onExport:()->Unit,onClose:()->Unit,busy:Boolean=false,images:Map<String,android.graphics.Bitmap> = emptyMap(),onDownload:()->Unit = {}) {
     val count=queue.sumOf{it.copies}
     val stickers=remember(queue){queue.flatMap{item->List(item.copies){item}}}
     val layout=remember(queue){runCatching{StudioGeometry.pack(queue.flatMap{item->List(item.copies){item.design.dimensions}})}}
@@ -148,8 +148,9 @@ fun StudioQueueScreen(queue:List<StudioPrintItem>,onChange:(List<StudioPrintItem
             }
         }
         Text("Print at actual size (100%). Check the 50 mm calibration line before cutting.")
+        Button(enabled=!busy && count in 1..200 && layout.isSuccess,onClick=onDownload,modifier=Modifier.fillMaxWidth()){Text("Download PDF")}
         Button(enabled=!busy && count in 1..200 && layout.isSuccess,onClick=onExport,modifier=Modifier.fillMaxWidth()){
-            Text(if(busy)"Preparing PDF…" else "Export and share PDF")
+            Text(if(busy)"Preparing PDF…" else "Share PDF")
         }
     }
 }

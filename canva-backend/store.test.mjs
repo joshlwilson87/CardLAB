@@ -35,3 +35,19 @@ test('put replaces existing record',async()=>{
     assert.equal(await store.take('missing'),null);
   } finally {store.close();}
 });
+
+import {test as cleanupTest} from 'node:test';
+import cleanupAssert from 'node:assert/strict';
+import {persistentStore as cleanupStore} from './store.mjs';
+cleanupTest('purge removes expired temporary records only',async()=>{
+ const store=cleanupStore(':memory:');
+ try{
+ for(const kind of ['session','oauth','exchange','download','design','credentials'])await store.put(kind+':old',{expires:100});
+ await store.put('session:new',{expires:300});
+ cleanupAssert.equal(await store.purgeExpired(200),4);
+ cleanupAssert.equal(await store.get('oauth:old'),null);
+ cleanupAssert.ok(await store.get('session:new'));
+ cleanupAssert.ok(await store.get('design:old'));
+ cleanupAssert.ok(await store.get('credentials:old'));
+ }finally{store.close();}
+});

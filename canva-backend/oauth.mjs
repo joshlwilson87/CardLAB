@@ -16,10 +16,10 @@ export function oauth({store,vault,adapter,clientId,redirectUri,clock=Date.now,t
       const record=await store.take('oauth:'+digest(state));
       if(!record||record.expires<=clock())throw Error('Authorization expired');
       const tokens=await adapter.exchange(code,vault.open(record.owner,record.verifier));
-      if(!tokens.access_token||!tokens.refresh_token)throw Error('Invalid token response');
+      if(!tokens.access_token||!tokens.refresh_token||!Number.isFinite(tokens.expires_in)||tokens.expires_in<=0)throw Error('Invalid token response');
       const ticket=opaqueId();
       await store.put('exchange:'+digest(ticket),{owner:record.owner,session:record.session,
-        credentials:vault.seal(record.owner,tokens),expires:clock()+ttl});
+        credentials:vault.seal(record.owner,{...tokens,expiresAt:clock()+tokens.expires_in*1000}),expires:clock()+ttl});
       return ticket;
     },
     async complete(owner,session,ticket){

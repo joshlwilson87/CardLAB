@@ -108,13 +108,15 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             }
         }
         Text("Tap a layer to select. Drag to move; pinch to resize or rotate.",style=MaterialTheme.typography.bodySmall)
-        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedButton(onClick={state.add(StudioLayerKind.TEXT)}){Text("+ Text")}
-            OutlinedButton(onClick=onImport){Text("+ Image")}
-            OutlinedButton(onClick={state.add(StudioLayerKind.RECTANGLE)}){Text("+ Shape")}
-            OutlinedButton(onClick={state.add(StudioLayerKind.ELLIPSE)}){Text("+ Circle")}
-            OutlinedButton(onClick={state.add(StudioLayerKind.LINE)}){Text("+ Line")}
-            OutlinedButton(onClick={decorations=true}){Text("+ Symbol")}
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            OutlinedButton(modifier=Modifier.weight(1f),onClick={state.add(StudioLayerKind.TEXT);panel="Style"}){Text("+ Text")}
+            OutlinedButton(modifier=Modifier.weight(1f),onClick=onImport){Text("+ Image")}
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            OutlinedButton(modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp),onClick={state.add(StudioLayerKind.RECTANGLE)}){Text("Shape")}
+            OutlinedButton(modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp),onClick={state.add(StudioLayerKind.ELLIPSE)}){Text("Circle")}
+            OutlinedButton(modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp),onClick={state.add(StudioLayerKind.LINE)}){Text("Line")}
+            OutlinedButton(modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp),onClick={decorations=true}){Text("Symbol")}
         }
         if(decorations)AlertDialog(onDismissRequest={decorations=false},title={Text("Decorative symbols")},text={
             Column {

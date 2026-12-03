@@ -11,6 +11,9 @@ export function persistentStore(filename) {
     async get(key) { return decode(read.get(key)); },
     async put(key,value) { write.run(key,JSON.stringify(value)); },
     async take(key) { return decode(remove.get(key)); },
+    async purgeExpired(now=Date.now()) {
+      return db.prepare("DELETE FROM records WHERE (key LIKE 'session:%' OR key LIKE 'oauth:%' OR key LIKE 'exchange:%' OR key LIKE 'download:%') AND json_extract(value,'$.expires') <= ?").run(now).changes;
+    },
     close() { db.close(); }
   };
 }

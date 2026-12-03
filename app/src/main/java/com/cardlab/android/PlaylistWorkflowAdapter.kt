@@ -10,7 +10,7 @@ import kotlinx.coroutines.withTimeout
 class PlaylistWorkflowAdapter(
     private val discovery: () -> PlaylistDiscovery,
     private val player: AudioPreview,
-    private val submitCollection: suspend (AudioCollection) -> String
+    private val submitCollection: suspend (AudioCollection, String) -> String
 ) : PlaylistWorkflowService {
     // Until account-scoped draft persistence is wired, do not share drafts between accounts.
     override val persistDrafts = false
@@ -66,5 +66,8 @@ class PlaylistWorkflowAdapter(
         error("Original track review is required for submission.")
 
     override suspend fun submit(review: PlaylistReview, artwork: String?): String =
-        submitCollection(AudioCollection.from(review, artwork))
+        error("Stable submission ID required.")
+
+    override suspend fun submit(review: PlaylistReview, artwork: String?, submissionId: String): String =
+        submitCollection(AudioCollection.from(review, artwork), submissionId)
 }

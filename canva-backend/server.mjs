@@ -33,5 +33,8 @@ export function service(config){
     try{await route(req,res);}finally{active--;}
   });
   server.maxConnections=64;
+  const cleanup=setInterval(()=>{store.purgeExpired().catch(()=>{});},60000);
+  cleanup.unref();
+  server.once('close',()=>clearInterval(cleanup));
   return {server,auth,store};
 }

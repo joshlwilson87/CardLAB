@@ -45,12 +45,12 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         Uri.parse("https://login.yotoplay.com/authorize"), Uri.parse("https://login.yotoplay.com/oauth/token")
     )
 
-    fun loginIntent(): Intent = service.getAuthorizationRequestIntent(
+    fun loginIntent(manageContent: Boolean = false): Intent = service.getAuthorizationRequestIntent(
         AuthorizationRequest.Builder(
             config, "tpc_rNBuBa68cRbenUmRwZJmmP", ResponseTypeValues.CODE,
             Uri.parse("com.cardlab.android://callback")
         )
-            .setScope("user:content:view offline_access")
+            .setScope(if (manageContent) "user:content:manage user:content:view offline_access" else "user:content:view offline_access")
             .setAdditionalParameters(mapOf("audience" to "https://api.yotoplay.com"))
             .build()
     )
@@ -83,7 +83,8 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
 
     private data class Access(val token: String, val account: Long, val revision: Long)
 
-    private suspend fun access(rejected: Access? = null): Access = mutex.withLock {
+    private suspend fun access(rejected: Access? = null, expectedAccount: Long? = null): Access = mutex.withLock {
+        check(expectedAccount == null || account == expectedAccount) { "Yoto account changed." }
         check(connection.value && (rejected == null || account == rejected.account)) { "Reconnect Yoto to continue." }
         val current = state.accessToken
         if (current != null && !state.needsTokenRefresh && revision != rejected?.revision) {
@@ -110,6 +111,27 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
                 throw IllegalStateException("Could not save your Yoto session. Reconnect to continue.", error)
             }
             Access(checkNotNull(state.accessToken), account, ++revision)
+        }
+    }
+
+    /** Session-bound token supplier. Never substitutes credentials from a later login.
+     * Persistent account identity must be established separately before queue restoration. */
+    internal suspend fun managementTokenSupplier(): suspend () -> String {
+        val epoch = mutex.withLock {
+            check(connection.value && state.scope.orEmpty().split(' ').contains("user:content:manage")) {
+                "Reconnect Yoto with content management permission."
+            }
+            account
+        }
+        return {
+            val credential = access(expectedAccount = epoch)
+            mutex.withLock {
+                check(account == epoch && connection.value &&
+                    state.scope.orEmpty().split(' ').contains("user:content:manage")) {
+                    "Yoto management session changed."
+                }
+                credential.token
+            }
         }
     }
 

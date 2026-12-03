@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -54,9 +56,9 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
         else editor?.let{refs(it.design,it.back)}.orEmpty()
     LaunchedEffect(visibleRefs,printing){
         images.clear()
-        images.keys.toList().filter{it !in visibleRefs}.forEach{images.remove(it)}
+
         try{
-            val edge=if(printing)256 else 1024
+            val edge=minOf(if(printing)256 else 1024,kotlin.math.sqrt(8_000_000.0/visibleRefs.size.coerceAtLeast(1)).toInt().coerceAtLeast(1))
             for(ref in visibleRefs){
                 if(images.containsKey(ref))continue
                 val bitmap=artwork(ref,edge) ?: continue
@@ -104,8 +106,8 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
         else if(closing){LinearProgressIndicator(Modifier.fillMaxWidth())}
         else if(editor!=null){
             val state=editor!!
-            Row{TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={templates=true}){Text("Templates")};TextButton(onClick={printing=true}){Text("Print queue")}}
-            TextButton(onClick={canva=true}){Text("Canva")}
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={templates=true}){Text("Templates")};TextButton(onClick={printing=true}){Text("Print queue")}
+            TextButton(onClick={canva=true}){Text("Canva")}}
             if(canva)StudioCanvaDialog(state.design,state.back,store,{state.change(it)},{canva=false})
             Box(Modifier.weight(1f)){
                 StudioEditorScreen(state,images,{importTarget=state to state.back;picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},

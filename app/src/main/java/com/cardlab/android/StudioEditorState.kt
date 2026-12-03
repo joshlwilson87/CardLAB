@@ -40,7 +40,7 @@ class StudioEditorState(initial:StudioDesign) {
     fun select(id:String?){selectedId=id?.takeIf{key->layers.any{it.id==key}}}
     private fun replace(next:List<StudioLayer>)=change(if(back)design.copy(backLayers=next)else design.copy(layers=next))
     fun add(kind:StudioLayerKind,imageRef:String?=null){
-        val layer=StudioLayer(kind=kind,text=if(kind==StudioLayerKind.TEXT)"Your text" else "",imageRef=imageRef)
+        val layer=StudioLayer(kind=kind,text=if(kind==StudioLayerKind.TEXT)"Your text" else "",imageRef=imageRef,crop=kind!=StudioLayerKind.IMAGE)
         replace(layers+layer);select(layer.id)
     }
     fun decorate(symbol:String){

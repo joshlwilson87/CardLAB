@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,6 +63,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         Box(Modifier.fillMaxWidth(),contentAlignment=androidx.compose.ui.Alignment.Center) {
             Canvas(Modifier.widthIn(max=260.dp).fillMaxWidth()
                 .aspectRatio((design.dimensions.printWidth/design.dimensions.printHeight).toFloat())
+                .clipToBounds()
                 .background(Color.White)
                 .pointerInput(state,state.back,snap) {
                     awaitEachGesture {
@@ -163,7 +165,10 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                     Row {StudioAlign.values().forEach{a->FilterChip(selected=layer.align==a,onClick={state.edit{it.copy(align=a)}},label={Text(a.name.lowercase())})}}
                 }
                 if(layer.kind==StudioLayerKind.IMAGE){
-                    FilterChip(selected=layer.crop,onClick={state.edit{it.copy(crop=!it.crop)}},label={Text(if(layer.crop)"Fill" else "Fit")})
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        FilterChip(selected=!layer.crop,onClick={state.edit{it.copy(crop=false)}},label={Text("Fit image")})
+                        FilterChip(selected=layer.crop,onClick={state.edit{it.copy(crop=true)}},label={Text("Fill frame")})
+                    }
                     StudioSlider("Image zoom",layer.zoom,1f..3f){v->state.edit{it.copy(zoom=v)}}
                     StudioSlider("Image horizontal",layer.panX,-1f..1f){v->state.edit{it.copy(panX=v)}}
                     StudioSlider("Image vertical",layer.panY,-1f..1f){v->state.edit{it.copy(panY=v)}}

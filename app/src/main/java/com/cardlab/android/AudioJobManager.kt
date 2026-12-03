@@ -38,11 +38,20 @@ class AudioJobManager(
     }
 
     suspend fun enqueue(collection: AudioCollection, accountKey: String,
-                        target: CloudPlaylistReceipt? = null): AudioJob = withContext(Dispatchers.IO) {
-        val job = AudioJob(collection = collection, accountKey = accountKey, target = target)
-        store.save(job)
-        update(job.id, AudioJobSnapshot(job))
-        job
+                        target: CloudPlaylistReceipt? = null,
+                        submissionId: String = java.util.UUID.randomUUID().toString()): AudioJob = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val existing = store.load(submissionId)
+            if (existing != null) {
+                check(existing.accountKey == accountKey && existing.collection == collection && existing.target == target) { "Submission identity mismatch." }
+                if (!running.containsKey(existing.id)) update(existing.id, AudioJobSnapshot(existing))
+                return@synchronized existing
+            }
+            val job = AudioJob(id = submissionId, collection = collection, accountKey = accountKey, target = target)
+            store.save(job)
+            update(job.id, AudioJobSnapshot(job))
+            job
+        }
     }
 
     suspend fun start(id: String, accountKey: String): Boolean = withContext(Dispatchers.IO) {
@@ -51,7 +60,7 @@ class AudioJobManager(
             if (running.containsKey(id)) return@synchronized false
             val job = requireNotNull(store.load(id))
             check(job.accountKey == accountKey)
-            if (job.stage == AudioStage.COMPLETE || job.stage == AudioStage.NEEDS_RECONCILIATION)
+            if (job.stage == AudioStage.COMPLETE || job.stage == AudioStage.NEEDS_RECONCILIATION || job.publicationPending)
                 return@synchronized false
             val task = scope.launch(start = CoroutineStart.LAZY) {
                 var failed = false

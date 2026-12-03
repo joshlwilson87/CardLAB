@@ -36,6 +36,8 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     private var revision = 0L
     private val connection = MutableStateFlow(state.isAuthorized)
     val connected = connection.asStateFlow()
+    private val processingIdentity = MutableStateFlow<String?>(null)
+    val processingAccount = processingIdentity.asStateFlow()
     private val libraryState = MutableStateFlow(
         if (connection.value) Library(readCache(), cached = cache.contains("playlists")) else Library()
     )
@@ -66,6 +68,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
                 clearLibrary()
                 store.save(next.jsonSerializeString())
             }
+            processingIdentity.value = null
             state = next
             account++
             connection.value = true
@@ -116,8 +119,9 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
 
     /** Session-bound token supplier. Never substitutes credentials from a later login.
      * Persistent account identity must be established separately before queue restoration. */
-    internal suspend fun managementTokenSupplier(): suspend () -> String {
+    internal suspend fun managementTokenSupplier(expectedKey: String): suspend () -> String {
         val epoch = mutex.withLock {
+            check(processingIdentity.value == expectedKey)
             check(connection.value && state.scope.orEmpty().split(' ').contains("user:content:manage")) {
                 "Reconnect Yoto with content management permission."
             }
@@ -126,12 +130,27 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         return {
             val credential = access(expectedAccount = epoch)
             mutex.withLock {
-                check(account == epoch && connection.value &&
+                check(account == epoch && processingIdentity.value == expectedKey && connection.value &&
                     state.scope.orEmpty().split(' ').contains("user:content:manage")) {
                     "Yoto management session changed."
                 }
                 credential.token
             }
+        }
+    }
+
+    /** Resolve identity from the authenticated user's owned MYO response.
+     * Empty or inconsistent owner data fails closed; never infer identity from a title or email. */
+    suspend fun resolveProcessingAccount(): String {
+        val credential = access()
+        val result = fetch(credential)
+        check(result.first == 200) { "Could not verify Yoto account." }
+        val key = withContext(Dispatchers.Default) { ownedAccountKey(result.second) }
+        return mutex.withLock {
+            check(account == credential.account && connection.value)
+            check(state.scope.orEmpty().split(' ').contains("user:content:manage"))
+            processingIdentity.value = key
+            key
         }
     }
 
@@ -181,6 +200,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     suspend fun logout() = mutex.withLock { withContext(NonCancellable) { clearSession() } }
 
     private suspend fun clearSession() {
+        processingIdentity.value = null
         state = AuthState()
         account++
         connection.value = false
@@ -216,6 +236,19 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     }.toString()
 
     companion object {
+        internal fun ownedAccountKey(body: String): String {
+            val cards = JSONObject(body).getJSONArray("cards")
+            val owners = (0 until cards.length()).map { index ->
+                val card = cards.getJSONObject(index)
+                require((card.opt("userId") as? String)?.isNotBlank() == true) { "Missing MYO owner." }
+                card.getString("userId")
+            }.distinct()
+            check(owners.size == 1) { "Cannot establish a unique MYO owner." }
+            val bytes = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(("yoto-owner:" + owners.single()).toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
+        }
+
         internal fun parseLibrary(body: String): List<Playlist> {
             val cards = JSONObject(body).getJSONArray("cards")
             return (0 until cards.length()).mapNotNull { index ->

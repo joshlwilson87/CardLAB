@@ -31,14 +31,11 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
             busy=true
             scope.launch{
                 try{
-                    val ref=store.importImage(uri)
-                    val image=store.loadLocal(ref,1024) ?: error("Image unavailable")
-                    val matches=try{CanvaGeometry.matches(design.dimensions,image.width,image.height)}finally{image.recycle()}
-                    if(!matches){message="Image proportions do not match the card. Export at the specified dimensions.";return@launch}
+                    val ref=store.importImage(uri,design.dimensions)
                     val layers=listOf(StudioLayer(kind=StudioLayerKind.IMAGE,x=0f,y=0f,width=1f,height=1f,imageRef=ref,crop=false))
                     onChange(if(back)design.copy(backLayers=layers) else design.copy(layers=layers))
                     message="Manual artwork imported. Undo restores previous layers."
-                }catch(e:CancellationException){throw e}catch(e:Exception){message="Cannot import artwork"}finally{busy=false}
+                }catch(e:CancellationException){throw e}catch(e:Exception){message="Cannot import artwork. Check image proportions and file size."}finally{busy=false}
             }
         }
     }

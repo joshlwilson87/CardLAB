@@ -1,14 +1,8 @@
+import {ownerLock} from './locks.mjs';
 import {opaqueId} from './security.mjs';
 
 // Single-process serialization of rotating refresh tokens. Deploy one service instance.
-export function designs({store,vault,adapter,clock=Date.now}){
-  const locks=new Map();
-  async function serial(owner,action){
-    const previous=locks.get(owner)||Promise.resolve();
-    const current=previous.catch(()=>{}).then(action);
-    locks.set(owner,current);
-    try{return await current;}finally{if(locks.get(owner)===current)locks.delete(owner);}
-  }
+export function designs({store,vault,adapter,clock=Date.now,serial=ownerLock()}){
   async function token(owner){
     const key='credentials:'+owner;
     const record=await store.get(key);

@@ -268,13 +268,13 @@ class MainActivity : ComponentActivity() {
   if (data == null) {
    message = "Yoto sign-in cancelled."
   } else {
-   task { app.scope.async { runCatching { client.finishLogin(data) } }.await().getOrThrow(); client.refreshLibrary() }
+   task { app.scope.async { runCatching { client.finishLogin(data) } }.await().getOrThrow(); client.refreshLibrary(); if (page == "Create") app.preparePlaylistProcessing() }
   }
  }
 
- private fun startLogin() {
+ private fun startLogin(manageContent: Boolean = false) {
   try {
-   login.launch(client.loginIntent())
+   login.launch(client.loginIntent(manageContent))
   } catch (error: Exception) {
    message = "A compatible browser is needed to sign in to Yoto."
   }
@@ -326,8 +326,8 @@ class MainActivity : ComponentActivity() {
   fun navigate(target:String) { selected=null; page=target }
   fun finish(target:String) { if(!scanning.get()) { stopScan(); navigate(target) } }
   Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-   BackHandler(scan.mode.isNotEmpty() || selected != null) {
-    if (scan.mode.isNotEmpty()) finish("Home") else selected = null
+   BackHandler(scan.mode.isNotEmpty() || selected != null || page == "Create") {
+    if (scan.mode.isNotEmpty()) finish("Home") else if (page == "Create") navigate("Home") else selected = null
    }
    if(scan.mode.isNotEmpty()) {
     ScanPanel(scan.mode,scan.title,scan.status,scan.busy,scan.verified,scan.diagnostics,scan.count,adapter!=null,nfcEnabled,scan.retryRequired,
@@ -353,12 +353,28 @@ class MainActivity : ComponentActivity() {
     Column(Modifier.weight(1f)) {
      when(page) {
       "Home" -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+       ActionTile("Create a playlist","Import and review your own audio",Mint,{navigate("Create")},Modifier.fillMaxWidth())
        ActionTile("Make a card","Choose a personal MYO playlist",Butter,{navigate("Library")},Modifier.fillMaxWidth())
        ActionTile("Copy a card","Use a linked original",Coral,{selected=null;confirmDonor=true},Modifier.fillMaxWidth())
        ActionTile("Read a card","Inspect a supported NFC link",Mint,{selected=null;arm("inspect")},Modifier.fillMaxWidth())
        Text("Recent history",style=MaterialTheme.typography.titleLarge)
        if(scan.history.isEmpty()) Text("No verified writes yet.") else scan.history.take(3).forEach { HistoryRow(it) }
       }
+      "Create" -> ProductionPlaylistScreen(app,
+       onAuthorize = { startLogin(true) },
+       onExit = { navigate("Home") },
+       onWriteCard = { id ->
+        task {
+         val key = requireNotNull(client.processingAccount.value)
+         client.refreshLibrary()
+         check(client.processingAccount.value == key && !client.library.value.cached)
+         val playlist = client.library.value.playlists.firstOrNull { it.id == id }
+          ?: error("Verified playlist is not in your current library.")
+         page = "Library"
+         selected = playlist
+        }
+       },
+       onDesignCard = { message = "Card Studio integration is not available in this build." })
       "Library" -> if(selected==null) {
        Text("My playlists",style=MaterialTheme.typography.headlineMedium)
        Text(if(connected) "Yoto connected" else "Yoto not connected")

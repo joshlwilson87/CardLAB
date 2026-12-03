@@ -145,8 +145,19 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
         else if(closing){LinearProgressIndicator(Modifier.fillMaxWidth())}
         else if(editor!=null){
             val state=editor!!
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={templates=true}){Text("Templates")};TextButton(onClick={printing=true}){Text("Print queue")}
-            TextButton(onClick={canva=true}){Text("Canva")}}
+            var options by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                Box {
+                    TextButton(onClick={options=true}){Text("Design options")}
+                    DropdownMenu(expanded=options,onDismissRequest={options=false}){
+                        DropdownMenuItem(text={Text("Dimensions")},onClick={options=false;dimensions=true})
+                        DropdownMenuItem(text={Text("Rename")},onClick={options=false;rename=true})
+                        DropdownMenuItem(text={Text("Templates")},onClick={options=false;templates=true})
+                    }
+                }
+                TextButton(onClick={printing=true}){Text("Print queue")}
+                TextButton(onClick={canva=true}){Text("Canva")}
+            }
             if(canva)StudioCanvaDialog(state.design,state.back,store,{state.change(it)},{canva=false})
             Box(Modifier.weight(1f)){
                 StudioEditorScreen(state,images,{importTarget=state to state.back;picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},

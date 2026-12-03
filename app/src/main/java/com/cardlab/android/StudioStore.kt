@@ -66,7 +66,7 @@ class StudioStore(context: Context) {
     }
     }
     // Copy selected images into app-owned storage, so designs survive URI permission expiry.
-    suspend fun importImage(uri:Uri):String=withContext(Dispatchers.IO) {
+    suspend fun importImage(uri:Uri,dimensions:CardDimensions?=null):String=withContext(Dispatchers.IO) {
         val id=UUID.randomUUID().toString()
         val file=AtomicFile(File(assets,id+".png"))
         // Preserve encoded source bytes, including EXIF orientation and full resolution.
@@ -86,7 +86,9 @@ class StudioStore(context: Context) {
                 }
             } ?: throw IOException("Cannot open image")
             }
-            val probe=decodeLocal(staging,512)
+            val probe=decodeLocal(staging,512){w,h->
+                require(dimensions==null || CanvaGeometry.matches(dimensions,w,h)){"Image proportions do not match the card"}
+            }
             probe.recycle()
             check(staging.renameTo(file.baseFile)){"Cannot save imported image"}
             "local:"+id
@@ -104,11 +106,12 @@ class StudioStore(context: Context) {
             "local:"+id
         }finally{staging.delete()}
     }
-    private fun decodeLocal(file:File,maxEdge:Int):Bitmap =
+    private fun decodeLocal(file:File,maxEdge:Int,validate:(Int,Int)->Unit={_,_->}):Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)){decoder,info,_->
             val w=info.size.width
             val h=info.size.height
             require(w>0 && h>0){"Unsupported image"}
+            validate(w,h)
             val scale=minOf(1.0,maxEdge.toDouble()/maxOf(w,h))
             decoder.setTargetSize((w*scale).toInt().coerceAtLeast(1),(h*scale).toInt().coerceAtLeast(1))
             decoder.allocator=ImageDecoder.ALLOCATOR_SOFTWARE

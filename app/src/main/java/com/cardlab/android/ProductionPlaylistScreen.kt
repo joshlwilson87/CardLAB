@@ -36,7 +36,16 @@ fun ProductionPlaylistScreen(
         scope.launch {
             try { app.preparePlaylistProcessing() }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = "Could not verify Yoto management access. Reconnect or try again." }
+            catch (e: Exception) {
+                error = when {
+                    e.message == "Yoto session is not connected." -> e.message
+                    e.message == "Yoto session is missing OpenID or content management permission." -> e.message
+                    e.message == "Yoto did not return a valid account subject." -> e.message
+                    e.message?.matches(Regex("Yoto account verification failed \\(HTTP [0-9]{3}\\)\\.")) == true -> e.message
+                    e is java.io.IOException -> "Yoto verification network request failed."
+                    else -> "Could not verify Yoto management access. Reconnect or try again."
+                }
+            }
             finally { preparing = false }
         }
     }

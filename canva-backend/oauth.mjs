@@ -1,8 +1,9 @@
+import {ownerLock} from './locks.mjs';
 import {pkce,authorizationUrl} from './canva.mjs';
 import {opaqueId,digest} from './security.mjs';
 
 // All owner and session identifiers must originate from authenticated server context.
-export function oauth({store,vault,adapter,clientId,redirectUri,clock=Date.now,ttl=600000}){
+export function oauth({store,vault,adapter,clientId,redirectUri,clock=Date.now,ttl=600000,serial=ownerLock()}){
   const valid=value=>typeof value==='string' && /^[A-Za-z0-9_-]{43}$/.test(value);
   return {
     async begin(owner,session){
@@ -29,7 +30,7 @@ export function oauth({store,vault,adapter,clientId,redirectUri,clock=Date.now,t
       if(!pending||pending.owner!==owner||pending.session!==session||pending.expires<=clock())throw Error('Invalid exchange');
       const record=await store.take(key);
       if(!record||record.owner!==owner||record.session!==session||record.expires<=clock())throw Error('Invalid exchange');
-      await store.put('credentials:'+owner,{envelope:record.credentials});
+      await serial(owner,()=>store.put('credentials:'+owner,{envelope:record.credentials}));
       return {connected:true};
     }
   };

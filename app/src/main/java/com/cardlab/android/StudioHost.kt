@@ -26,6 +26,8 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
     var projects by remember{mutableStateOf(emptyList<StudioDesign>())}
     var editor by remember{mutableStateOf(seed?.let{StudioEditorState(StudioTemplates.create(it.title,it.artwork,it.id))})}
     var queue by remember{mutableStateOf(emptyList<StudioPrintItem>())}
+    var cleaning by remember{mutableStateOf(false)}
+    var confirmCleanup by remember{mutableStateOf(false)}
     var closing by remember{mutableStateOf(false)}
     var importTarget by remember{mutableStateOf<Pair<StudioEditorState,Boolean>?>(null)}
     var queueReady by remember{mutableStateOf(false)}
@@ -85,7 +87,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
         val target=importTarget;importTarget=null
         if(uri!=null && target!=null)task{val ref=store.importImage(uri);if(editor===target.first && target.first.back==target.second)target.first.add(StudioLayerKind.IMAGE,ref)else notice="Image import cancelled: project changed"}
     }
-    fun back(){when{printing->printing=false;editor!=null->closeEditor();else->onClose()}}
+    fun back(){when{cleaning||busy->Unit;printing->printing=false;editor!=null->closeEditor();else->onClose()}}
     BackHandler{back()}
     Column(Modifier.fillMaxSize().safeDrawingPadding()){
         if(notice.isNotEmpty())Text(notice,modifier=Modifier.padding(12.dp))
@@ -103,6 +105,7 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
                 context.startActivity(StudioPrint.shareIntent(context,snapshot,printImages))
             }finally{busy=false}}}
         },{printing=false},busy,images)
+        else if(cleaning){LinearProgressIndicator(Modifier.fillMaxWidth())}
         else if(closing){LinearProgressIndicator(Modifier.fillMaxWidth())}
         else if(editor!=null){
             val state=editor!!
@@ -134,8 +137,12 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
             }
             if(dimensions)StudioDimensionsDialog(state.design.dimensions,{dimensions=false}){d->dimensions=false;if((state.design.canvaDesignId!=null || state.design.rearCanvaId!=null) && CanvaGeometry.pixels(d)!=CanvaGeometry.pixels(state.design.dimensions))pendingResize=d else state.change(state.design.resize(d))}
             pendingResize?.let{d->AlertDialog(onDismissRequest={pendingResize=null},title={Text("Change Canva design size?")},text={Text("Existing Canva links will be detached. Your Canva designs and local artwork are preserved. Create new sized designs after resizing. Undo restores the links.")},confirmButton={TextButton(onClick={state.change(state.design.resize(d));pendingResize=null}){Text("Resize")}},dismissButton={TextButton(onClick={pendingResize=null}){Text("Cancel")}})}
-        }else StudioProjectLibrary(projects,{editor=StudioEditorState(StudioTemplates.create("New card",null))},
+        }else {
+            TextButton(enabled=!busy && importTarget==null,onClick={confirmCleanup=true}){Text("Clean unused artwork")}
+            if(confirmCleanup)AlertDialog(onDismissRequest={confirmCleanup=false},title={Text("Clean unused artwork?")},text={Text("Remove artwork older than seven days that is not used by saved designs or the print queue.")},confirmButton={TextButton(onClick={confirmCleanup=false;cleaning=true;task{try{store.saveQueue(queue);val count=store.cleanUnusedArtwork();notice=\"Removed $count unused artwork files\"}finally{cleaning=false}}}){Text("Clean")}},dismissButton={TextButton(onClick={confirmCleanup=false}){Text("Cancel")}})
+            StudioProjectLibrary(projects,{editor=StudioEditorState(StudioTemplates.create("New card",null))},
             {editor=StudioEditorState(it)},{p->task{store.save(p.duplicate());projects=store.list()}},
             {p->task{store.delete(p.id);projects=store.list()}},{printing=true},onClose)
+        }
     }
 }

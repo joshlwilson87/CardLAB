@@ -1,0 +1,65 @@
+package com.cardlab.android
+import org.junit.Assert.*
+import org.junit.Test
+import org.json.JSONObject
+class StudioDesignTest {
+    @Test fun roundTrip(){
+        val original=StudioTemplates.create("Stories","https://example.com/art.png","playlist",4)
+            .copy(dimensions=CardDimensions(53.0,85.0),gradientEnd=0xff123456.toInt(),gradientAngle=135f,
+                backLayers=listOf(StudioLayer(kind=StudioLayerKind.TEXT,text="Rear")),canvaDesignId="design",canvaEditUrl="https://www.canva.com/design/design/edit")
+        assertEquals(original,StudioDesign.read(JSONObject(original.json().toString())))
+    }
+    @Test fun duplicateDoesNotReuseCanvaDesign(){
+        val original=StudioTemplates.create("Test",null).copy(canvaDesignId="d",canvaEditUrl="https://www.canva.com/design/d/edit")
+        val copy=original.duplicate()
+        assertNotEquals(original.id,copy.id);assertNull(copy.canvaDesignId);assertNull(copy.canvaEditUrl);assertEquals(original.layers,copy.layers)
+    }
+    @Test fun legacyProjectWithoutGradient(){
+        val original=StudioTemplates.create("Test",null)
+        val json=original.json();json.remove("gradientEnd");json.remove("gradientAngle")
+        assertEquals(original,StudioDesign.read(json))
+    }
+    @Test fun independentRearStyleRoundTrips(){
+        val rear=StudioBackground(0xff112233.toInt(),0xff445566.toInt(),45f)
+        val original=StudioTemplates.create("Test",null).copy(backLayers=emptyList(),rearStyle=rear)
+        val restored=StudioDesign.read(JSONObject(original.json().toString()))
+        assertEquals(rear,restored.style(true))
+        assertEquals(original.style(false),restored.style(false))
+        assertEquals(rear,restored.copy(background=0xffabcdef.toInt()).style(true))
+        assertEquals(original,restored)
+    }
+    @Test fun legacyRearInheritsFront(){
+        val original=StudioTemplates.create("Test",null).copy(backLayers=emptyList(),gradientEnd=123,gradientAngle=45f)
+        val json=original.json();json.remove("rearStyle")
+        val restored=StudioDesign.read(json)
+        assertEquals(restored.style(false),restored.style(true))
+    }
+    @Test fun independentCanvaLinksRoundTrip(){
+        val original=StudioTemplates.create("Test",null).linkCanva(false,"front","https://www.canva.com/design/front/edit")
+            .linkCanva(true,"rear","https://www.canva.com/design/rear/edit")
+        val restored=StudioDesign.read(JSONObject(original.json().toString()))
+        assertEquals(original,restored)
+        assertEquals("front",restored.canvaId(false))
+        assertEquals("rear",restored.canvaId(true))
+        assertNull(restored.duplicate().canvaId(true))
+        assertNull(restored.duplicate().canvaId(false))
+        val legacy=original.json().apply{remove("rearCanvaId");remove("rearCanvaUrl")}
+        assertEquals("front",StudioDesign.read(legacy).canvaId(false))
+        assertNull(StudioDesign.read(legacy).canvaId(true))
+    }
+    @Test fun resizingDetachesOnlyWhenCanvasChanges(){
+        val original=StudioTemplates.create("Test",null).linkCanva(false,"front","url").linkCanva(true,"rear","url")
+        val corners=original.resize(original.dimensions.copy(cornerRadius=2.0))
+        assertEquals("front",corners.canvaId(false));assertEquals("rear",corners.canvaId(true))
+        val resized=original.resize(original.dimensions.copy(width=60.0))
+        assertNull(resized.canvaId(false));assertNull(resized.canvaId(true))
+        assertEquals(original.layers,resized.layers)
+        assertEquals(original.backLayers,resized.backLayers)
+    }
+    @Test fun everyTemplateRoundTrips(){
+        StudioTemplates.names.indices.forEach{index->
+            val design=StudioTemplates.create("Test","https://example.com/image.png",style=index)
+            assertTrue(design.layers.isNotEmpty());assertEquals(design,StudioDesign.read(JSONObject(design.json().toString())))
+        }
+    }
+}

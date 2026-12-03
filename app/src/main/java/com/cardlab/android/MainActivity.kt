@@ -40,6 +40,7 @@ import kotlinx.coroutines.async
 
 class MainActivity : ComponentActivity() {
  private var page by mutableStateOf("Home")
+ private var studioSeed by mutableStateOf<Playlist?>(null)
  private var selected by mutableStateOf<Playlist?>(null)
  private val scan by viewModels<NfcSession>()
  private val app get() = application as CardLabApp
@@ -316,6 +317,10 @@ class MainActivity : ComponentActivity() {
   val connected by client.connected.collectAsState()
   val library by client.library.collectAsState()
   val playlists = library.playlists
+  if (page == "Studio" && scan.mode.isEmpty()) {
+   StudioHost(studioSeed, onClose={studioSeed=null;page="Home"})
+   return
+  }
   LaunchedEffect(scan.mode, scan.busy, scan.readerPaused, nfcEnabled) {
    if (scan.mode.isNotEmpty() && scan.readerPaused) {
     adapter?.disableReaderMode(this@MainActivity)
@@ -357,6 +362,7 @@ class MainActivity : ComponentActivity() {
        ActionTile("Make a card","Choose a personal MYO playlist",Butter,{navigate("Library")},Modifier.fillMaxWidth())
        ActionTile("Copy a card","Use a linked original",Coral,{selected=null;confirmDonor=true},Modifier.fillMaxWidth())
        ActionTile("Read a card","Inspect a supported NFC link",Mint,{selected=null;arm("inspect")},Modifier.fillMaxWidth())
+       ActionTile("Card Studio","Design and print card stickers",Butter,{studioSeed=null;navigate("Studio")},Modifier.fillMaxWidth())
        Text("Recent history",style=MaterialTheme.typography.titleLarge)
        if(scan.history.isEmpty()) Text("No verified writes yet.") else scan.history.take(3).forEach { HistoryRow(it) }
       }
@@ -390,6 +396,7 @@ class MainActivity : ComponentActivity() {
       } else selected?.let { p -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
        TextButton(onClick={selected=null}){Text("Back to library")}
        PlaylistRow(p){}
+       OutlinedButton(onClick={studioSeed=p;page="Studio"},modifier=Modifier.fillMaxWidth()){Text("Design card sticker")}
        Text("Write to card",style=MaterialTheme.typography.headlineMedium)
        Text("Direct writing is experimental. Use a blank generic card only. Test playback separately.")
        Button(onClick={confirmDirect=true},modifier=Modifier.fillMaxWidth()){Text("Try direct write")}

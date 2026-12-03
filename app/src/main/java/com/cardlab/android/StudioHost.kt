@@ -1,0 +1,166 @@
+package com.cardlab.android
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+
+@Composable
+fun StudioHost(seed:Playlist?,onClose:()->Unit) {
+    val context=LocalContext.current
+    val store=remember{StudioStore(context)}
+    val scope=rememberCoroutineScope()
+    var projects by remember{mutableStateOf(emptyList<StudioDesign>())}
+    var editor by remember{mutableStateOf(seed?.let{StudioEditorState(StudioTemplates.create(it.title,it.artwork,it.id))})}
+    var queue by remember{mutableStateOf(emptyList<StudioPrintItem>())}
+    var cleaning by remember{mutableStateOf(false)}
+    var confirmCleanup by remember{mutableStateOf(false)}
+    var closing by remember{mutableStateOf(false)}
+    var importTarget by remember{mutableStateOf<Pair<StudioEditorState,Boolean>?>(null)}
+    var queueReady by remember{mutableStateOf(false)}
+    var printing by remember{mutableStateOf(false)}
+    var busy by remember{mutableStateOf(false)}
+    var error by remember{mutableStateOf("")}
+    var pendingResize by remember{mutableStateOf<CardDimensions?>(null)}
+    var dimensions by remember{mutableStateOf(false)}
+    var notice by remember{mutableStateOf("")}
+    var rename by remember{mutableStateOf(false)}
+    var canva by remember{mutableStateOf(false)}
+    var templates by remember{mutableStateOf(false)}
+    val images=remember{mutableStateMapOf<String,Bitmap>()}
+    fun task(action:suspend ()->Unit){scope.launch{
+        try{error="";action()}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Studio operation failed"}
+    }}
+    fun refs(design:StudioDesign,back:Boolean)=
+        (if(back)design.backLayers.orEmpty() else design.layers).mapNotNull{it.imageRef}.distinct()
+    suspend fun artwork(ref:String,edge:Int):Bitmap? =
+        if(ref.startsWith("local:"))store.loadLocal(ref,edge) else if(ref.startsWith("https://")){
+            store.loadArtwork(ref,edge) ?: run {
+                val result=coil.Coil.imageLoader(context).execute(ImageRequest.Builder(context).data(ref).allowHardware(false).size(1600).build())
+                (result as? SuccessResult)?.drawable?.toBitmap()?.also{store.saveArtwork(ref,it)}
+                store.loadArtwork(ref,edge)
+            }
+        }else null
+    val visibleRefs=if(printing)queue.flatMap{refs(it.design,it.back)}.distinct()
+        else editor?.let{refs(it.design,it.back)}.orEmpty()
+    LaunchedEffect(visibleRefs,printing){
+        images.clear()
+
+        try{
+            val edge=minOf(if(printing)256 else 1024,kotlin.math.sqrt(8_000_000.0/visibleRefs.size.coerceAtLeast(1)).toInt().coerceAtLeast(1))
+            for(ref in visibleRefs){
+                if(images.containsKey(ref))continue
+                val bitmap=artwork(ref,edge) ?: continue
+                images[ref]=bitmap
+            }
+        }catch(e:CancellationException){throw e}catch(e:Exception){error="Some preview artwork could not be loaded"}
+    }
+    LaunchedEffect(Unit){try{projects=store.list();queue=store.loadQueue();store.recoveryNotice?.let{notice=it};queueReady=true}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Cannot load projects or print queue"}}
+    LaunchedEffect(queue,queueReady){if(queueReady){try{store.saveQueue(queue)}catch(e:CancellationException){throw e}catch(e:Exception){error="Print queue could not be saved"}}}
+    LaunchedEffect(editor?.design){
+        val draft=editor?.design ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(700)
+        try { store.save(draft); projects=store.list() }
+        catch(e:CancellationException){throw e}
+        catch(e:Exception){error="Automatic save failed: "+(e.message?:"storage error")}
+    }
+    fun closeEditor(){
+        val target=editor ?: return
+        if(closing)return
+        closing=true
+        task{try{store.save(target.design);projects=store.list();if(editor===target)editor=null;notice="Design saved"}finally{closing=false}}
+    }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
+        val target=importTarget;importTarget=null
+        if(uri!=null && target!=null)task{val ref=store.importImage(uri);if(editor===target.first && target.first.back==target.second)target.first.add(StudioLayerKind.IMAGE,ref)else notice="Image import cancelled: project changed"}
+    }
+    fun back(){when{cleaning||busy->Unit;printing->printing=false;editor!=null->closeEditor();else->onClose()}}
+    BackHandler{back()}
+    Column(Modifier.fillMaxSize().safeDrawingPadding()){
+        if(notice.isNotEmpty())Text(notice,modifier=Modifier.padding(12.dp))
+        if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
+        if(!queueReady){TextButton(onClick=onClose){Text("Back")};if(error.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())}
+        else if(printing)StudioQueueScreen(queue,{queue=it},{
+            if(!busy){busy=true;task{try{
+                val snapshot=queue.toList()
+                val printImages=mutableMapOf<String,Bitmap>()
+                val keys=snapshot.flatMap{refs(it.design,it.back)}.distinct()
+                // Bound aggregate decoded pixels for large queues.
+                val edge=minOf(3200,kotlin.math.sqrt(16_000_000.0/keys.size.coerceAtLeast(1)).toInt())
+                for(ref in keys)printImages[ref]=artwork(ref,edge)
+                    ?: kotlin.error("Some artwork is unavailable. Reconnect or replace the image.")
+                context.startActivity(StudioPrint.shareIntent(context,snapshot,printImages))
+            }finally{busy=false}}}
+        },{printing=false},busy,images)
+        else if(cleaning){LinearProgressIndicator(Modifier.fillMaxWidth())}
+        else if(closing){LinearProgressIndicator(Modifier.fillMaxWidth())}
+        else if(editor!=null){
+            val state=editor!!
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){TextButton(onClick={dimensions=true}){Text("Dimensions")};TextButton(onClick={rename=true}){Text("Rename")};TextButton(onClick={templates=true}){Text("Templates")};TextButton(onClick={printing=true}){Text("Print queue")}
+            TextButton(onClick={canva=true}){Text("Canva")}}
+            if(canva)StudioCanvaDialog(state.design,state.back,store,{state.change(it)},{canva=false})
+            Box(Modifier.weight(1f)){
+                StudioEditorScreen(state,images,{importTarget=state to state.back;picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
+                    {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},
+                    {closeEditor()})
+            }
+            if(templates)AlertDialog(onDismissRequest={templates=false},title={Text("Replace front design with template?")},text={
+                Column {
+                    Text("Your current front layers will be replaced. Undo restores them.")
+                    StudioTemplates.names.forEachIndexed{index,name->
+                        TextButton(onClick={
+                            val current=state.design
+                            val artwork=current.layers.firstOrNull{it.kind==StudioLayerKind.IMAGE}?.imageRef
+                            val next=StudioTemplates.create(current.title,artwork,current.playlistId,index)
+                            state.change(current.copy(layers=next.layers,rearStyle=current.rearStyle ?: if(current.backLayers!=null)current.style(true) else null,background=next.background,gradientEnd=next.gradientEnd,gradientAngle=next.gradientAngle))
+                            templates=false
+                        }){Text(name)}
+                    }
+                }
+            },confirmButton={TextButton(onClick={templates=false}){Text("Cancel")}})
+            if(rename){
+                var title by remember(state.design.id){mutableStateOf(state.design.title)}
+                AlertDialog(onDismissRequest={rename=false},title={Text("Design name")},text={OutlinedTextField(title,{title=it},singleLine=true)},confirmButton={TextButton(enabled=title.isNotBlank(),onClick={state.change(state.design.copy(title=title.trim()));rename=false}){Text("Apply")}},dismissButton={TextButton(onClick={rename=false}){Text("Cancel")}})
+            }
+            if(dimensions)StudioDimensionsDialog(state.design.dimensions,{dimensions=false}){d->dimensions=false;if((state.design.canvaDesignId!=null || state.design.rearCanvaId!=null) && CanvaGeometry.pixels(d)!=CanvaGeometry.pixels(state.design.dimensions))pendingResize=d else state.change(state.design.resize(d))}
+            pendingResize?.let{d->AlertDialog(onDismissRequest={pendingResize=null},title={Text("Change Canva design size?")},text={Text("Existing Canva links will be detached. Your Canva designs and local artwork are preserved. Create new sized designs after resizing. Undo restores the links.")},confirmButton={TextButton(onClick={state.change(state.design.resize(d));pendingResize=null}){Text("Resize")}},dismissButton={TextButton(onClick={pendingResize=null}){Text("Cancel")}})}
+        }else {
+            TextButton(enabled=!busy && importTarget==null,onClick={confirmCleanup=true}){Text("Clean unused artwork")}
+            if(confirmCleanup)AlertDialog(
+                onDismissRequest={confirmCleanup=false},
+                title={Text("Clean unused artwork?")},
+                text={Text("Remove artwork older than seven days that is not used by saved designs or the print queue.")},
+                confirmButton={
+                    TextButton(onClick={
+                        confirmCleanup=false
+                        cleaning=true
+                        task{
+                            try{
+                                store.saveQueue(queue)
+                                val count=store.cleanUnusedArtwork()
+                                notice="Removed $count unused artwork files"
+                            }finally{cleaning=false}
+                        }
+                    }){Text("Clean")}
+                },
+                dismissButton={TextButton(onClick={confirmCleanup=false}){Text("Cancel")}}
+            )
+            StudioProjectLibrary(projects,{editor=StudioEditorState(StudioTemplates.create("New card",null))},
+            {editor=StudioEditorState(it)},{p->task{store.save(p.duplicate());projects=store.list()}},
+            {p->task{store.delete(p.id);projects=store.list()}},{printing=true},onClose)
+        }
+    }
+}

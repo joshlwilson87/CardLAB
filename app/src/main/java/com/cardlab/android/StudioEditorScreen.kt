@@ -1,0 +1,227 @@
+package com.cardlab.android
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+
+@Composable
+fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
+    onImport:()->Unit,onSave:(StudioDesign)->Unit,onQueue:(StudioDesign,Boolean)->Unit,onClose:()->Unit) {
+    var decorations by remember{mutableStateOf(false)}
+    var snap by remember{mutableStateOf(true)}
+    var panel by remember{mutableStateOf("Layers")}
+    val design=state.design
+    val artworkColors=remember(design.layers,design.backLayers,images.toMap()){
+        val refs=(design.layers+design.backLayers.orEmpty()).mapNotNull{it.imageRef}.distinct()
+        val counts=mutableMapOf<Int,Int>()
+        for(ref in refs){val bitmap=images[ref] ?: continue
+            for(y in 0 until 16)for(x in 0 until 16){
+                val c=bitmap.getPixel(x*(bitmap.width-1)/15,y*(bitmap.height-1)/15)
+                if(android.graphics.Color.alpha(c)<128)continue
+                val q=(c and 0x00e0e0e0) or 0xff101010.toInt()
+                counts[q]=(counts[q] ?: 0)+1
+            }
+        }
+        counts.entries.sortedByDescending{it.value}.take(8).map{it.key}
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+            TextButton(onClick=onClose){Text("Back")}
+            Text("Card Studio",style=MaterialTheme.typography.titleLarge)
+            TextButton(onClick={onSave(state.design)}){Text("Save")}
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            FilterChip(selected=!state.back,onClick={state.side(false)},label={Text("Front")})
+            FilterChip(selected=state.back,onClick={state.side(true)},label={Text("Rear")})
+            OutlinedButton(enabled=state.canUndo,onClick={state.undo()}){Text("Undo")}
+            OutlinedButton(enabled=state.canRedo,onClick={state.redo()}){Text("Redo")}
+        }
+        Box(Modifier.fillMaxWidth(),contentAlignment=androidx.compose.ui.Alignment.Center) {
+            Canvas(Modifier.widthIn(max=260.dp).fillMaxWidth()
+                .aspectRatio((design.dimensions.printWidth/design.dimensions.printHeight).toFloat())
+                .background(Color.White)
+                .pointerInput(state,state.back,snap) {
+                    awaitEachGesture {
+                        val down=awaitFirstDown(requireUnconsumed=false)
+                        state.select(state.hit(down.position.x/size.width,down.position.y/size.height))
+                        state.beginGesture()
+                        try {
+                            do {
+                                val event=awaitPointerEvent()
+                                if(event.changes.any{it.isConsumed})break
+                                val pan=event.calculatePan()
+                                val zoom=event.calculateZoom()
+                                val rotation=event.calculateRotation()
+                                if(pan!=Offset.Zero || zoom!=1f || rotation!=0f){
+                                    state.move(pan.x/size.width,pan.y/size.height)
+                                    if(zoom!=1f || rotation!=0f)state.transform(zoom,rotation)
+                                    event.changes.forEach{if(it.positionChanged())it.consume()}
+                                }
+                            }while(event.changes.any{it.pressed})
+                        }finally{
+                            if(snap && state.selected?.locked==false)state.edit{l->
+                                fun near(v:Float,target:Float)=if(kotlin.math.abs(v-target)<.025f)target else v
+                                l.copy(x=near(near(near(l.x,0f),(1f-l.width)/2),1f-l.width),y=near(near(near(l.y,0f),(1f-l.height)/2),1f-l.height))
+                            }
+                            state.endGesture()
+                        }
+                    }
+                }) {
+                val c=drawContext.canvas.nativeCanvas
+                c.save()
+                c.scale(size.width/StudioGeometry.points(design.dimensions.printWidth),
+                    size.height/StudioGeometry.points(design.dimensions.printHeight))
+                StudioLayerRenderer.draw(c,design,images,state.back)
+                c.restore()
+                state.selected?.let{layer->
+                    val top=Offset(layer.x*size.width,layer.y*size.height)
+                    val extent=Size(layer.width*size.width,layer.height*size.height)
+                    rotate(layer.rotation,top+Offset(extent.width/2,extent.height/2)){
+                        drawRect(Color(0xff2979ff),top,extent,style=Stroke(2.dp.toPx()))
+                    }
+                }
+            }
+        }
+        Text("Tap a layer to select. Drag to move; pinch to resize or rotate.",style=MaterialTheme.typography.bodySmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            OutlinedButton(onClick={state.add(StudioLayerKind.TEXT)}){Text("+ Text")}
+            OutlinedButton(onClick=onImport){Text("+ Image")}
+            OutlinedButton(onClick={state.add(StudioLayerKind.RECTANGLE)}){Text("+ Shape")}
+            OutlinedButton(onClick={state.add(StudioLayerKind.ELLIPSE)}){Text("+ Circle")}
+            OutlinedButton(onClick={state.add(StudioLayerKind.LINE)}){Text("+ Line")}
+            OutlinedButton(onClick={decorations=true}){Text("+ Symbol")}
+        }
+        if(decorations)AlertDialog(onDismissRequest={decorations=false},title={Text("Decorative symbols")},text={
+            Column {
+                listOf(listOf("★","♥","☀","☾"),listOf("♫","♪","✿","✦"),listOf("✓","➜","◆","●"),listOf("☁","⚡","✚","∞")).forEach{symbols->
+                    Row {symbols.forEach{symbol->TextButton(onClick={state.decorate(symbol);decorations=false}){Text(symbol,style=MaterialTheme.typography.headlineSmall)}}}
+                }
+            }
+        },confirmButton={TextButton(onClick={decorations=false}){Text("Cancel")}})
+        FilterChip(selected=snap,onClick={snap=!snap},label={Text("Snap to edges and centre")})
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            listOf("Layers","Style","Background").forEach{tab->FilterChip(selected=panel==tab,onClick={panel=tab},label={Text(tab)})}
+        }
+        if(panel=="Layers"){
+        Text("Layers",style=MaterialTheme.typography.titleMedium)
+        for(layer in state.layers.asReversed()) {
+            FilterChip(selected=state.selectedId==layer.id,onClick={state.select(layer.id);panel="Style"},
+                label={Text((if(layer.locked)"Locked · " else "")+if(layer.kind==StudioLayerKind.TEXT)layer.text.take(45) else layer.kind.name.lowercase())})
+        }
+        }
+        if(panel=="Style" && state.selected==null)Text("Select a layer on the canvas or in Layers.")
+        if(panel=="Style")state.selected?.let{layer->
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                OutlinedButton(onClick={state.edit{it.copy(locked=!it.locked)}}){Text(if(layer.locked)"Unlock" else "Lock")}
+                OutlinedButton(onClick={state.duplicate()}){Text("Duplicate")}
+                OutlinedButton(onClick={state.reorder(1)}){Text("Forward")}
+                OutlinedButton(onClick={state.reorder(-1)}){Text("Backward")}
+                OutlinedButton(enabled=!layer.locked,onClick={state.remove()}){Text("Delete")}
+            }
+            if(!layer.locked) {
+                Row(Modifier.horizontalScroll(rememberScrollState())){
+                    TextButton(onClick={state.edit{it.copy(x=0f)}}){Text("Left")}
+                    TextButton(onClick={state.edit{it.copy(x=(1f-it.width)/2)}}){Text("Centre")}
+                    TextButton(onClick={state.edit{it.copy(x=1f-it.width)}}){Text("Right")}
+                    TextButton(onClick={state.edit{it.copy(y=0f)}}){Text("Top")}
+                    TextButton(onClick={state.edit{it.copy(y=(1f-it.height)/2)}}){Text("Middle")}
+                    TextButton(onClick={state.edit{it.copy(y=1f-it.height)}}){Text("Bottom")}
+                }
+                if(layer.kind==StudioLayerKind.TEXT){
+                    OutlinedTextField(value=layer.text,onValueChange={v->state.edit{it.copy(text=v)}},label={Text("Text")},modifier=Modifier.fillMaxWidth())
+                    Row(Modifier.horizontalScroll(rememberScrollState())){
+                        StudioFont.values().forEach{font->FilterChip(selected=layer.font==font,onClick={state.edit{it.copy(font=font)}},label={Text(font.name.lowercase())})}
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        FilterChip(selected=layer.bold,onClick={state.edit{it.copy(bold=!it.bold)}},label={Text("Bold")})
+                        FilterChip(selected=layer.italic,onClick={state.edit{it.copy(italic=!it.italic)}},label={Text("Italic")})
+                    }
+                    StudioSlider("Font size",layer.fontSize,.025f..0.4f){v->state.edit{it.copy(fontSize=v)}}
+                    Row {StudioAlign.values().forEach{a->FilterChip(selected=layer.align==a,onClick={state.edit{it.copy(align=a)}},label={Text(a.name.lowercase())})}}
+                }
+                if(layer.kind==StudioLayerKind.IMAGE){
+                    FilterChip(selected=layer.crop,onClick={state.edit{it.copy(crop=!it.crop)}},label={Text(if(layer.crop)"Fill" else "Fit")})
+                    StudioSlider("Image zoom",layer.zoom,1f..3f){v->state.edit{it.copy(zoom=v)}}
+                    StudioSlider("Image horizontal",layer.panX,-1f..1f){v->state.edit{it.copy(panX=v)}}
+                    StudioSlider("Image vertical",layer.panY,-1f..1f){v->state.edit{it.copy(panY=v)}}
+                } else StudioColors(layer.color,artworkColors){v->state.edit{it.copy(color=v)}}
+                StudioSlider("Opacity",layer.opacity,0f..1f){v->state.edit{it.copy(opacity=v)}}
+                StudioSlider("Rotation",layer.rotation,-360f..360f){v->state.edit{it.copy(rotation=v)}}
+                StudioSlider("Width",layer.width,.03f..3f){v->state.edit{it.copy(width=v)}}
+                StudioSlider("Height",layer.height,.03f..3f){v->state.edit{it.copy(height=v)}}
+            }
+        }
+        if(panel=="Background"){
+        val style=design.style(state.back)
+        Text(if(state.back)"Rear background" else "Front background",style=MaterialTheme.typography.titleMedium)
+        StudioColors(style.color,artworkColors){v->state.background{it.copy(color=v)}}
+        FilterChip(selected=style.end!=null,onClick={state.background{it.copy(end=if(it.end==null)0xff243256.toInt() else null)}},label={Text("Gradient background")})
+        style.end?.let{end->
+            Text("Gradient end colour")
+            StudioColors(end,artworkColors){v->state.background{it.copy(end=v)}}
+            StudioSlider("Gradient direction",style.angle,0f..360f){v->state.background{it.copy(angle=v)}}
+        }
+        }
+        Button(onClick={onQueue(state.design,state.back)},modifier=Modifier.fillMaxWidth()){Text("Add this side to print queue")}
+    }
+}
+@Composable private fun StudioSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,change:(Float)->Unit){
+    Text(label,style=MaterialTheme.typography.bodySmall)
+    Slider(value=value.coerceIn(range.start,range.endInclusive),onValueChange=change,valueRange=range)
+}
+@Composable private fun StudioColors(selected:Int,artworkColors:List<Int>,change:(Int)->Unit){
+    var custom by remember{mutableStateOf(false)}
+    val colors=listOf(0xff24232a,0xffffffff,0xffffda75,0xfff58a78,0xffbcddd3,0xff243256,0xff183e38,0xffe99aaf).map{it.toInt()}
+    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+        colors.forEach{c->FilterChip(selected=c==selected,onClick={change(c)},label={Box(Modifier.size(18.dp).background(Color(c)))})}
+        OutlinedButton(onClick={custom=true}){Text("Custom") }
+    }
+    if(artworkColors.isNotEmpty()){
+        Text("Colours from artwork",style=MaterialTheme.typography.bodySmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+            artworkColors.forEach{c->FilterChip(selected=c==selected,onClick={change(c)},label={Box(Modifier.size(18.dp).background(Color(c)))})}
+        }
+    }
+    if(custom){
+        var hex by remember{mutableStateOf(String.format(java.util.Locale.ROOT,"%06X",selected and 0xffffff))}
+        val parsed=hex.trim().removePrefix("#").takeIf{it.length==6}?.toIntOrNull(16)?.takeIf{it in 0..0xffffff}
+        AlertDialog(onDismissRequest={custom=false},title={Text("Custom colour")},text={
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Box(Modifier.fillMaxWidth().height(44.dp).background(Color((parsed ?: (selected and 0xffffff)) or 0xff000000.toInt())))
+                OutlinedTextField(hex,{hex=it},label={Text("Hex colour (RRGGBB)")},singleLine=true,isError=parsed==null)
+                for((label,shift) in listOf("Red" to 16,"Green" to 8,"Blue" to 0)){
+                    val rgb=parsed ?: (selected and 0xffffff)
+                    Text("$label: "+((rgb shr shift) and 255))
+                    Slider(value=((rgb shr shift) and 255).toFloat(),valueRange=0f..255f,onValueChange={v->
+                        val next=(rgb and (255 shl shift).inv()) or (v.toInt() shl shift)
+                        hex=String.format(java.util.Locale.ROOT,"%06X",next)
+                    })
+                }
+            }
+        },confirmButton={TextButton(enabled=parsed!=null,onClick={parsed?.let{change(it or 0xff000000.toInt())};custom=false}){Text("Apply")}},
+        dismissButton={TextButton(onClick={custom=false}){Text("Cancel")}})
+    }
+}

@@ -1,0 +1,50 @@
+import {digest,opaqueId} from './security.mjs';
+export function handler({sessions,oauth,designs,store,download,clock=Date.now}){
+  const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
+  async function body(req){
+    if(req.headers['content-type']?.split(';')[0]!=='application/json')throw Error('Expected JSON');
+    const chunks=[];let size=0;
+    for await(const chunk of req){size+=chunk.length;if(size>16384)throw Error('Request too large');chunks.push(chunk);}
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  }
+  return async(req,res)=>{
+    try{
+      const url=new URL(req.url,'https://localhost'),path=url.pathname,method=req.method;
+      if(method==='GET'&&path==='/oauth/callback'){
+        const ticket=await oauth.callback(url.searchParams.get('state'),url.searchParams.get('code'));
+        // Manual transfer avoids exposing tickets to an unverified app-link handler.
+        return json(res,200,{ticket});
+      }
+      const owner=await sessions.authenticate(req.headers.authorization);
+      if(!owner)return json(res,401,{error:'Authentication required'});
+      const session=digest(req.headers.authorization);
+      if(method==='POST'&&path==='/oauth/begin')return json(res,200,{url:await oauth.begin(owner,session)});
+      if(method==='POST'&&path==='/oauth/complete')return json(res,200,await oauth.complete(owner,session,(await body(req)).ticket));
+      if(method==='POST'&&path==='/designs')return json(res,201,await designs.create(owner,await body(req)));
+      let match=/^\/designs\/([A-Za-z0-9_-]{43})\/exports$/.exec(path);
+      if(method==='POST'&&match){
+        if((await body(req)).format!=='png')throw Error('Unsupported format');
+        return json(res,202,await designs.export(owner,match[1]));
+      }
+      match=/^\/exports\/([A-Za-z0-9_-]{43})$/.exec(path);
+      if(method==='GET'&&match){
+        const result=await designs.status(owner,match[1]);
+        if(result.status!=='success')return json(res,200,{status:result.status});
+        const id=opaqueId();
+        await store.put('download:'+id,{owner,url:result.upstreamUrl,expires:clock()+300000});
+        return json(res,200,{status:'success',downloadId:id});
+      }
+      match=/^\/downloads\/([A-Za-z0-9_-]{43})$/.exec(path);
+      if(method==='GET'&&match){
+        const key='download:'+match[1],record=await store.get(key);
+        if(!record||record.owner!==owner||record.expires<=clock())return json(res,404,{error:'Download unavailable'});
+        const bytes=await download(record.url);
+        res.writeHead(200,{'Content-Type':'image/png','Content-Length':bytes.length,'Cache-Control':'no-store'});return res.end(bytes);
+      }
+      return json(res,404,{error:'Not found'});
+    }catch{
+      if(!res.headersSent)json(res,400,{error:'Canva operation failed'});
+      else res.destroy();
+    }
+  };
+}

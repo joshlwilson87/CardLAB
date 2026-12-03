@@ -25,5 +25,34 @@ class CardLabApp : Application(), ImageLoaderFactory {
             artwork.diskCache?.clear()
         }
     }
+    // Lazily initialized so ordinary NFC and library use do not require management access.
+    val playlistProcessing by lazy {
+        val inspector = AndroidAudioInspector()
+        PlaylistProcessingServices(
+            this, scope, yoto.processingAccount,
+            AudioCompatibilityPolicy { format ->
+                format.codecMime == "audio/mpeg" && format.containerMime == "audio/mpeg" ||
+                    format.codecMime == "audio/mp4a-latm" &&
+                    format.containerMime in setOf("audio/mp4", "audio/m4a", "audio/x-m4a")
+            },
+            { key ->
+                YotoAudioGateway(yoto.managementTokenSupplier(key), { file ->
+                    val mime = inspector.inspect(file).mimeType
+                    when (mime) {
+                        "audio/mpeg" -> "audio/mpeg"
+                        "audio/mp4", "audio/m4a", "audio/x-m4a" -> "audio/mp4"
+                        else -> error("Unsupported prepared audio format.")
+                    }
+                })
+            }
+        )
+    }
+
+    /** Explicit entry point; never resume uploads merely by opening the app. */
+    suspend fun preparePlaylistProcessing() {
+        yoto.resolveProcessingAccount()
+        playlistProcessing.restore()
+    }
+
     override fun newImageLoader(): ImageLoader = artwork
 }

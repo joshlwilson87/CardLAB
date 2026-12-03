@@ -8,7 +8,8 @@ data class AudioJobSnapshot(
     val job: AudioJob,
     val running: Boolean = false,
     val progress: AudioProgress? = null,
-    val failed: Boolean = false
+    val failed: Boolean = false,
+    val needsAudioGrant: Boolean = false
 )
 
 /** Own one instance at application scope. Survives screen changes, not process death.
@@ -17,7 +18,8 @@ data class AudioJobSnapshot(
 class AudioJobManager(
     private val store: AudioJobStore,
     private val engine: AudioProcessingEngine,
-    parentScope: CoroutineScope
+    parentScope: CoroutineScope,
+    private val permittedAccount: (String) -> Boolean = { true }
 ) : AutoCloseable {
     private val lifetime = SupervisorJob(parentScope.coroutineContext[Job])
     private val scope = CoroutineScope(parentScope.coroutineContext + lifetime + Dispatchers.IO)
@@ -41,6 +43,7 @@ class AudioJobManager(
                         target: CloudPlaylistReceipt? = null,
                         submissionId: String = java.util.UUID.randomUUID().toString()): AudioJob = withContext(Dispatchers.IO) {
         synchronized(lock) {
+            check(permittedAccount(accountKey)) { "Yoto account changed." }
             val existing = store.load(submissionId)
             if (existing != null) {
                 check(existing.accountKey == accountKey && existing.collection == collection && existing.target == target) { "Submission identity mismatch." }
@@ -54,30 +57,37 @@ class AudioJobManager(
         }
     }
 
-    suspend fun start(id: String, accountKey: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun start(id: String, accountKey: String, reconcile: Boolean = false,
+                      canStart: () -> Boolean = { true }): Boolean = withContext(Dispatchers.IO) {
         synchronized(lock) {
             check(lifetime.isActive)
+            if (!permittedAccount(accountKey) || !canStart()) return@synchronized false
             if (running.containsKey(id)) return@synchronized false
             val job = requireNotNull(store.load(id))
             check(job.accountKey == accountKey)
-            if (job.stage == AudioStage.COMPLETE || job.stage == AudioStage.NEEDS_RECONCILIATION || job.publicationPending)
+            val needsReconciliation = job.stage == AudioStage.NEEDS_RECONCILIATION || job.publicationPending
+            if (job.stage == AudioStage.COMPLETE || reconcile != needsReconciliation)
                 return@synchronized false
             val task = scope.launch(start = CoroutineStart.LAZY) {
                 var failed = false
+                var needsAudioGrant = false
                 try {
-                    engine.run(id, accountKey) { progress ->
+                    val onProgress: (AudioProgress) -> Unit = { progress ->
                         val current = store.load(id) ?: job
                         update(id, AudioJobSnapshot(current, true, progress))
                     }
+                    if (reconcile) engine.reconcile(id, accountKey, onProgress)
+                    else engine.run(id, accountKey, onProgress)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
                     failed = true
+                    needsAudioGrant = error is MissingAudioGrant
                 } finally {
                     synchronized(lock) {
                         running.remove(id)
                         val current = runCatching { store.load(id) }.getOrNull() ?: job
-                        update(id, AudioJobSnapshot(current, failed = failed))
+                        update(id, AudioJobSnapshot(current, failed = failed, needsAudioGrant = needsAudioGrant))
                     }
                 }
             }
@@ -95,6 +105,13 @@ class AudioJobManager(
             task.start()
             true
         }
+    }
+
+    fun cancelOtherAccounts(account: String?) {
+        val tasks = synchronized(lock) {
+            running.filterKeys { id -> account == null || mutable.value[id]?.job?.accountKey != account }.values.toList()
+        }
+        tasks.forEach { it.cancel() }
     }
 
     fun cancel(id: String): Boolean = synchronized(lock) {

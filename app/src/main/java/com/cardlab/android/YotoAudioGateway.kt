@@ -92,6 +92,29 @@ internal class YotoAudioGateway(
         return CloudPlaylistReceipt(result)
     }
 
+    override suspend fun findPublished(title: String, tracks: List<CloudTrack>,
+                                       target: CloudPlaylistReceipt?): CloudPlaylistReceipt? {
+        if (target != null) return target.takeIf { verify(it, title, tracks) }
+        val owned = request(base.newBuilder().addPathSegments("content/mine").build()).getJSONArray("cards")
+        val candidates = (0 until owned.length()).mapNotNull { index ->
+            val card = owned.getJSONObject(index)
+            card.optString("cardId").takeIf {
+                !card.optBoolean("deleted") && card.optString("title") == title &&
+                    it.matches(Regex("[A-Za-z0-9]{5}"))
+            }
+        }.distinct()
+        if (candidates.size > 10) return null
+        var found: CloudPlaylistReceipt? = null
+        for (id in candidates) {
+            val card = request(contentUrl(id)).getJSONObject("card")
+            if (matches(card, id, title, tracks)) {
+                if (found != null) return null
+                found = CloudPlaylistReceipt(id)
+            }
+        }
+        return found
+    }
+
     override suspend fun verify(playlist: CloudPlaylistReceipt, title: String, tracks: List<CloudTrack>): Boolean {
         repeat(4) { attempt ->
             val card = request(contentUrl(playlist.reference)).getJSONObject("card")

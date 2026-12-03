@@ -22,7 +22,13 @@ object AudioPicker {
     fun retain(context: Context, uri: Uri) {
         require(uri.scheme == "content")
         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        check(hasReadGrant(context, uri)) { "The audio provider did not keep read access." }
     }
+
+    fun hasReadGrant(context: Context, uri: Uri): Boolean =
+        uri.scheme == "content" && context.contentResolver.persistedUriPermissions.any {
+            it.uri == uri && it.isReadPermission
+        }
 
     fun selectedUris(result: Intent): List<Uri> {
         val clips = result.clipData
@@ -60,7 +66,8 @@ internal suspend fun copyBounded(input: InputStream, destination: File, maxBytes
 }
 
 class LocalAudioAcquisition(context: Context, private val maxBytes: Long = 512L * 1024 * 1024) : AudioAcquisitionProvider {
-    private val resolver = context.applicationContext.contentResolver
+    private val app = context.applicationContext
+    private val resolver = app.contentResolver
     override fun supports(source: AudioCandidate) =
         source.origin == AudioOrigin.LOCAL_FILE && Uri.parse(source.reference).scheme == "content"
 
@@ -68,6 +75,7 @@ class LocalAudioAcquisition(context: Context, private val maxBytes: Long = 512L 
         withContext(Dispatchers.IO) {
             require(supports(source))
             val uri = Uri.parse(source.reference)
+            if (!AudioPicker.hasReadGrant(app, uri)) throw MissingAudioGrant()
             val stream = resolver.openInputStream(uri) ?: error("Cannot open selected audio.")
             stream.use { copyBounded(it, destination, maxBytes, null, progress) }
         }

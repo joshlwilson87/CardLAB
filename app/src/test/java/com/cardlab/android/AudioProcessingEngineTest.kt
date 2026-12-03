@@ -21,6 +21,8 @@ class AudioProcessingEngineTest {
         var failReady = false
         var failPublish = false
         var verified = true
+        var recovered: CloudPlaylistReceipt? = null
+        var lookups = 0
         var tracks = emptyList<CloudTrack>()
         override suspend fun upload(file: File, progress: (Long, Long?) -> Unit): CloudAudioReceipt {
             uploads++
@@ -35,6 +37,10 @@ class AudioProcessingEngineTest {
             this.tracks = tracks
             check(!failPublish)
             return CloudPlaylistReceipt("playlist")
+        }
+        override suspend fun findPublished(title: String, tracks: List<CloudTrack>, target: CloudPlaylistReceipt?): CloudPlaylistReceipt? {
+            lookups++
+            return recovered
         }
         override suspend fun verify(playlist: CloudPlaylistReceipt, title: String, tracks: List<CloudTrack>) = verified
     }
@@ -91,6 +97,38 @@ class AudioProcessingEngineTest {
         assertEquals(AudioStage.NEEDS_RECONCILIATION, f.run().stage)
         assertEquals(1, f.gateway.publications)
         assertTrue(f.directory().exists())
+    } }
+
+    @Test fun reconciliationUsesReadOnlyLookupAndNeverPublishesAgain() { runBlocking {
+        val f = Fixture(temp.newFolder())
+        f.gateway.failPublish = true
+        assertTrue(runCatching { f.run() }.isFailure)
+        assertTrue(runCatching { f.engine.reconcile(f.job.id, "other") {} }.isFailure)
+        assertEquals(0, f.gateway.lookups)
+        assertTrue(runCatching { f.engine.reconcile(f.job.id, "account") {} }.isFailure)
+        assertTrue(f.current().publicationPending)
+        f.gateway.recovered = CloudPlaylistReceipt("saved")
+        val recovered = f.engine.reconcile(f.job.id, "account") {}
+        assertEquals(AudioStage.COMPLETE, recovered.stage)
+        assertTrue(recovered.verified)
+        assertEquals("saved", recovered.playlist?.reference)
+        assertEquals(1, f.gateway.publications)
+        assertFalse(f.directory().exists())
+    } }
+
+    @Test fun restorationCanOnlyStartJobsForThePermittedAccount() { runBlocking {
+        val f = Fixture(temp.newFolder())
+        val manager = AudioJobManager(f.store, f.engine, this) { it == "different" }
+        try {
+            manager.restore()
+            assertTrue(manager.snapshots.value.containsKey(f.job.id))
+            assertTrue(runCatching { manager.enqueue(f.job.collection, "account") }.isFailure)
+            assertFalse(manager.start(f.job.id, "account"))
+            assertEquals(0, f.gateway.uploads)
+            assertEquals(AudioStage.QUEUED, f.current().stage)
+        } finally {
+            manager.close()
+        }
     } }
 
     @Test fun failedVerificationRetainsFilesAndReceipt() { runBlocking {

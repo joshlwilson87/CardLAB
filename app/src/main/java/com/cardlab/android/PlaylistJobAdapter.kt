@@ -9,7 +9,11 @@ internal fun playlistJobRows(snapshots: Collection<AudioJobSnapshot>, accountKey
         val reconcile = stage == AudioStage.NEEDS_RECONCILIATION || job.publicationPending
         val complete = stage == AudioStage.COMPLETE && job.verified && job.playlist != null && !reconcile
         val phase = when {
-            reconcile && !snapshot.running -> PlaylistJobPhase.FAILED
+            reconcile && snapshot.running -> PlaylistJobPhase.VERIFYING
+            reconcile -> PlaylistJobPhase.FAILED
+            !snapshot.running && !snapshot.failed && stage in setOf(AudioStage.ACQUIRING, AudioStage.PREPARING,
+                AudioStage.UPLOADING, AudioStage.TRANSCODING, AudioStage.PUBLISHING, AudioStage.VERIFYING,
+                AudioStage.CLEANING) -> PlaylistJobPhase.QUEUED
             snapshot.failed && !complete -> PlaylistJobPhase.FAILED
             else -> when (stage) {
                 AudioStage.QUEUED -> PlaylistJobPhase.QUEUED
@@ -27,10 +31,16 @@ internal fun playlistJobRows(snapshots: Collection<AudioJobSnapshot>, accountKey
             id = job.id, title = job.collection.title, phase = phase,
             completedTracks = if (complete) job.collection.items.size else job.ready.size,
             totalTracks = job.collection.items.size,
-            detail = if (reconcile && !snapshot.running) "Publication outcome uncertain. Reconcile with Yoto before retrying." else null,
+            detail = if (reconcile && !snapshot.running) {
+                if (snapshot.failed) "Could not confirm a unique playlist in Yoto. Check your library before continuing."
+                else "Publication outcome uncertain. Check whether Yoto saved the playlist."
+            } else if (snapshot.needsAudioGrant) {
+                "Select the original files again in Create a playlist before resuming."
+            } else null,
             verifiedPlaylistId = if (complete) job.playlist?.reference else null,
             canRetry = !snapshot.running && !reconcile && stage != AudioStage.COMPLETE,
-            canCancel = snapshot.running
+            canCancel = snapshot.running,
+            canReconcile = !snapshot.running && reconcile && job.publicationPending && job.playlist == null
         )
     }
 }

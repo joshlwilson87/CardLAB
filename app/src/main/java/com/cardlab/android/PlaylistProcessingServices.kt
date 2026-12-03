@@ -3,6 +3,7 @@ package com.cardlab.android
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 /** One instance per application. Cloud authorization and format policy must be
  * supplied by the production host; no permissive fallback or mock gateway. */
@@ -25,9 +26,13 @@ class PlaylistProcessingServices(
             gatewayForAccount(key)
         }
     )
-    val manager = AudioJobManager(store, engine, scope)
-    val jobs = PlaylistJobsAdapter(manager, account, scope)
-    val submission = PlaylistSubmissionCoordinator(manager, account)
+    val manager = AudioJobManager(store, engine, scope) { account.value == it }
+    val jobs = PlaylistJobsAdapter(app, manager, account, scope)
+    val submission = PlaylistSubmissionCoordinator(app, manager, account)
+
+    init {
+        scope.launch { account.collect { manager.cancelOtherAccounts(it) } }
+    }
 
     suspend fun restore() = manager.restore()
     override fun close() = manager.close()

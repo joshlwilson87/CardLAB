@@ -64,3 +64,12 @@ class AndroidAudioPreparation(
         }
     }
 }
+
+
+/** Pass through the cloud-ready containers; other Android-decodable audio is prepared as AAC in MP4. */
+internal fun yotoPreparedAudioMime(format: AudioFormatInfo): String? = when {
+    format.codecMime == "audio/mpeg" && format.containerMime == "audio/mpeg" -> "audio/mpeg"
+    format.codecMime == "audio/mp4a-latm" &&
+        format.containerMime in setOf("audio/mp4", "audio/m4a", "audio/x-m4a") -> "audio/mp4"
+    else -> null
+}

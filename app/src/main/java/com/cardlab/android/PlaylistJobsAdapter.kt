@@ -1,15 +1,15 @@
 package com.cardlab.android
 
+import android.content.Context
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.*
 
 /** The account flow must represent the currently authenticated Yoto identity. */
 class PlaylistJobsAdapter(
+    private val context: Context,
     private val manager: AudioJobManager,
     private val account: StateFlow<String?>,
-    private val scope: CoroutineScope
+    scope: CoroutineScope
 ) : PlaylistJobsUiSource {
     override val jobs: StateFlow<List<PlaylistJobUi>> = combine(manager.snapshots, account) { snapshots, key ->
         playlistJobRows(snapshots.values, key)
@@ -18,17 +18,23 @@ class PlaylistJobsAdapter(
     private val mutableError = MutableStateFlow<String?>(null)
     val error = mutableError.asStateFlow()
 
-    override fun retry(id: String) {
+    override fun retry(id: String) = start(id, reconcile = false)
+    override fun reconcile(id: String) = start(id, reconcile = true)
+
+    private fun start(id: String, reconcile: Boolean) {
         val key = account.value ?: return
-        if (jobs.value.none { it.id == id && it.canRetry }) return
-        scope.launch {
-            try {
-                if (account.value != key) return@launch
-                mutableError.value = null
-                if (!manager.start(id, key)) mutableError.value = "Job cannot be started."
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { mutableError.value = "Could not start job." }
+        val row = jobs.value.firstOrNull { it.id == id } ?: return
+        if (reconcile && !row.canReconcile || !reconcile && !row.canRetry) return
+        try {
+            mutableError.value = null
+            PlaylistProcessingService.start(context, id, key, reconcile)
+        } catch (_: Exception) {
+            report("Could not start processing. Open CardLAB and try again.")
         }
+    }
+
+    internal fun report(message: String) {
+        mutableError.value = message
     }
 
     override fun cancel(id: String) {

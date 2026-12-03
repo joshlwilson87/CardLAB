@@ -30,11 +30,7 @@ class CardLabApp : Application(), ImageLoaderFactory {
         val inspector = AndroidAudioInspector()
         PlaylistProcessingServices(
             this, scope, yoto.processingAccount,
-            AudioCompatibilityPolicy { format ->
-                format.codecMime == "audio/mpeg" && format.containerMime == "audio/mpeg" ||
-                    format.codecMime == "audio/mp4a-latm" &&
-                    format.containerMime in setOf("audio/mp4", "audio/m4a", "audio/x-m4a")
-            },
+            AudioCompatibilityPolicy { yotoPreparedAudioMime(it) != null },
             { key ->
                 YotoAudioGateway(yoto.managementTokenSupplier(key), { file ->
                     val mime = inspector.inspect(file).mimeType

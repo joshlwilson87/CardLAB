@@ -14,12 +14,12 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Use one instance per application session. Call on the main thread. */
-class SpotifyAuth(context: Context, redirectUri: String = "com.cardlab.android://callback") : AutoCloseable {
+class SpotifyAuth(context: Context, redirectUri: String = "com.cardlab.android://callback", accountKey: String? = null) : AutoCloseable {
     companion object {
         const val CLIENT_ID = "7573e3ce8318495786eab24e54230616"
     }
     private val service = AuthorizationService(context.applicationContext)
-    private val store = SpotifyStateStore(context.applicationContext)
+    private val store = SpotifyStateStore(context.applicationContext, accountKey)
     private val redirect = Uri.parse(redirectUri)
     private var state = store.load()
     private var generation = 0
@@ -79,9 +79,10 @@ class SpotifyAuth(context: Context, redirectUri: String = "com.cardlab.android:/
     override fun close() { if (!closed) { closed = true; generation++; pendingState = null; service.dispose() } }
 }
 
-private class SpotifyStateStore(context: Context) {
-    private val prefs = context.getSharedPreferences("spotify_auth_encrypted", Context.MODE_PRIVATE)
-    private val alias = "cardlab.spotify.auth.v1"
+private class SpotifyStateStore(context: Context, accountKey: String?) {
+    private val suffix = accountKey?.also { require(it.matches(Regex("[a-f0-9]{64}"))) }?.let { "_$it" }.orEmpty()
+    private val prefs = context.getSharedPreferences("spotify_auth_encrypted$suffix", Context.MODE_PRIVATE)
+    private val alias = "cardlab.spotify.auth.v1$suffix"
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         return (ks.getKey(alias, null) as? SecretKey) ?: KeyGenerator.getInstance(

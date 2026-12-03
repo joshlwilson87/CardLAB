@@ -4,24 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class YotoProcessingIdentityTest {
-    @Test fun identityIsStableAcrossLibraryChanges() {
-        val first = YotoClient.ownedAccountKey("""{"cards":[{"userId":"owner-a","cardId":"one"}]}""")
-        val second = YotoClient.ownedAccountKey("""{"cards":[{"userId":"owner-a","cardId":"two"},{"userId":"owner-a","cardId":"three"}]}""")
+    @Test fun subjectWorksWithoutAnyPlaylistsAndIsStableAcrossProfileChanges() {
+        val first = YotoClient.processingSubjectKey("""{"sub":"auth0|a"}""")
+        val second = YotoClient.processingSubjectKey("""{"sub":"auth0|a","name":"New name"}""")
         assertEquals(first, second)
         assertTrue(first.matches(Regex("[0-9a-f]{64}")))
-        assertNotEquals(first, YotoClient.ownedAccountKey("""{"cards":[{"userId":"owner-b"}]}"""))
+        assertNotEquals(first, YotoClient.processingSubjectKey("""{"sub":"auth0|b"}"""))
     }
 
-    @Test fun rejectsUnverifiedOwnership() {
-        listOf(
-            """{"cards":[]}""",
-            """{"cards":[{"userId":"a"},{"userId":"b"}]}""",
-            """{"cards":[{"userId":"a"},{}]}""",
-            """{"cards":[{"userId":null}]}""",
-            """{"cards":[{"userId":" "}]}""",
-            """{"cards":[{"userId":123}]}"""
-        ).forEach { body ->
-            assertThrows(RuntimeException::class.java) { YotoClient.ownedAccountKey(body) }
+    @Test fun rejectsMissingAndInvalidSubjects() {
+        listOf("{}", """{"sub":null}""", """{"sub":" "}""", """{"sub":123}""",
+            """{"sub":"a b"}""", """{"cards":[{"userId":"a"}]}""").forEach { body ->
+            assertThrows(IllegalArgumentException::class.java) { YotoClient.processingSubjectKey(body) }
         }
     }
 }

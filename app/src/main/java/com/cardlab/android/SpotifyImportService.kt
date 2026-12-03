@@ -11,8 +11,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** UI-facing session. Own one instance and close when its lifecycle ends. */
-class SpotifyImportService(context: Context) : AutoCloseable {
-    private val auth = SpotifyAuth(context)
+class SpotifyImportService(context: Context, accountKey: String? = null) : AutoCloseable {
+    private val auth = SpotifyAuth(context, accountKey = accountKey)
     private val cache = SpotifyImportCache()
     private val lock = Mutex()
     private var generation = 0

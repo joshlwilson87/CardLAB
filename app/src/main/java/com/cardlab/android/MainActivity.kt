@@ -40,7 +40,11 @@ import kotlinx.coroutines.async
 
 class MainActivity : ComponentActivity() {
  private var page by mutableStateOf("Home")
- private var studioSeed by mutableStateOf<Playlist?>(null)
+ private val studioSession by viewModels<StudioSession>()
+ private val playlistIntegration by viewModels<PlaylistIntegrationModel>()
+ private var studioSeedId by mutableStateOf<String?>(null)
+ private var studioReturnPage by mutableStateOf("Home")
+ private var detailFromCreation by mutableStateOf(false)
  private var selected by mutableStateOf<Playlist?>(null)
  private val scan by viewModels<NfcSession>()
  private val app get() = application as CardLabApp
@@ -269,7 +273,7 @@ class MainActivity : ComponentActivity() {
   if (data == null) {
    message = "Yoto sign-in cancelled."
   } else {
-   task { app.scope.async { runCatching { client.finishLogin(data) } }.await().getOrThrow(); client.refreshLibrary(); if (page == "Create") app.preparePlaylistProcessing() }
+   task { app.scope.async { runCatching { client.finishLogin(data) } }.await().getOrThrow(); client.refreshLibrary(); if (page == "Create" || page == "Jobs") app.preparePlaylistProcessing() }
   }
  }
 
@@ -301,6 +305,12 @@ class MainActivity : ComponentActivity() {
 
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
+  studioSeedId = savedInstanceState?.getString("studioSeedId")
+  studioReturnPage = savedInstanceState?.getString("studioReturnPage") ?: "Home"
+  detailFromCreation = savedInstanceState?.getBoolean("detailFromCreation") ?: false
+  selected = client.library.value.playlists.firstOrNull { it.id == savedInstanceState?.getString("selectedPlaylist") }
+  playlistIntegration.attach(app)
+  playlistIntegration.returnPage = savedInstanceState?.getString("verifiedReturnPage") ?: "Create"
   if (savedInstanceState == null || scan.history.isEmpty()) loadHistory()
   page = savedInstanceState?.getString("page") ?: "Home"
   setContent { CardLabTheme { Surface(Modifier.fillMaxSize()) { AppScreen() } } }
@@ -310,6 +320,11 @@ class MainActivity : ComponentActivity() {
 
  override fun onSaveInstanceState(outState: Bundle) {
   outState.putString("page", page)
+  outState.putString("studioSeedId", studioSeedId)
+  outState.putString("studioReturnPage", studioReturnPage)
+  outState.putBoolean("detailFromCreation", detailFromCreation)
+  outState.putString("verifiedReturnPage", playlistIntegration.returnPage)
+  outState.putString("selectedPlaylist", selected?.id)
   super.onSaveInstanceState(outState)
  }
  @Composable private fun AppScreen() {
@@ -318,7 +333,10 @@ class MainActivity : ComponentActivity() {
   val library by client.library.collectAsState()
   val playlists = library.playlists
   if (page == "Studio" && scan.mode.isEmpty()) {
-   StudioHost(studioSeed, onClose={studioSeed=null;page="Home"})
+   StudioHost(playlists.firstOrNull { it.id == studioSeedId }, studioSession, onClose={
+    studioSeedId = null
+    page = studioReturnPage
+   })
    return
   }
   LaunchedEffect(scan.mode, scan.busy, scan.readerPaused, nfcEnabled) {
@@ -328,11 +346,44 @@ class MainActivity : ComponentActivity() {
     enableReader()
    }
   }
-  fun navigate(target:String) { selected=null; page=target }
-  fun finish(target:String) { if(!scanning.get()) { stopScan(); navigate(target) } }
+  fun navigate(target:String) { selected=null; detailFromCreation=false; page=target }
+  fun startStudio(seed: Playlist?) {
+   studioReturnPage = page
+   studioSeedId = seed?.id
+   studioSession.open(seed)
+   page = "Studio"
+  }
+  fun openVerifiedPlaylist(id: String, design: Boolean) {
+   task {
+    val origin = page
+    val key = requireNotNull(client.processingAccount.value)
+    val snapshots = app.playlistProcessing.manager.snapshots.value.values
+    check(playlistJobRows(snapshots, key).any { it.canOpenPlaylist && it.verifiedPlaylistId == id }) {
+     "Open a verified playlist from your jobs."
+    }
+    client.refreshLibrary()
+    check(client.processingAccount.value == key && !client.library.value.cached) {
+     "Could not verify the playlist in your current Yoto account."
+    }
+    val playlist = client.library.value.playlists.firstOrNull { it.id == id }
+     ?: error("Verified playlist is not in your current library.")
+    if (page != origin) return@task
+    if (design) startStudio(playlist) else {
+     playlistIntegration.returnPage = origin
+     detailFromCreation = true
+     selected = playlist
+     page = "Library"
+    }
+   }
+  }
+  fun closeDetail() { if (detailFromCreation) navigate(playlistIntegration.returnPage) else selected = null }
+  fun finish(target:String) { if(!scanning.get()) {
+   stopScan()
+   navigate(if (target == "Home" && detailFromCreation) playlistIntegration.returnPage else target)
+  } }
   Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-   BackHandler(scan.mode.isNotEmpty() || selected != null || page == "Create") {
-    if (scan.mode.isNotEmpty()) finish("Home") else if (page == "Create") navigate("Home") else selected = null
+   BackHandler(scan.mode.isNotEmpty() || selected != null) {
+    if (scan.mode.isNotEmpty()) finish("Home") else closeDetail()
    }
    if(scan.mode.isNotEmpty()) {
     ScanPanel(scan.mode,scan.title,scan.status,scan.busy,scan.verified,scan.diagnostics,scan.count,adapter!=null,nfcEnabled,scan.retryRequired,
@@ -362,25 +413,16 @@ class MainActivity : ComponentActivity() {
        ActionTile("Make a card","Choose a personal MYO playlist",Butter,{navigate("Library")},Modifier.fillMaxWidth())
        ActionTile("Copy a card","Use a linked original",Coral,{selected=null;confirmDonor=true},Modifier.fillMaxWidth())
        ActionTile("Read a card","Inspect a supported NFC link",Mint,{selected=null;arm("inspect")},Modifier.fillMaxWidth())
-       ActionTile("Card Studio","Design and print card stickers",Butter,{studioSeed=null;navigate("Studio")},Modifier.fillMaxWidth())
+       ActionTile("Card Studio","Design and print card stickers",Butter,{startStudio(null)},Modifier.fillMaxWidth())
+       OutlinedButton(onClick={navigate("Jobs")},modifier=Modifier.fillMaxWidth()){Text("Playlist jobs")}
        Text("Recent history",style=MaterialTheme.typography.titleLarge)
        if(scan.history.isEmpty()) Text("No verified writes yet.") else scan.history.take(3).forEach { HistoryRow(it) }
       }
-      "Create" -> ProductionPlaylistScreen(app,
+      "Create", "Jobs" -> ProductionPlaylistScreen(app, playlistIntegration, jobsOnly = page == "Jobs",
        onAuthorize = { startLogin(true) },
        onExit = { navigate("Home") },
-       onWriteCard = { id ->
-        task {
-         val key = requireNotNull(client.processingAccount.value)
-         client.refreshLibrary()
-         check(client.processingAccount.value == key && !client.library.value.cached)
-         val playlist = client.library.value.playlists.firstOrNull { it.id == id }
-          ?: error("Verified playlist is not in your current library.")
-         page = "Library"
-         selected = playlist
-        }
-       },
-       onDesignCard = { message = "Card Studio integration is not available in this build." })
+       onWriteCard = { openVerifiedPlaylist(it, false) },
+       onDesignCard = { openVerifiedPlaylist(it, true) })
       "Library" -> if(selected==null) {
        Text("My playlists",style=MaterialTheme.typography.headlineMedium)
        Text(if(connected) "Yoto connected" else "Yoto not connected")
@@ -394,12 +436,16 @@ class MainActivity : ComponentActivity() {
        val filtered=playlists.filter{it.title.contains(query,true)}.sortedBy{it.title.lowercase()}.let{if(ascending)it else it.reversed()}
        LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){items(filtered){p->PlaylistRow(p){selected=p}}}
       } else selected?.let { p -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-       TextButton(onClick={selected=null}){Text("Back to library")}
+       TextButton(onClick={closeDetail()}){Text(if(detailFromCreation) "Back to playlist jobs" else "Back to library")}
        PlaylistRow(p){}
-       OutlinedButton(onClick={studioSeed=p;page="Studio"},modifier=Modifier.fillMaxWidth()){Text("Design card sticker")}
+       OutlinedButton(onClick={startStudio(p)},modifier=Modifier.fillMaxWidth()){Text("Design card sticker")}
        Text("Write to card",style=MaterialTheme.typography.headlineMedium)
-       Text("Direct writing is experimental. Use a blank generic card only. Test playback separately.")
-       Button(onClick={confirmDirect=true},modifier=Modifier.fillMaxWidth()){Text("Try direct write")}
+       if (detailFromCreation) {
+        Text("Use a personal donor card already linked to this playlist.")
+       } else {
+        Text("Direct writing is experimental. Use a blank generic card only. Test playback separately.")
+        Button(onClick={confirmDirect=true},modifier=Modifier.fillMaxWidth()){Text("Try direct write")}
+       }
        OutlinedButton(onClick={confirmDonor=true},modifier=Modifier.fillMaxWidth()){Text("Use linked donor")}
       } }
       "History" -> Column(Modifier.fillMaxSize()) {

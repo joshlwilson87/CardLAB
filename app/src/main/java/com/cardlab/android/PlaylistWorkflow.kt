@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
  * Do not persist candidate references containing credentials or expiring URLs.
  */
 class PlaylistReviewSession {
+    var page by mutableStateOf("review")
     private var submittedReview: Pair<PlaylistReview, String?>? = null
     private var submissionId: String? = null
     fun submissionFor(review: PlaylistReview, artwork: String?): String {
@@ -44,8 +45,10 @@ class PlaylistReviewSession {
     var artwork by mutableStateOf<String?>(null)
     fun restore(draft: PlaylistReview) {
         clear()
-        alternatives = List(draft.rows.size) { emptyList() }
-        pending = draft.rows.indices.filter { draft.rows[it].decision == ReviewDecision.UNREVIEWED }.toSet()
+        alternatives = draft.rows.map { listOfNotNull(it.candidate) }
+        pending = draft.rows.indices.filter {
+            draft.rows[it].decision == ReviewDecision.UNREVIEWED && draft.rows[it].candidate == null
+        }.toSet()
         review = draft
     }
     var importedSpotify by mutableStateOf<ImportedPlaylist?>(null)
@@ -94,7 +97,8 @@ fun PlaylistWorkflowHost(
     onExit: () -> Unit,
     onJob: (String) -> Unit,
     modifier: Modifier = Modifier,
-    session: PlaylistReviewSession = remember { PlaylistReviewSession() }
+    session: PlaylistReviewSession = remember { PlaylistReviewSession() },
+    draftAccount: String? = null
 ) {
     val scope = rememberCoroutineScope()
     var review by session::review
@@ -132,6 +136,7 @@ fun PlaylistWorkflowHost(
         job = scope.launch {
             try { action() }
             catch (e: CancellationException) { throw e }
+            catch (_: MissingAudioGrant) { error = "Choose the audio files again to restore read access." }
             catch (e: Exception) { error = "Could not complete this step. Please try again." }
             finally { busy = false; progress = "" }
         }
@@ -164,11 +169,14 @@ fun PlaylistWorkflowHost(
         discover(playlist.tracks.indices.toList())
     }
     val context = LocalContext.current
-    val draftStore = remember(context.applicationContext) { PlaylistDraftStore(context.applicationContext) }
+    val draftStore = remember(context.applicationContext, draftAccount) {
+        PlaylistDraftStore(context.applicationContext, draftAccount)
+    }
+    val persistDrafts = service.persistDrafts || draftAccount != null
     var draftReady by remember { mutableStateOf(false) }
     LaunchedEffect(draftStore, session) {
         try {
-            if (service.persistDrafts && review == null && spotifyPlaylist == null) {
+            if (persistDrafts && review == null && spotifyPlaylist == null) {
                 val restored = withContext(Dispatchers.IO) { draftStore.restore() }
                 if (restored != null && review == null) session.restore(restored)
             }
@@ -177,7 +185,7 @@ fun PlaylistWorkflowHost(
         finally { draftReady = true }
     }
     LaunchedEffect(review, draftReady) {
-        if (draftReady && service.persistDrafts) {
+        if (draftReady && persistDrafts) {
             val snapshot = review
             try { withContext(Dispatchers.IO) { if (snapshot == null) draftStore.clear() else draftStore.save(snapshot) } }
             catch (e: CancellationException) { throw e }
@@ -253,7 +261,12 @@ fun PlaylistWorkflowHost(
             }
         } else {
             TextButton(onClick = { discard = true }, enabled = !busy) { Text("Start a new playlist") }
-            if (session.pending.any { current.rows[it].decision == ReviewDecision.UNREVIEWED }) OutlinedButton(onClick = { runTask { discover(session.pending.filter { current.rows[it].decision == ReviewDecision.UNREVIEWED }.sorted()) } }, enabled = !busy) { Text("Retry unfinished searches") }
+            val retryable = current.rows.indices.filter {
+                current.rows[it].decision == ReviewDecision.UNREVIEWED &&
+                    (it in session.pending || current.rows[it].candidate == null)
+            }
+            if (retryable.isNotEmpty()) OutlinedButton(onClick = { runTask { discover(retryable) } },
+                enabled = !busy) { Text("Retry unmatched searches") }
             OutlinedTextField(current.title, { review = current.copy(title = it) }, label = { Text("Playlist name") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
             Text("${current.rows.count { it.decision == ReviewDecision.APPROVED }} approved · ${current.rows.count { it.decision == ReviewDecision.UNREVIEWED }} to review")
             OutlinedButton(onClick = { bulkConfirm = true }, enabled = !busy && current.rows.any { it.decision == ReviewDecision.UNREVIEWED && it.candidate != null }, modifier = Modifier.fillMaxWidth()) { Text("Approve suggested recordings") }
@@ -353,9 +366,13 @@ fun PlaylistWorkflowHost(
                     submitting = true
                     try {
                         progress = "Submitting playlist…"
-                        val id = service.submit(current, session.artwork, session.submissionFor(current, session.artwork))
+                        val proposed = session.submissionFor(current, session.artwork)
+                        val submission = if (draftAccount == null) proposed else withContext(Dispatchers.IO) {
+                            draftStore.reserveSubmission(current, proposed)
+                        }
+                        val id = service.submit(current, session.artwork, submission)
                         session.clear()
-                        if (service.persistDrafts) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { draftStore.clear() }
+                        if (persistDrafts) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { draftStore.clear() }
                         onJob(id)
                     } finally { submitting = false }
                 }

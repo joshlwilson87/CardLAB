@@ -19,3 +19,11 @@ data class PlaylistReview(val title:String,val rows:List<TrackReview>){
     fun approvedAudio():List<AudioCandidate>{check(ready);return rows.filter{it.decision==ReviewDecision.APPROVED}.map{requireNotNull(it.candidate)}}
     companion object {fun from(playlist:ImportedPlaylist)=PlaylistReview(playlist.title,playlist.tracks.map{TrackReview(it)})}
 }
+
+internal fun localPlaylistReview(recordings: List<AudioCandidate>): PlaylistReview {
+    require(recordings.isNotEmpty())
+    return PlaylistReview("Local recordings", recordings.map { candidate ->
+        require(candidate.origin == AudioOrigin.LOCAL_FILE)
+        TrackReview(ImportedTrack(candidate.title, candidate.artists, candidate.durationMs), candidate)
+    })
+}

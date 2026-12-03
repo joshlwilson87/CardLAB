@@ -62,6 +62,8 @@ interface AudioCloudGateway {
     suspend fun upload(file: File, progress: (Long, Long?) -> Unit): CloudAudioReceipt
     suspend fun awaitReady(receipt: CloudAudioReceipt): CloudAudioReceipt
     suspend fun publish(title: String, tracks: List<CloudTrack>, artwork: String?, existing: CloudPlaylistReceipt?): CloudPlaylistReceipt
+    /** A read-only search for a unique persisted result after an ambiguous publication. */
+    suspend fun findPublished(title: String, tracks: List<CloudTrack>, target: CloudPlaylistReceipt?): CloudPlaylistReceipt? = null
     /** Must verify fresh cloud state, including ordered track identity. */
     suspend fun verify(playlist: CloudPlaylistReceipt, title: String, tracks: List<CloudTrack>): Boolean
 }

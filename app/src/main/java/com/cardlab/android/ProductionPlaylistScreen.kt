@@ -1,6 +1,6 @@
 package com.cardlab.android
 
-import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -9,22 +9,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun ProductionPlaylistScreen(
     app: CardLabApp,
+    model: PlaylistIntegrationModel,
+    jobsOnly: Boolean,
     onAuthorize: () -> Unit,
     onExit: () -> Unit,
     onWriteCard: (String) -> Unit,
     onDesignCard: (String) -> Unit
 ) {
     val account by app.yoto.processingAccount.collectAsState()
+    val owner = model.active?.takeIf { it.account == account }
     val connected by app.yoto.connected.collectAsState()
     val scope = rememberCoroutineScope()
     var preparing by remember { mutableStateOf(false) }
@@ -41,10 +41,11 @@ fun ProductionPlaylistScreen(
         }
     }
     LaunchedEffect(connected) { if (connected && account == null) prepare() }
-    if (account == null || preparing) {
+    if (owner == null || preparing) {
+        BackHandler(onBack = onExit)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onExit) { Text("Back to CardLAB") }
-            Text("Create a playlist", style = MaterialTheme.typography.headlineMedium)
+            Text(if (jobsOnly) "Playlist jobs" else "Create a playlist", style = MaterialTheme.typography.headlineMedium)
             Text("Connect Yoto with permission to create personal playlists.")
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -52,68 +53,60 @@ fun ProductionPlaylistScreen(
             if (connected) OutlinedButton(onClick = { prepare() }, enabled = !preparing) { Text("Verify access") }
         }
     } else key(account) {
-        ConnectedPlaylistScreen(app, onExit, onWriteCard, onDesignCard)
+        if (jobsOnly) {
+            BackHandler(onBack = onExit)
+            val jobError by app.playlistProcessing.jobs.error.collectAsState()
+            Column(Modifier.fillMaxSize()) {
+                jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                PlaylistJobsScreen(app.playlistProcessing.jobs, onExit, onWriteCard, onDesignCard,
+                    Modifier.weight(1f))
+            }
+        } else {
+            ConnectedPlaylistScreen(app, owner, onExit, onWriteCard, onDesignCard)
+        }
     }
 }
 
 @Composable
 private fun ConnectedPlaylistScreen(
     app: CardLabApp,
+    owner: PlaylistAccountSession,
     onExit: () -> Unit,
     onWriteCard: (String) -> Unit,
     onDesignCard: (String) -> Unit
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val session = remember { PlaylistReviewSession() }
-    var candidates by remember { mutableStateOf(emptyList<AudioCandidate>()) }
-    var importing by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var spotifyResult by remember { mutableStateOf<((Intent?) -> Unit)?>(null) }
+    val session = owner.review
+    val spotify = owner.spotify
     val spotifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        spotifyResult?.invoke(it.data)
+        spotify.authorizationResult(it.data)
     }
-    val spotify = remember {
-        SpotifyBrowserAdapter(SpotifyImportService(app), scope) { spotifyLauncher.launch(it) }
+    DisposableEffect(owner, spotifyLauncher) {
+        owner.launchSpotify = { spotifyLauncher.launch(it) }
+        onDispose { owner.launchSpotify = null }
     }
-    DisposableEffect(spotify) {
-        spotifyResult = spotify::authorizationResult
-        onDispose { spotify.close() }
+    val catalogPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        owner.addRecordings(it, create = false)
     }
-    val workflow = remember {
-        PlaylistWorkflowAdapter(
-            { PlaylistDiscovery(listOf(DiscoveryProvider("Local audio", LocalAudioDiscovery(candidates)))) },
-            AudioPreview(app), app.playlistProcessing.submission::submit
-        )
-    }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            importing = true
-            scope.launch {
-                try {
-                    val retained = withContext(Dispatchers.IO) {
-                        uris.filter { runCatching { AudioPicker.retain(context, it) }.isSuccess }
-                    }
-                    val result = LocalAudioCatalog(app).inspect(retained)
-                    candidates = (candidates + result.candidates).distinctBy { it.reference }
-                    notice = "${candidates.size} local recordings available. ${uris.size - result.candidates.size} could not be added."
-                } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { notice = "Could not inspect selected audio." }
-                finally { importing = false }
-            }
-        }
+    val playlistPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        owner.addRecordings(it, create = true)
     }
     val pending by spotify.pendingImport.collectAsState()
     val jobError by app.playlistProcessing.jobs.error.collectAsState()
     Column(Modifier.fillMaxSize()) {
         Text("Spotify imports metadata only. Select audio you are permitted to use.")
-        OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) },
-            enabled = !importing && !session.busy && session.review == null) { Text("Add local recordings") }
-        notice?.let { Text(it) }
+        if (session.page == "review") {
+            if (session.review == null) {
+                OutlinedButton(onClick = { playlistPicker.launch(arrayOf("audio/*")) },
+                    enabled = !owner.importing && !session.busy) { Text("Create from audio files") }
+            }
+            OutlinedButton(onClick = { catalogPicker.launch(arrayOf("audio/*")) },
+                enabled = !owner.importing && !session.busy) { Text("Add local recordings") }
+            owner.notice?.let { Text(it) }
+        }
         jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (!importing) PlaylistFlowScreen(workflow, spotify, app.playlistProcessing.jobs, session,
-            onExit, onWriteCard, onDesignCard, Modifier.weight(1f))
+        if (owner.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+        PlaylistFlowScreen(owner.workflow, spotify, app.playlistProcessing.jobs, session,
+            onExit, onWriteCard, onDesignCard, Modifier.weight(1f), draftAccount = owner.account)
     }
     pending?.let { imported ->
         val missing = imported.rows.filter { it.track == null }

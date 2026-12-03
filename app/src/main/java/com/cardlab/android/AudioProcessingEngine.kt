@@ -21,6 +21,27 @@ class AudioProcessingEngine(
 ) {
     private val mutex = Mutex()
 
+    suspend fun reconcile(id: String, accountKey: String,
+                          progress: (AudioProgress) -> Unit): AudioJob {
+        mutex.withLock {
+            withContext(Dispatchers.IO) {
+                val job = requireNotNull(store.load(id))
+                check(job.accountKey == accountKey && job.publicationPending && job.playlist == null)
+                val tracks = job.collection.items.map {
+                    check(it.occurrence in job.ready)
+                    CloudTrack(it.occurrence, it.title, job.uploaded.getValue(it.occurrence))
+                }
+                val gateway = gatewayForAccount(accountKey)
+                progress(AudioProgress(AudioStage.VERIFYING, tracks.size, tracks.size))
+                val receipt = gateway.findPublished(job.collection.title, tracks, job.target)
+                    ?: error("No unique cloud match was found.")
+                coroutineContext.ensureActive()
+                store.save(job.copy(playlist = receipt, publicationPending = false, verified = true))
+            }
+        }
+        return run(id, accountKey, progress)
+    }
+
     suspend fun run(id: String, accountKey: String,
                     progress: (AudioProgress) -> Unit = {}): AudioJob = mutex.withLock {
         withContext(Dispatchers.IO) {

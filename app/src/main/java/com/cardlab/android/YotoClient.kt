@@ -30,6 +30,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     private val cache = context.getSharedPreferences("library", Context.MODE_PRIVATE)
     private val service = AuthorizationService(context)
     private val mutex = Mutex()
+    private val identityMutex = Mutex()
     private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build()
     private var state = runCatching { store.load()?.let(AuthState::jsonDeserialize) }.getOrNull() ?: AuthState()
     private var account = 0L
@@ -52,7 +53,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
             config, "tpc_rNBuBa68cRbenUmRwZJmmP", ResponseTypeValues.CODE,
             Uri.parse("com.cardlab.android://callback")
         )
-            .setScope(if (manageContent) "user:content:manage user:content:view offline_access" else "user:content:view offline_access")
+            .setScope(if (manageContent) "openid user:content:manage user:content:view offline_access" else "user:content:view offline_access")
             .setAdditionalParameters(mapOf("audience" to "https://api.yotoplay.com"))
             .build()
     )
@@ -106,6 +107,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
                 throw IOException("Could not refresh the Yoto session.", error)
             }
             state.update(response, null)
+            if (!hasManagementIdentityScope()) processingIdentity.value = null
             try {
                 check(!state.accessToken.isNullOrEmpty() && !state.refreshToken.isNullOrEmpty())
                 withContext(Dispatchers.IO) { store.save(state.jsonSerializeString()) }
@@ -122,7 +124,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     internal suspend fun managementTokenSupplier(expectedKey: String): suspend () -> String {
         val epoch = mutex.withLock {
             check(processingIdentity.value == expectedKey)
-            check(connection.value && state.scope.orEmpty().split(' ').contains("user:content:manage")) {
+            check(connection.value && hasManagementIdentityScope()) {
                 "Reconnect Yoto with content management permission."
             }
             account
@@ -131,7 +133,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
             val credential = access(expectedAccount = epoch)
             mutex.withLock {
                 check(account == epoch && processingIdentity.value == expectedKey && connection.value &&
-                    state.scope.orEmpty().split(' ').contains("user:content:manage")) {
+                    hasManagementIdentityScope()) {
                     "Yoto management session changed."
                 }
                 credential.token
@@ -139,18 +141,49 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         }
     }
 
-    /** Resolve identity from the authenticated user's owned MYO response.
-     * Empty or inconsistent owner data fails closed; never infer identity from a title or email. */
-    suspend fun resolveProcessingAccount(): String {
-        val credential = access()
-        val result = fetch(credential)
-        check(result.first == 200) { "Could not verify Yoto account." }
-        val key = withContext(Dispatchers.Default) { ownedAccountKey(result.second) }
-        return mutex.withLock {
-            check(account == credential.account && connection.value)
-            check(state.scope.orEmpty().split(' ').contains("user:content:manage"))
-            processingIdentity.value = key
-            key
+    private fun hasManagementIdentityScope(): Boolean {
+        val scopes = state.scope.orEmpty().split(' ')
+        return "openid" in scopes && "user:content:manage" in scopes
+    }
+
+    /** Use the authenticated OpenID UserInfo subject from Yoto's published issuer. */
+    suspend fun resolveProcessingAccount(): String = identityMutex.withLock {
+        val epoch = mutex.withLock { account }
+        try {
+            mutex.withLock {
+                check(connection.value && hasManagementIdentityScope()) {
+                    "Authorize Yoto with playlist management access."
+                }
+            }
+            var credential = access(expectedAccount = epoch)
+            var result = fetchIdentity(credential)
+            if (result.first == 401) {
+                credential = access(credential, expectedAccount = epoch)
+                result = fetchIdentity(credential)
+            }
+            check(result.first == 200) { "Could not verify Yoto account." }
+            val key = processingSubjectKey(result.second)
+            mutex.withLock {
+                check(account == epoch && connection.value && hasManagementIdentityScope())
+                processingIdentity.value = key
+                key
+            }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            mutex.withLock { if (account == epoch) processingIdentity.value = null }
+            throw error
+        }
+    }
+
+    private suspend fun fetchIdentity(access: Access): Pair<Int, String> = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("${IDENTITY_ISSUER}userinfo")
+            .header("Authorization", "Bearer ${access.token}").build()
+        http.newCall(request).execute().use { response ->
+            val body = if (response.isSuccessful) requireNotNull(response.body).source().let {
+                check(!it.request(65_537)) { "Yoto identity response is too large." }
+                it.readUtf8()
+            } else ""
+            response.code to body
         }
     }
 
@@ -236,16 +269,14 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     }.toString()
 
     companion object {
-        internal fun ownedAccountKey(body: String): String {
-            val cards = JSONObject(body).getJSONArray("cards")
-            val owners = (0 until cards.length()).map { index ->
-                val card = cards.getJSONObject(index)
-                require((card.opt("userId") as? String)?.isNotBlank() == true) { "Missing MYO owner." }
-                card.getString("userId")
-            }.distinct()
-            check(owners.size == 1) { "Cannot establish a unique MYO owner." }
+        private const val IDENTITY_ISSUER = "https://login.yotoplay.com/"
+
+        internal fun processingSubjectKey(body: String): String {
+            val subject = JSONObject(body).opt("sub") as? String
+            require(subject != null && subject.length in 1..255 &&
+                subject.all { it.code in 33..126 }) { "Yoto did not return a valid account subject." }
             val bytes = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(("yoto-owner:" + owners.single()).toByteArray(Charsets.UTF_8))
+                .digest(("oidc:" + IDENTITY_ISSUER + subject).toByteArray(Charsets.UTF_8))
             return bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
         }
 

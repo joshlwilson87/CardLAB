@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -19,19 +20,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
 @Composable
-fun StudioHost(seed:Playlist?,onClose:()->Unit) {
+fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
     val context=LocalContext.current
     val store=remember{StudioStore(context)}
     val scope=rememberCoroutineScope()
     var projects by remember{mutableStateOf(emptyList<StudioDesign>())}
-    var editor by remember{mutableStateOf(seed?.let{StudioEditorState(StudioTemplates.create(it.title,it.artwork,it.id))})}
+    var editor by session::editor
+    var projectId by rememberSaveable { mutableStateOf(editor?.design?.id) }
+    var rearSide by rememberSaveable { mutableStateOf(editor?.back ?: false) }
     var queue by remember{mutableStateOf(emptyList<StudioPrintItem>())}
     var cleaning by remember{mutableStateOf(false)}
     var confirmCleanup by remember{mutableStateOf(false)}
     var closing by remember{mutableStateOf(false)}
     var importTarget by remember{mutableStateOf<Pair<StudioEditorState,Boolean>?>(null)}
     var queueReady by remember{mutableStateOf(false)}
-    var printing by remember{mutableStateOf(false)}
+    var printing by rememberSaveable{mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
     var pendingResize by remember{mutableStateOf<CardDimensions?>(null)}
@@ -68,20 +71,28 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
             }
         }catch(e:CancellationException){throw e}catch(e:Exception){error="Some preview artwork could not be loaded"}
     }
-    LaunchedEffect(Unit){try{projects=store.list();queue=store.loadQueue();store.recoveryNotice?.let{notice=it};queueReady=true}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Cannot load projects or print queue"}}
+    LaunchedEffect(Unit){try{
+        projects=store.list()
+        if (editor == null) {
+            editor = projects.firstOrNull { it.id == projectId }?.let { StudioEditorState(it).apply { if (rearSide && it.backLayers != null) side(true) } }
+                ?: if (projectId == null) seed?.let { StudioEditorState(StudioTemplates.create(it.title,it.artwork,it.id)) } else null
+        }
+        queue=store.loadQueue();store.recoveryNotice?.let{notice=it};queueReady=true}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Cannot load projects or print queue"}}
     LaunchedEffect(queue,queueReady){if(queueReady){try{store.saveQueue(queue)}catch(e:CancellationException){throw e}catch(e:Exception){error="Print queue could not be saved"}}}
     LaunchedEffect(editor?.design){
         val draft=editor?.design ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(700)
+        projectId = draft.id
+        kotlinx.coroutines.delay(300)
         try { store.save(draft); projects=store.list() }
         catch(e:CancellationException){throw e}
         catch(e:Exception){error="Automatic save failed: "+(e.message?:"storage error")}
     }
+    LaunchedEffect(editor?.back) { editor?.let { rearSide = it.back } }
     fun closeEditor(){
         val target=editor ?: return
         if(closing)return
         closing=true
-        task{try{store.save(target.design);projects=store.list();if(editor===target)editor=null;notice="Design saved"}finally{closing=false}}
+        task{try{store.save(target.design);projects=store.list();if(editor===target){editor=null;projectId=null};notice="Design saved"}finally{closing=false}}
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
         val target=importTarget;importTarget=null

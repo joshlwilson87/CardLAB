@@ -1,9 +1,9 @@
 package com.cardlab.android
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.flow.StateFlow
 
@@ -23,9 +23,13 @@ fun PlaylistFlowScreen(
     onExit: () -> Unit,
     onWriteCard: (String) -> Unit,
     onDesignCard: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    draftAccount: String? = null
 ) {
-    var page by rememberSaveable { mutableStateOf("review") }
+    var page by session::page
+    BackHandler(enabled = !session.busy) {
+        if (page == "review") onExit() else page = "review"
+    }
     val selection by spotify.selectedPlaylist.collectAsState()
     LaunchedEffect(selection, page) {
         if (page == "spotify" && selection != null) page = "review"
@@ -42,7 +46,7 @@ fun PlaylistFlowScreen(
                 }, spotifyPlaylist = selection, onExit = onExit, onJob = {
                     spotify.clearSelection()
                     page = "jobs"
-                }, modifier = Modifier.weight(1f), session = session)
+                }, modifier = Modifier.weight(1f), session = session, draftAccount = draftAccount)
                 OutlinedButton(onClick = { page = "jobs" }, enabled = !session.busy, modifier = Modifier.fillMaxWidth()) { Text("View playlist jobs") }
             }
         }

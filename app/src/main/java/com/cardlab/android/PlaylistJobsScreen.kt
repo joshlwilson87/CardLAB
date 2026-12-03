@@ -1,5 +1,12 @@
 package com.cardlab.android
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,7 +28,8 @@ data class PlaylistJobUi(
     val verifiedPlaylistId: String? = null,
     val canRetry: Boolean = false,
     val canCancel: Boolean = false,
-    val simulated: Boolean = false
+    val simulated: Boolean = false,
+    val canReconcile: Boolean = false
 ) {
     val canOpenPlaylist: Boolean get() = !simulated && !verifiedPlaylistId.isNullOrBlank() &&
         (phase == PlaylistJobPhase.COMPLETE || phase == PlaylistJobPhase.PARTIAL)
@@ -32,6 +40,7 @@ interface PlaylistJobsUiSource {
     val jobs: StateFlow<List<PlaylistJobUi>>
     fun retry(id: String)
     fun cancel(id: String)
+    fun reconcile(id: String) {}
 }
 
 @Composable
@@ -43,10 +52,21 @@ fun PlaylistJobsScreen(
     modifier: Modifier = Modifier
 ) {
     val jobs by source.jobs.collectAsState()
+    val context = LocalContext.current
+    var canNotify by remember {
+        mutableStateOf(Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+    }
+    val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { canNotify = it }
     var cancellation by remember { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onBack) { Text("Back") }
         Text("My playlist jobs", style = MaterialTheme.typography.headlineMedium)
+        if (Build.VERSION.SDK_INT >= 33 && !canNotify && jobs.any { it.canRetry || it.canCancel }) {
+            TextButton(onClick = { requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                Text("Allow processing notifications")
+            }
+        }
         if (jobs.isEmpty()) Text("No playlist jobs yet. Your submitted playlists will appear here.")
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(jobs, key = { it.id }) { job ->
@@ -68,11 +88,13 @@ fun PlaylistJobsScreen(
                         })
                         if (job.totalTracks > 0) {
                             val done = job.completedTracks.coerceIn(0, job.totalTracks)
-                            LinearProgressIndicator(progress = done.toFloat() / job.totalTracks, modifier = Modifier.fillMaxWidth())
+                            LinearProgressIndicator(progress = { done.toFloat() / job.totalTracks }, modifier = Modifier.fillMaxWidth())
                             Text("$done of ${job.totalTracks} tracks processed")
                         }
                         job.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                        if (job.canRetry) OutlinedButton(onClick = { source.retry(job.id) }, modifier = Modifier.fillMaxWidth()) { Text("Retry") }
+                        if (job.canRetry) OutlinedButton(onClick = { source.retry(job.id) }, modifier = Modifier.fillMaxWidth()) { Text(if (job.phase == PlaylistJobPhase.QUEUED) "Start processing" else "Resume processing") }
+                        if (job.canReconcile) OutlinedButton(onClick = { source.reconcile(job.id) },
+                            modifier = Modifier.fillMaxWidth()) { Text("Check for saved playlist") }
                         if (job.canCancel) OutlinedButton(onClick = { cancellation = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Cancel job") }
                         if (job.canOpenPlaylist) {
                             val id = requireNotNull(job.verifiedPlaylistId)

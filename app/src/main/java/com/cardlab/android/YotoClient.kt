@@ -161,7 +161,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
                 credential = access(credential, expectedAccount = epoch)
                 result = fetchIdentity(credential)
             }
-            check(result.first == 200) { "Could not verify Yoto account." }
+            check(result.first == 200) { "Yoto account verification failed (HTTP ${result.first})." }
             val key = processingSubjectKey(result.second)
             mutex.withLock {
                 check(account == epoch && connection.value && hasManagementIdentityScope())

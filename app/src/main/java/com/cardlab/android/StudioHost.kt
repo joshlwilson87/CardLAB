@@ -139,7 +139,25 @@ fun StudioHost(seed:Playlist?,onClose:()->Unit) {
             pendingResize?.let{d->AlertDialog(onDismissRequest={pendingResize=null},title={Text("Change Canva design size?")},text={Text("Existing Canva links will be detached. Your Canva designs and local artwork are preserved. Create new sized designs after resizing. Undo restores the links.")},confirmButton={TextButton(onClick={state.change(state.design.resize(d));pendingResize=null}){Text("Resize")}},dismissButton={TextButton(onClick={pendingResize=null}){Text("Cancel")}})}
         }else {
             TextButton(enabled=!busy && importTarget==null,onClick={confirmCleanup=true}){Text("Clean unused artwork")}
-            if(confirmCleanup)AlertDialog(onDismissRequest={confirmCleanup=false},title={Text("Clean unused artwork?")},text={Text("Remove artwork older than seven days that is not used by saved designs or the print queue.")},confirmButton={TextButton(onClick={confirmCleanup=false;cleaning=true;task{try{store.saveQueue(queue);val count=store.cleanUnusedArtwork();notice=\"Removed $count unused artwork files\"}finally{cleaning=false}}}){Text("Clean")}},dismissButton={TextButton(onClick={confirmCleanup=false}){Text("Cancel")}})
+            if(confirmCleanup)AlertDialog(
+                onDismissRequest={confirmCleanup=false},
+                title={Text("Clean unused artwork?")},
+                text={Text("Remove artwork older than seven days that is not used by saved designs or the print queue.")},
+                confirmButton={
+                    TextButton(onClick={
+                        confirmCleanup=false
+                        cleaning=true
+                        task{
+                            try{
+                                store.saveQueue(queue)
+                                val count=store.cleanUnusedArtwork()
+                                notice="Removed $count unused artwork files"
+                            }finally{cleaning=false}
+                        }
+                    }){Text("Clean")}
+                },
+                dismissButton={TextButton(onClick={confirmCleanup=false}){Text("Cancel")}}
+            )
             StudioProjectLibrary(projects,{editor=StudioEditorState(StudioTemplates.create("New card",null))},
             {editor=StudioEditorState(it)},{p->task{store.save(p.duplicate());projects=store.list()}},
             {p->task{store.delete(p.id);projects=store.list()}},{printing=true},onClose)

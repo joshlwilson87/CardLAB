@@ -65,6 +65,31 @@ class StudioStore(context: Context) {
         AtomicFile(File(projects,safeId(id)+".json")).delete()
     }
     }
+    // Only invoke from the library, with no active editor or print export.
+    // Fail closed on recovery files: they may contain references worth preserving.
+    suspend fun cleanUnusedArtwork():Int=diskLock.withLock { withContext(Dispatchers.IO){
+        val files=projects.listFiles() ?: throw IOException("Cannot inspect projects")
+        require(files.all{it.extension=="json"}){"Resolve recovered projects before cleaning artwork"}
+        require(root.listFiles()?.none{it.name.startsWith("queue.json.")}==true){"Resolve recovered print queue before cleaning artwork"}
+        val used=mutableSetOf<String>()
+        fun retain(design:StudioDesign){
+            (design.layers+design.backLayers.orEmpty()).mapNotNull{it.imageRef}.forEach{ref->
+                if(ref.startsWith("local:"))used.add(safeId(ref.removePrefix("local:"))+".png")
+                else if(ref.startsWith("https://"))used.add(artworkFile(ref).name)
+            }
+        }
+        files.forEach{retain(StudioDesign.read(JSONObject(AtomicFile(it).readFully().toString(Charsets.UTF_8))))}
+        val queue=File(root,"queue.json")
+        if(queue.exists()){
+            val rows=org.json.JSONArray(AtomicFile(queue).readFully().toString(Charsets.UTF_8))
+            for(i in 0 until rows.length())retain(StudioDesign.read(rows.getJSONObject(i).getJSONObject("design")))
+        }
+        val cutoff=System.currentTimeMillis()-7L*24*60*60*1000
+        val pattern=Regex("(?i)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|artwork-[0-9a-f]{64})\\.png")
+        (assets.listFiles() ?: throw IOException("Cannot inspect artwork")).count{
+            it.isFile && pattern.matches(it.name) && it.name !in used && it.lastModified() in 1 until cutoff && it.delete()
+        }
+    }}
     // Copy selected images into app-owned storage, so designs survive URI permission expiry.
     suspend fun importImage(uri:Uri,dimensions:CardDimensions?=null):String=withContext(Dispatchers.IO) {
         val id=UUID.randomUUID().toString()

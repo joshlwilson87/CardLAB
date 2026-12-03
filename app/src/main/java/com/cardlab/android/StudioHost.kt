@@ -58,12 +58,12 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
             }
         }else null
     val visibleRefs=if(printing)queue.flatMap{refs(it.design,it.back)}.distinct()
-        else editor?.let{refs(it.design,it.back)}.orEmpty()
-    LaunchedEffect(visibleRefs,printing){
+        else editor?.let{refs(it.design,it.back)} ?: projects.flatMap{refs(it,false)}.distinct()
+    LaunchedEffect(visibleRefs,printing,editor==null){
         images.clear()
 
         try{
-            val edge=minOf(if(printing)256 else 1024,kotlin.math.sqrt(8_000_000.0/visibleRefs.size.coerceAtLeast(1)).toInt().coerceAtLeast(1))
+            val edge=minOf(if(printing || editor==null)256 else 1024,kotlin.math.sqrt(8_000_000.0/visibleRefs.size.coerceAtLeast(1)).toInt().coerceAtLeast(1))
             for(ref in visibleRefs){
                 if(images.containsKey(ref))continue
                 val bitmap=artwork(ref,edge) ?: continue
@@ -196,7 +196,8 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
             )
             StudioProjectLibrary(projects,{editor=StudioEditorState(StudioTemplates.create("New card",null))},
             {editor=StudioEditorState(it)},{p->task{store.save(p.duplicate());projects=store.list()}},
-            {p->task{store.delete(p.id);projects=store.list()}},{printing=true},onClose)
+            {p->task{store.delete(p.id);projects=store.list()}},{printing=true},onClose,images,
+            {p,title->task{store.save(p.copy(title=title));projects=store.list();notice="Design renamed"}})
         }
     }
 }

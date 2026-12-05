@@ -39,8 +39,14 @@ class StudioEditorState(initial:StudioDesign) {
     fun side(value:Boolean){endGesture();if(value && design.backLayers==null)change(design.copy(backLayers=emptyList(),rearStyle=design.style(false)));back=value;selectedId=null}
     fun select(id:String?){selectedId=id?.takeIf{key->layers.any{it.id==key}}}
     private fun replace(next:List<StudioLayer>)=change(if(back)design.copy(backLayers=next)else design.copy(layers=next))
-    fun add(kind:StudioLayerKind,imageRef:String?=null){
-        val layer=StudioLayer(kind=kind,text=if(kind==StudioLayerKind.TEXT)"Your text" else "",imageRef=imageRef,crop=kind!=StudioLayerKind.IMAGE)
+    fun add(kind:StudioLayerKind,imageRef:String?=null,imageAspect:Double?=null){
+        var layer=StudioLayer(kind=kind,text=if(kind==StudioLayerKind.TEXT)"Your text" else "",imageRef=imageRef,crop=kind!=StudioLayerKind.IMAGE)
+        if(kind==StudioLayerKind.IMAGE && imageAspect!=null && imageAspect.isFinite() && imageAspect>0){
+            val ratio=imageAspect*design.dimensions.printHeight/design.dimensions.printWidth
+            val w=minOf(.8,.8*ratio).toFloat()
+            val h=minOf(.8,.8/ratio).toFloat()
+            layer=layer.copy(x=(1f-w)/2,y=(1f-h)/2,width=w,height=h)
+        }
         replace(layers+layer);select(layer.id)
     }
     fun decorate(symbol:String){

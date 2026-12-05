@@ -18,15 +18,14 @@ fun interface AudioDownloadPolicy {
 
 class DirectAudioAcquisition(
     private val policy: AudioDownloadPolicy,
-    private val maxBytes: Long = 512L * 1024 * 1024
-) : AudioAcquisitionProvider {
-    private val http = OkHttpClient.Builder()
+    private val maxBytes: Long = 512L * 1024 * 1024,
+    private val http: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(15, TimeUnit.MINUTES)
         .build()
-
+) : AudioAcquisitionProvider {
     private fun allowed(url: HttpUrl): Boolean =
         url.isHttps && url.username.isEmpty() && url.password.isEmpty() && policy.permits(url)
 

@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.calculateRotation
@@ -19,6 +18,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -35,9 +46,23 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val scroll = rememberScrollState()
-    LaunchedEffect(editingText) {
-        if (editingText != null) { focusRequester.requestFocus(); keyboard?.show() }
+    val textLayer = state.selected?.takeIf { it.id == editingText && it.kind == StudioLayerKind.TEXT && !it.locked }
+    fun finishText() {
+        state.endGesture()
+        editingText = null
+        keyboard?.hide()
     }
+    fun editText(id: String?) {
+        if (id == null) return
+        state.endGesture()
+        state.beginGesture()
+        editingText = id
+    }
+    LaunchedEffect(textLayer?.id) {
+        if (textLayer != null) { focusRequester.requestFocus(); keyboard?.show() }
+    }
+    DisposableEffect(state) { onDispose { state.endGesture() } }
+    androidx.activity.compose.BackHandler(textLayer != null) { finishText() }
     var decorations by remember{mutableStateOf(false)}
     var snap by remember{mutableStateOf(true)}
     var panel by remember{mutableStateOf("Layers")}
@@ -63,17 +88,21 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             TextButton(onClick={onSave(state.design)}){Text("Save")}
         }
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            FilterChip(selected=!state.back,onClick={editingText=null;keyboard?.hide();state.side(false)},label={Text("Front")})
-            FilterChip(selected=state.back,onClick={editingText=null;keyboard?.hide();state.side(true)},label={Text("Rear")})
-            OutlinedButton(enabled=state.canUndo,onClick={state.undo()}){Text("Undo")}
-            OutlinedButton(enabled=state.canRedo,onClick={state.redo()}){Text("Redo")}
+            FilterChip(selected=!state.back,onClick={finishText();state.side(false)},label={Text("Front")})
+            FilterChip(selected=state.back,onClick={finishText();state.side(true)},label={Text("Rear")})
+            OutlinedButton(enabled=state.canUndo,onClick={finishText();state.undo()}){Text("Undo")}
+            OutlinedButton(enabled=state.canRedo,onClick={finishText();state.redo()}){Text("Redo")}
         }
-        Box(Modifier.fillMaxWidth(),contentAlignment=androidx.compose.ui.Alignment.Center) {
-            Canvas(Modifier.widthIn(max=260.dp).fillMaxWidth()
-                .aspectRatio((design.dimensions.printWidth/design.dimensions.printHeight).toFloat())
-                .clipToBounds()
-                .background(Color.White)
-                .pointerInput(state,state.back,snap) {
+        val density = LocalDensity.current
+        val ratio = (design.dimensions.printWidth / design.dimensions.printHeight).toFloat()
+        val ime = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+        val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+        val canvasWidth = if (ime > 0.dp) ((screen - 155.dp) * ratio).coerceIn(105.dp, 240.dp) else 260.dp
+        Box(Modifier.fillMaxWidth(), contentAlignment=androidx.compose.ui.Alignment.Center) {
+          BoxWithConstraints(Modifier.widthIn(max=canvasWidth).fillMaxWidth().aspectRatio(ratio)
+              .clipToBounds().background(Color.White)) {
+            Canvas(Modifier.matchParentSize()
+                .pointerInput(state,state.back,snap,editingText) {
                     var lastTapTime = 0L
                     var lastTapId: String? = null
                     awaitEachGesture {
@@ -82,18 +111,23 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                         val tappedId = state.selectedId
                         var moved = false
                         var released = false
-                        state.beginGesture()
+                        var accumulated = Offset.Zero
                         try {
                             do {
                                 val event=awaitPointerEvent()
                                 if(event.changes.any{it.isConsumed})break
-                                if(event.changes.size > 1) moved = true
                                 released = event.changes.none{it.pressed}
                                 val pan=event.calculatePan()
                                 val zoom=event.calculateZoom()
                                 val rotation=event.calculateRotation()
-                                if(pan!=Offset.Zero || zoom!=1f || rotation!=0f){
+                                accumulated += pan
+                                if (!moved && (accumulated.getDistance() > viewConfiguration.touchSlop ||
+                                        kotlin.math.abs(zoom - 1f) > .015f || kotlin.math.abs(rotation) > 2f)) {
+                                    if (editingText != null) finishText()
                                     moved = true
+                                    state.beginGesture()
+                                }
+                                if (moved && (pan != Offset.Zero || zoom != 1f || rotation != 0f)) {
                                     state.move(pan.x/size.width,pan.y/size.height)
                                     if(zoom!=1f || rotation!=0f)state.transform(zoom,rotation)
                                     event.changes.forEach{if(it.positionChanged())it.consume()}
@@ -104,13 +138,13 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                                 fun near(v:Float,target:Float)=if(kotlin.math.abs(v-target)<.025f)target else v
                                 l.copy(x=near(near(near(l.x,0f),(1f-l.width)/2),1f-l.width),y=near(near(near(l.y,0f),(1f-l.height)/2),1f-l.height))
                             }
-                            state.endGesture()
+                            if (moved) state.endGesture()
                             if(released && !moved){
                                 val now=android.os.SystemClock.uptimeMillis()
                                 if(tappedId!=null && tappedId==lastTapId && now-lastTapTime<=viewConfiguration.doubleTapTimeoutMillis && state.selected?.kind==StudioLayerKind.TEXT && state.selected?.locked==false){
-                                    editingText=tappedId;lastTapId=null
+                                    editText(tappedId);lastTapId=null
                                 }else{
-                                    if(editingText!=tappedId){editingText=null;keyboard?.hide()}
+                                    if(editingText!=tappedId && editingText!=null) finishText()
                                     lastTapId=tappedId;lastTapTime=now
                                 }
                             }else lastTapId=null
@@ -121,7 +155,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                 c.save()
                 c.scale(size.width/StudioGeometry.points(design.dimensions.printWidth),
                     size.height/StudioGeometry.points(design.dimensions.printHeight))
-                StudioLayerRenderer.draw(c,design,images,state.back)
+                StudioLayerRenderer.draw(c,design,images,state.back, editingLayer = textLayer?.id)
                 c.restore()
                 state.selected?.let{layer->
                     val top=Offset(layer.x*size.width,layer.y*size.height)
@@ -131,14 +165,44 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                     }
                 }
             }
+            textLayer?.let { layer ->
+                val align = when (layer.align) {
+                    StudioAlign.LEFT -> TextAlign.Left
+                    StudioAlign.CENTER -> TextAlign.Center
+                    StudioAlign.RIGHT -> TextAlign.Right
+                }
+                val color = Color(layer.color)
+                val fontSize = with(density) { (maxWidth * layer.fontSize).toSp() }
+                BasicTextField(
+                    value = layer.text,
+                    onValueChange = { value -> if (value.length <= 2_000) state.edit { it.copy(text = value) } },
+                    modifier = Modifier.offset(maxWidth * layer.x, maxHeight * layer.y)
+                        .size(maxWidth * layer.width, maxHeight * layer.height)
+                        .rotate(layer.rotation).clipToBounds().focusRequester(focusRequester)
+                        .semantics { contentDescription = "Edit selected card text" },
+                    textStyle = TextStyle(
+                        color = color.copy(alpha = color.alpha * layer.opacity),
+                        fontSize = fontSize, textAlign = align,
+                        fontFamily = FontFamily(android.graphics.Typeface.create(layer.font.androidFamily(), android.graphics.Typeface.NORMAL)),
+                        fontWeight = if (layer.bold) FontWeight.Bold else FontWeight.Normal,
+                        fontStyle = if (layer.italic) FontStyle.Italic else FontStyle.Normal
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions.Default,
+                    decorationBox = { input ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { input() }
+                    }
+                )
+            }
+          }
         }
-        if(editingText!=null && state.selectedId==editingText && state.selected?.kind==StudioLayerKind.TEXT){
-            OutlinedTextField(value=state.selected?.text.orEmpty(),onValueChange={v->state.edit{it.copy(text=v)}},modifier=Modifier.fillMaxWidth().focusRequester(focusRequester),label={Text("Edit card text")})
-            TextButton(onClick={editingText=null;keyboard?.hide()}){Text("Done")}
+        if (textLayer != null) {
+            TextButton(onClick=::finishText, modifier=Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally)) { Text("Done editing") }
+            return@Column
         }
         Text("Tap to select; double tap text to edit. Drag, pinch or twist to transform.",style=MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedButton(modifier=Modifier.weight(1f),onClick={state.add(StudioLayerKind.TEXT);panel="Style";editingText=state.selectedId}){Text("+ Text")}
+            OutlinedButton(modifier=Modifier.weight(1f),onClick={state.add(StudioLayerKind.TEXT);panel="Style";editText(state.selectedId)}){Text("+ Text")}
             OutlinedButton(modifier=Modifier.weight(1f),onClick=onImport){Text("+ Image")}
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -184,7 +248,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                     TextButton(onClick={state.edit{it.copy(y=1f-it.height)}}){Text("Bottom")}
                 }
                 if(layer.kind==StudioLayerKind.TEXT){
-                    TextButton(onClick={editingText=layer.id;}){Text("Edit text near canvas")}
+                    TextButton(onClick={editText(layer.id)}){Text("Edit text on canvas")}
                     Row(Modifier.horizontalScroll(rememberScrollState())){
                         StudioFont.values().forEach{font->FilterChip(selected=layer.font==font,onClick={state.edit{it.copy(font=font)}},label={Text(font.name.lowercase())})}
                     }

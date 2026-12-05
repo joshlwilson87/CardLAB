@@ -8,7 +8,7 @@ import java.util.Arrays;
 
 /** Validates a well-known NFC Forum URI record without changing any of its bytes. */
 final class YotoLink {
-    static void requireSupported(short tnf, byte[] type, byte[] payload) throws IOException {
+    static URI requireSupported(short tnf, byte[] type, byte[] payload) throws IOException {
         if (tnf != 1 || !Arrays.equals(type, new byte[]{'U'}) || payload.length < 2) {
             throw unsupported();
         }
@@ -32,6 +32,7 @@ final class YotoLink {
                 || path == null || !path.matches("/[A-Za-z0-9]+") || uri.getRawFragment() != null) {
             throw unsupported();
         }
+        return uri;
     }
 
     private static IOException unsupported() {

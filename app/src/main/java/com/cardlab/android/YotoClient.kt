@@ -56,6 +56,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         )
             .setScope(if (manageContent) YotoAuthorization.MANAGE_REQUEST else YotoAuthorization.LIBRARY_REQUEST)
             .setAdditionalParameters(mapOf("audience" to "https://api.yotoplay.com"))
+            .apply { if (manageContent) setPrompt("consent") }
             .build()
     )
 
@@ -203,6 +204,28 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         val request = Request.Builder().url("https://api.yotoplay.com/content/mine")
             .header("Authorization", "Bearer ${access.token}").build()
         http.newCall(request).execute().use { it.code to if (it.isSuccessful) it.body?.string().orEmpty() else "" }
+    }
+
+    internal suspend fun scannedMetadata(id: String): YotoCardMetadata? {
+        if (!id.matches(Regex("[A-Za-z0-9]{1,46}")) || !connection.value) return null
+        suspend fun lookup(credential: Access) = withContext(Dispatchers.IO) {
+            val request = Request.Builder().url("https://api.yotoplay.com/content/$id")
+                .header("Authorization", "Bearer ${credential.token}").build()
+            http.newCall(request).execute().use { response ->
+                val source = response.body?.source()
+                val metadata = if (response.isSuccessful && source != null && !source.request(512_001)) {
+                    parseScannedMetadata(source.readUtf8(), id)
+                } else null
+                response.code to metadata
+            }
+        }
+        var credential = access()
+        var result = lookup(credential)
+        if (result.first == 401) {
+            credential = access(credential, expectedAccount = credential.account)
+            result = lookup(credential)
+        }
+        return mutex.withLock { result.second.takeIf { account == credential.account && connection.value } }
     }
 
     suspend fun refreshLibrary() {

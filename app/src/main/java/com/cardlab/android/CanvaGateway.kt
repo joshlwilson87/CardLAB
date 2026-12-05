@@ -12,7 +12,7 @@ import org.json.JSONObject
 import java.io.IOException
 
 /** CardLAB backend contract, not direct Canva endpoints. */
-class CanvaGateway(endpoint:String,private val session:()->String,private val http:OkHttpClient=OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build()){
+class CanvaGateway(endpoint:String,private val session:()->String,private val http:OkHttpClient=OkHttpClient.Builder().callTimeout(45, java.util.concurrent.TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()){
     private val base=endpoint.toHttpUrl().also{require(it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query==null && it.fragment==null)}
     data class Design(val id:String,val editUrl:String)
     private suspend fun call(vararg segments:String,body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
@@ -63,17 +63,21 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
             bytes
         }
     }
-    suspend fun export(designId:String):String{
-        val job=call("designs",designId,"exports",body=JSONObject().put("format","png")).getString("jobId")
+    suspend fun startExport(designId: String): String =
+        call("designs", designId, "exports", body = JSONObject().put("format", "png")).getString("jobId")
+
+    suspend fun awaitExport(job: String, onStatus: (String) -> Unit = {}): String {
         repeat(60){
             val result=call("exports",job)
             when(result.getString("status")){
                 "success"->return result.getString("downloadId")
-                "failed"->throw IOException("Canva export failed")
-                "pending","in_progress"->delay(2000)
+                "failed"->throw CanvaExportFailed()
+                "pending","in_progress"->{onStatus("Waiting for Canva to export artwork…");delay(2000)}
                 else->throw IOException("Unknown export status")
             }
         }
         throw IOException("Canva export still processing; retry later")
     }
 }
+
+internal class CanvaExportFailed : IOException("Canva export failed")

@@ -72,7 +72,7 @@ class AudioProcessingEngineTest {
         val f = Fixture(temp.newFolder())
         assertEquals(AudioStage.COMPLETE, f.run().stage)
         assertEquals(listOf(2, 0), f.gateway.tracks.map { it.occurrence })
-        assertEquals(2, f.gateway.uploads)
+        assertEquals(1, f.gateway.uploads)
         assertFalse(f.directory().exists())
         assertEquals("original", f.original.readText())
         f.run()
@@ -87,7 +87,7 @@ class AudioProcessingEngineTest {
         assertEquals(1, f.current().uploaded.size)
         f.gateway.failReady = false
         assertEquals(AudioStage.COMPLETE, f.run().stage)
-        assertEquals(2, f.gateway.uploads)
+        assertEquals(1, f.gateway.uploads)
     } }
 
     @Test fun ambiguousPublicationDoesNotRepeat() { runBlocking {

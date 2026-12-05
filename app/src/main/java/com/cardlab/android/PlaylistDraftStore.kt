@@ -8,16 +8,22 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
-/** Private per-account drafts. Only persisted local document references can be restored. */
+/** Private per-account drafts. Restore only persisted document grants and opaque, account-bound download references. */
 class PlaylistDraftStore(private val context: Context, private val accountKey: String? = null) {
     private val suffix = accountKey?.also { require(it.matches(Regex("[a-f0-9]{64}"))) }?.let { "-$it" }.orEmpty()
     private val file = AtomicFile(File(context.noBackupFilesDir, "playlist-review-draft$suffix.json"))
     private val reservation = AtomicFile(File(context.noBackupFilesDir, "playlist-submission$suffix.json"))
 
-    @Synchronized fun save(review: PlaylistReview) {
+    private fun hasAccess(origin: AudioOrigin, reference: String): Boolean = when (origin) {
+        AudioOrigin.LOCAL_FILE -> AudioPicker.hasReadGrant(context, Uri.parse(reference))
+        AudioOrigin.AUTHORIZED_DOWNLOAD -> accountKey?.let { PermittedAudioStore(context).resolve(it, reference) != null } ?: false
+    }
+
+    @Synchronized fun save(review: PlaylistReview, cover: String? = null) {
         val data = JSONObject().apply {
             put("version", 2)
             put("title", review.title)
+            put("cover", cover?.takeIf { hasAccess(AudioOrigin.LOCAL_FILE, it) })
             put("tracks", JSONArray().apply {
                 review.rows.forEach { row ->
                     put(JSONObject().apply {
@@ -26,14 +32,14 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
                         put("duration", row.track.durationMs)
                         put("skipped", row.decision == ReviewDecision.SKIPPED)
                         row.candidate?.takeIf { candidate ->
-                            candidate.origin == AudioOrigin.LOCAL_FILE &&
-                                AudioPicker.hasReadGrant(context, Uri.parse(candidate.reference))
+                            hasAccess(candidate.origin, candidate.reference)
                         }?.let { candidate ->
                             put("candidate", JSONObject().apply {
                                 put("title", candidate.title)
                                 put("artists", JSONArray(candidate.artists))
                                 put("duration", candidate.durationMs)
                                 put("reference", candidate.reference)
+                                put("origin", candidate.origin.name)
                             })
                             put("approved", row.decision == ReviewDecision.APPROVED)
                         }
@@ -53,8 +59,9 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
             val track = ImportedTrack(row.getString("title"), row.artists(), row.duration())
             val candidate = row.optJSONObject("candidate")?.let {
                 val reference = it.getString("reference")
-                if (AudioPicker.hasReadGrant(context, Uri.parse(reference))) {
-                    AudioCandidate(it.getString("title"), it.artists(), it.duration(), AudioOrigin.LOCAL_FILE, reference)
+                val origin = AudioOrigin.valueOf(it.optString("origin", AudioOrigin.LOCAL_FILE.name))
+                if (hasAccess(origin, reference)) {
+                    AudioCandidate(it.getString("title"), it.artists(), it.duration(), origin, reference)
                 } else null
             }
             val decision = when {
@@ -66,13 +73,16 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
         })
     }
 
+    @Synchronized fun restoreCover(): String? = (read(file)?.opt("cover") as? String)
+        ?.takeIf { hasAccess(AudioOrigin.LOCAL_FILE, it) }
+
     /** Store the ID before enqueue so a restart after the durable write can reuse it. */
-    @Synchronized fun reserveSubmission(review: PlaylistReview, proposedId: String): String {
+    @Synchronized fun reserveSubmission(review: PlaylistReview, proposedId: String, cover: String? = null): String {
         requireNotNull(accountKey)
-        val key = playlistSubmissionFingerprint(review, accountKey)
+        val key = playlistSubmissionFingerprint(review, accountKey, cover)
         val existing = read(reservation)
         if (existing?.optString("key") == key) return existing.getString("id")
-        save(review)
+        save(review, cover)
         write(reservation, JSONObject().put("key", key).put("id", proposedId))
         return proposedId
     }
@@ -109,9 +119,9 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
 }
 
 
-internal fun playlistSubmissionFingerprint(review: PlaylistReview, accountKey: String): String {
+internal fun playlistSubmissionFingerprint(review: PlaylistReview, accountKey: String, cover: String? = null): String {
     val snapshot = AudioJob(id = "00000000-0000-0000-0000-000000000000",
-        collection = AudioCollection.from(review), accountKey = accountKey)
+        collection = AudioCollection.from(review, cover), accountKey = accountKey)
     return MessageDigest.getInstance("SHA-256")
         .digest(AudioJobCodec.encode(snapshot).toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it.toInt() and 255) }

@@ -96,7 +96,7 @@ class PlaylistAccountSession(
                 }
                 val found = LocalAudioCatalog(app).inspect(retained).candidates
                 candidates = (candidates + found).distinctBy { it.reference }
-                val refs = candidates.map(AudioCandidate::reference)
+                val refs = candidates.filter { it.origin == AudioOrigin.LOCAL_FILE }.map(AudioCandidate::reference)
                 withContext(Dispatchers.IO) {
                     check(catalog.edit().putString(account, JSONArray(refs).toString()).commit())
                 }
@@ -110,6 +110,29 @@ class PlaylistAccountSession(
                 throw error
             } catch (_: Exception) {
                 notice = "Could not keep access to these audio files."
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    fun addPermittedRecording(title: String, url: String, create: Boolean) {
+        if (importing || title.isBlank() || (create && review.review != null)) return
+        importing = true
+        scope.launch {
+            try {
+                val reference = withContext(Dispatchers.IO) {
+                    app.playlistProcessing.permittedAudio.register(account, listOf(url)).single()
+                }
+                check(app.yoto.processingAccount.value == account)
+                val candidate = AudioCandidate(title, emptyList(), null, AudioOrigin.AUTHORIZED_DOWNLOAD, reference)
+                candidates = (candidates + candidate).distinctBy { it.reference }
+                if (create) review.restore(PlaylistReview(title, listOf(TrackReview(ImportedTrack(title, emptyList(), null), candidate))))
+                notice = "Approved download added. Audio will be fetched when processing starts."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                notice = "Could not add this audio link. Use a permitted public HTTPS recording."
             } finally {
                 importing = false
             }

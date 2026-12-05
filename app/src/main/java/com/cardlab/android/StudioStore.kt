@@ -15,7 +15,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class StudioStore(context: Context) {
-    companion object { private val diskLock=Mutex() }
+    companion object { private val deletedProjects = mutableSetOf<String>()
+        private val diskLock=Mutex() }
     private val app=context.applicationContext
     private val root=File(app.filesDir,"studio").apply{mkdirs()}
     private val projects=File(root,"projects").apply{mkdirs()}
@@ -28,13 +29,32 @@ class StudioStore(context: Context) {
         recoveryNotice="A damaged Studio file was preserved separately. Other designs remain available."
     }
     private fun safeId(id:String):String=UUID.fromString(id).toString()
-    suspend fun save(design:StudioDesign)=diskLock.withLock { withContext(Dispatchers.IO) {
-        val file=AtomicFile(File(projects,safeId(design.id)+".json"))
-        val stream=file.startWrite()
-        try {stream.write(design.json().toString().toByteArray(Charsets.UTF_8));file.finishWrite(stream)}
-        catch(e:Exception){file.failWrite(stream);throw e}
+    private fun projectFile(id: String) = AtomicFile(File(projects, safeId(id) + ".json"))
+
+    private fun writeDesign(design: StudioDesign) {
+        val file = projectFile(design.id)
+        val stream = file.startWrite()
+        try {
+            stream.write(design.json().toString().toByteArray(Charsets.UTF_8))
+            file.finishWrite(stream)
+        } catch (error: Exception) {
+            file.failWrite(stream)
+            throw error
+        }
     }
-    }
+
+    suspend fun save(design: StudioDesign) = diskLock.withLock { withContext(Dispatchers.IO) {
+        if (design.id !in deletedProjects) writeDesign(design)
+    } }
+
+    suspend fun rename(id: String, title: String) = diskLock.withLock { withContext(Dispatchers.IO) {
+        val file = projectFile(id)
+        if (id !in deletedProjects && file.baseFile.exists()) {
+            val current = StudioDesign.read(JSONObject(file.readFully().toString(Charsets.UTF_8)))
+            writeDesign(current.copy(title = title))
+        }
+    } }
+
     suspend fun list():List<StudioDesign> = diskLock.withLock { withContext(Dispatchers.IO) {
         projects.listFiles{f->f.extension=="json"}.orEmpty().sortedByDescending{it.lastModified()}
             .mapNotNull{file->try{StudioDesign.read(JSONObject(AtomicFile(file).readFully().toString(Charsets.UTF_8)))}catch(e:Exception){quarantine(file);null}}
@@ -62,7 +82,8 @@ class StudioStore(context: Context) {
     }
     }
     suspend fun delete(id:String)=diskLock.withLock { withContext(Dispatchers.IO) {
-        AtomicFile(File(projects,safeId(id)+".json")).delete()
+        projectFile(id).delete()
+        deletedProjects.add(id)
     }
     }
     // Only invoke from the library, with no active editor or print export.

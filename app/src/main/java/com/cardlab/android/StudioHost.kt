@@ -41,7 +41,7 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
     var dimensions by remember{mutableStateOf(false)}
     var notice by remember{mutableStateOf("")}
     var rename by remember{mutableStateOf(false)}
-    var canva by remember{mutableStateOf(false)}
+    var canva by rememberSaveable{mutableStateOf(false)}
     var templates by remember{mutableStateOf(false)}
     val images=remember{mutableStateMapOf<String,Bitmap>()}
     fun task(action:suspend ()->Unit){scope.launch{
@@ -208,7 +208,7 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
             StudioProjectLibrary(projects,{editor=StudioEditorState(StudioTemplates.create("New card",null))},
             {editor=StudioEditorState(it)},{p->task{store.save(p.duplicate());projects=store.list()}},
             {p->task{store.delete(p.id);projects=store.list()}},{printing=true},onClose,images,
-            {p,title->task{store.save(p.copy(title=title));projects=store.list();notice="Design renamed"}})
+            {p,title->task{store.rename(p.id,title);projects=store.list();notice="Design renamed"}})
         }
     }
 }

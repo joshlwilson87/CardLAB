@@ -76,10 +76,21 @@ class AudioProcessingEngine(
                 }
                 val gateway = gatewayForAccount(accountKey)
                 check(directory.isDirectory || directory.mkdirs())
+                val preparedSources = mutableMapOf<Pair<AudioOrigin, String>, CloudAudioReceipt>()
+                for (item in job.collection.items) {
+                    val sourceKey = item.source.origin to item.source.reference
+                    if (item.occurrence in job.ready) preparedSources[sourceKey] = job.uploaded.getValue(item.occurrence)
+                }
                 for (item in job.collection.items) {
                     coroutineContext.ensureActive()
                     val key = item.occurrence
                     if (key in job.ready) continue
+                    val sourceKey = item.source.origin to item.source.reference
+                    val prepared = preparedSources[sourceKey]
+                    if (prepared != null) {
+                        checkpoint(job.copy(uploaded = job.uploaded + (key to prepared), ready = job.ready + key))
+                        continue
+                    }
                     var receipt = job.uploaded[key]
                     if (receipt == null) {
                         val input = File(directory, "source-$key")
@@ -113,14 +124,16 @@ class AudioProcessingEngine(
                     stage(AudioStage.TRANSCODING)
                     val ready = gateway.awaitReady(requireNotNull(receipt))
                     checkpoint(job.copy(uploaded = job.uploaded + (key to ready), ready = job.ready + key))
+                    preparedSources[sourceKey] = ready
                 }
                 val tracks = job.collection.items.map {
                     CloudTrack(it.occurrence, it.title, job.uploaded.getValue(it.occurrence))
                 }
                 if (job.playlist == null) {
+                    val cover = job.collection.artwork?.let { gateway.prepareArtwork(it) }
                     stage(AudioStage.PUBLISHING)
                     checkpoint(job.copy(publicationPending = true))
-                    val published = gateway.publish(job.collection.title, tracks, job.collection.artwork, job.target)
+                    val published = gateway.publish(job.collection.title, tracks, cover, job.target)
                     checkpoint(job.copy(playlist = published, publicationPending = false))
                 }
                 stage(AudioStage.VERIFYING)

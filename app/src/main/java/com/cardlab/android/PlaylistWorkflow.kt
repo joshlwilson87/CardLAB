@@ -177,17 +177,21 @@ fun PlaylistWorkflowHost(
     LaunchedEffect(draftStore, session) {
         try {
             if (persistDrafts && review == null && spotifyPlaylist == null) {
-                val restored = withContext(Dispatchers.IO) { draftStore.restore() }
-                if (restored != null && review == null) session.restore(restored)
+                val restored = withContext(Dispatchers.IO) { draftStore.restore() to draftStore.restoreCover() }
+                if (restored.first != null && review == null) {
+                    session.restore(requireNotNull(restored.first))
+                    session.artwork = restored.second
+                }
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = "Saved review could not be restored." }
         finally { draftReady = true }
     }
-    LaunchedEffect(review, draftReady) {
+    LaunchedEffect(review, session.artwork, draftReady) {
         if (draftReady && persistDrafts) {
             val snapshot = review
-            try { withContext(Dispatchers.IO) { if (snapshot == null) draftStore.clear() else draftStore.save(snapshot) } }
+            val cover = session.artwork
+            try { withContext(Dispatchers.IO) { if (snapshot == null) draftStore.clear() else draftStore.save(snapshot, cover) } }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = "Review could not be saved for restart." }
         }
@@ -368,7 +372,7 @@ fun PlaylistWorkflowHost(
                         progress = "Submitting playlist…"
                         val proposed = session.submissionFor(current, session.artwork)
                         val submission = if (draftAccount == null) proposed else withContext(Dispatchers.IO) {
-                            draftStore.reserveSubmission(current, proposed)
+                            draftStore.reserveSubmission(current, proposed, session.artwork)
                         }
                         val id = service.submit(current, session.artwork, submission)
                         session.clear()

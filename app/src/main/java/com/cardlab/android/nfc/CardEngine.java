@@ -85,32 +85,67 @@ public final class CardEngine implements AutoCloseable {
         return message;
     }
 
-    public String inspect() throws IOException {
+    public static final class Inspection {
+        public final boolean blank, legacy, yotoLink, parameterized;
+        public final String contentId, fingerprint, diagnostics;
+
+        private Inspection(boolean blank, boolean legacy, java.net.URI link, byte[] message, String diagnostics) {
+            this.blank = blank;
+            this.legacy = legacy;
+            this.yotoLink = link != null;
+            this.parameterized = link != null && link.getRawQuery() != null;
+            this.contentId = link == null || parameterized ? null : link.getRawPath().substring(1);
+            this.fingerprint = message == null ? null : fingerprint(message);
+            this.diagnostics = diagnostics;
+        }
+    }
+
+    public Inspection inspect() throws IOException {
         byte[] header = read(0);
         byte[] bytes = memory();
         String format = Arrays.equals(Arrays.copyOfRange(header, 12, 16), TagMemory.CC)
                 ? "NFC Forum Type 2" : Arrays.equals(Arrays.copyOfRange(header, 12, 16), new byte[4])
                 ? "Uninitialized" : "Unrecognized";
-        String content;
-        if (MemoryPolicy.blank(bytes)) {
-            content = "Empty";
-        } else if (Arrays.equals(Arrays.copyOfRange(header, 12, 16), TagMemory.CC)
-                && MemoryPolicy.terminatedEmptyNdef(bytes)) {
-            content = "Empty NDEF with remaining bytes after the terminator";
-        } else {
+        boolean blank = MemoryPolicy.blank(bytes) || (format.equals("NFC Forum Type 2")
+                && MemoryPolicy.terminatedEmptyNdef(bytes));
+        java.net.URI link = null;
+        byte[] message = null;
+        if (!blank) {
             try {
-                validate(MemoryPolicy.message(bytes));
-                content = "Supported Yoto link";
+                byte[] candidate = MemoryPolicy.message(bytes);
+                link = validate(candidate);
+                message = candidate;
             } catch (IOException | IllegalArgumentException ignored) {
-                content = "Unsupported card content";
+                // Unsupported records remain inspectable without following their URLs.
             }
         }
         boolean legacy = chip == UltralightProbe.Chip.LEGACY_LAYOUT;
         String access = legacy ? "Read only" : ev1Access();
         String model = legacy ? "Legacy-compatible Ultralight layout (read only)" : "MIFARE Ultralight EV1 (MF0UL11)";
-        return model + "\nUser capacity 48 bytes\nFormat " + format
-                + "\nContent " + content + "\nStatic locks "
-                + (header[10] == 0 && header[11] == 0 ? "Clear" : "Set") + "\nAccess " + access;
+        String diagnostics = model + "\nUser capacity 48 bytes\nFormat " + format
+                + "\nStatic locks " + (header[10] == 0 && header[11] == 0 ? "Clear" : "Set") + "\nAccess " + access;
+        return new Inspection(blank, legacy, link, message, diagnostics);
+    }
+
+    public static String contentId(byte[] message) {
+        if (message == null) return null;
+        try {
+            java.net.URI link = validate(message);
+            return link.getRawQuery() == null ? link.getRawPath().substring(1) : null;
+        } catch (IOException | IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
+    public static String fingerprint(byte[] value) {
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(value);
+            StringBuilder result = new StringBuilder();
+            for (byte item : hash) result.append(String.format(Locale.ROOT, "%02x", item & 255));
+            return result.toString();
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
     }
 
     private String ev1Access() {
@@ -122,7 +157,7 @@ public final class CardEngine implements AutoCloseable {
         }
     }
 
-    private static void validate(byte[] message) throws IOException {
+    private static java.net.URI validate(byte[] message) throws IOException {
         Payload.pack(message);
         NdefRecord[] records;
         try {
@@ -134,7 +169,7 @@ public final class CardEngine implements AutoCloseable {
             throw new IOException("Unsupported card content. Expected a single NDEF URI record.");
         }
         NdefRecord record = records[0];
-        YotoLink.requireSupported(record.getTnf(), record.getType(), record.getPayload());
+        return YotoLink.requireSupported(record.getTnf(), record.getType(), record.getPayload());
     }
 
     private static boolean canReplace(byte[] memory) {
@@ -158,13 +193,27 @@ public final class CardEngine implements AutoCloseable {
             Consumer<CardWrite.Permission> onSnapshot, Consumer<CardWrite.Permission> beforeMutation) throws IOException {
         chip.requireWritable();
         validate(message);
-        CardWrite.Transport transport = new CardWrite.Transport() {
+        return CardWrite.run(transport(), uid, message, protectedSource, allowOverwrite, overwrite, recovery,
+                active, CardEngine::canReplace, onSnapshot, beforeMutation);
+    }
+
+    public CardMaintenance.Result maintain(CardMaintenance.Operation operation, boolean protectedSource,
+            String verifiedFingerprint, CardMaintenance.Permission permission, CardMaintenance.Permission recovery,
+            BooleanSupplier active, Consumer<CardMaintenance.Permission> onSnapshot,
+            Consumer<CardMaintenance.Permission> beforeMutation) throws IOException {
+        chip.requireWritable();
+        return CardMaintenance.run(transport(), uid, operation, protectedSource, permission, recovery, active,
+                memory -> canReplace(memory) && verifiedFingerprint != null
+                    && verifiedFingerprint.equals(fingerprint(MemoryPolicy.message(memory))),
+                onSnapshot, beforeMutation);
+    }
+
+    private CardWrite.Transport transport() {
+        return new CardWrite.Transport() {
             public byte[] read(int page) throws IOException { return CardEngine.this.read(page); }
             public byte[] memory() throws IOException { return CardEngine.this.memory(); }
             public void write(int page, byte[] data) throws IOException { CardEngine.this.write(page, data); }
         };
-        return CardWrite.run(transport, uid, message, protectedSource, allowOverwrite, overwrite, recovery,
-                active, CardEngine::canReplace, onSnapshot, beforeMutation);
     }
 
     @Override public void close() {

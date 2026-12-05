@@ -18,3 +18,7 @@ If creating a new key, run `keytool -genkeypair -keystore cardlab-release.p12 -s
 Set the app's `versionName` to the new version and increment `versionCode`. Update `RELEASE-NOTES.md`, then tag the tested commit `vX.Y.Z` and push the tag. The stable workflow validates the version and builds, lints, signs and verifies the APK. After the first release, it compares the signer and version code with the previous stable APK. The workflow publishes exactly one stable asset named `CardLAB-X.Y.Z.apk`. Debug builds and prereleases are separate from this workflow.
 
 After a successful first publish, the download URL will be [CardLAB-0.1.0.apk](https://github.com/joshlwilson87/CardLAB/releases/download/v0.1.0/CardLAB-0.1.0.apk).
+
+## Signed trial builds
+
+Push a trial-vX.Y.Z tag at a reviewed commit when an Actions-built trial is needed. The signed trial workflow uses the same signing secrets, checks the established certificate, and returns the APK and SHA-256 in a GitHub Actions artifact. The trial tag does not enter the stable release workflow or the in-app updater. Test the signed APK over the previous build before creating a stable version tag. A draft should have its matching APK attached and verified before publication.

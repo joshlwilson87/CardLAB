@@ -59,9 +59,11 @@ internal class YotoAudioGateway(
     override suspend fun upload(file: File, progress: (Long, Long?) -> Unit) = transport.upload(file, progress)
     override suspend fun awaitReady(receipt: CloudAudioReceipt) = transport.awaitReady(receipt)
 
+    override suspend fun prepareArtwork(reference: String) = coverFor(reference)
+
     override suspend fun publish(title: String, tracks: List<CloudTrack>, artwork: String?,
                                  existing: CloudPlaylistReceipt?): CloudPlaylistReceipt {
-        val cover = artwork?.let { coverFor(it) }
+        val cover = artwork
         val payload = YotoAudioPayload.create(title, tracks, cover, existing)
         if (existing != null) {
             val owned = request(base.newBuilder().addPathSegments("content/mine").build()).getJSONArray("cards")

@@ -12,12 +12,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 @Composable
 fun ProductionPlaylistScreen(
     app: CardLabApp,
     model: PlaylistIntegrationModel,
     jobsOnly: Boolean,
+    podcastsOnly: Boolean = false,
+    onPodcastJobs: () -> Unit = {},
     onAuthorize: () -> Unit,
     onExit: () -> Unit,
     onWriteCard: (String) -> Unit,
@@ -51,7 +55,7 @@ fun ProductionPlaylistScreen(
         BackHandler(onBack = onExit)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onExit) { Text("Back to CardLAB") }
-            Text(if (jobsOnly) "Playlist jobs" else "Create a playlist", style = MaterialTheme.typography.headlineMedium)
+            Text(when { jobsOnly -> "Playlist jobs"; podcastsOnly -> "Podcasts"; else -> "Create a playlist" }, style = MaterialTheme.typography.headlineMedium)
             Text("Connect Yoto with permission to create personal playlists.")
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -67,6 +71,8 @@ fun ProductionPlaylistScreen(
                 PlaylistJobsScreen(app.playlistProcessing.jobs, onExit, onWriteCard, onDesignCard,
                     Modifier.weight(1f))
             }
+        } else if (podcastsOnly) {
+            PodcastsScreen(app, owner.account, onExit, onPodcastJobs)
         } else {
             ConnectedPlaylistScreen(app, owner, onExit, onWriteCard, onDesignCard)
         }
@@ -96,6 +102,16 @@ private fun ConnectedPlaylistScreen(
     val playlistPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         owner.addRecordings(it, create = true)
     }
+    var coverError by remember { mutableStateOf<String?>(null) }
+    val chooseCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && session.review != null) {
+            coverError = if (runCatching { AudioPicker.retain(app, uri) }.isSuccess) {
+                session.artwork = uri.toString()
+                null
+            } else "The selected cover could not be opened with persistent access."
+        }
+    }
+    var addPermitted by remember { mutableStateOf(false) }
     val pending by spotify.pendingImport.collectAsState()
     val jobError by app.playlistProcessing.jobs.error.collectAsState()
     Column(Modifier.fillMaxSize()) {
@@ -107,12 +123,40 @@ private fun ConnectedPlaylistScreen(
             }
             OutlinedButton(onClick = { catalogPicker.launch(arrayOf("audio/*")) },
                 enabled = !owner.importing && !session.busy) { Text("Add local recordings") }
+            TextButton(onClick = { addPermitted = true }, enabled = !owner.importing && !session.busy) {
+                Text("Add a permitted audio link")
+            }
+            if (session.review != null) {
+                Row {
+                    TextButton(onClick = { chooseCover.launch(arrayOf("image/png", "image/jpeg")) }, enabled = !session.busy) {
+                        Text(if (session.artwork == null) "Choose cover artwork" else "Replace cover")
+                    }
+                    if (session.artwork != null) TextButton(onClick = { session.artwork = null }, enabled = !session.busy) { Text("Remove cover") }
+                }
+                coverError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
             owner.notice?.let { Text(it) }
         }
         jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (owner.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
         PlaylistFlowScreen(owner.workflow, spotify, app.playlistProcessing.jobs, session,
             onExit, onWriteCard, onDesignCard, Modifier.weight(1f), draftAccount = owner.account)
+    }
+    if (addPermitted) {
+        var title by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf("") }
+        val parsed = url.trim().toHttpUrlOrNull()?.takeIf(::publicDownloadUrl)
+        AlertDialog(onDismissRequest = { addPermitted = false }, title = { Text("Add permitted audio") },
+            text = { Column {
+                OutlinedTextField(title, { title = it.take(250) }, label = { Text("Recording title") }, singleLine = true)
+                OutlinedTextField(url, { url = it.take(4_096) }, label = { Text("HTTPS audio file URL") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Text("Confirm you have permission to download and use this recording in Yoto.")
+            } }, dismissButton = { TextButton(onClick = { addPermitted = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(enabled = title.isNotBlank() && parsed != null, onClick = {
+                addPermitted = false
+                owner.addPermittedRecording(title.trim(), requireNotNull(parsed).toString(), session.review == null)
+            }) { Text("Approve link") } })
     }
     pending?.let { imported ->
         val missing = imported.rows.filter { it.track == null }

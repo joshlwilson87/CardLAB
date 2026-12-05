@@ -7,20 +7,21 @@ import kotlinx.coroutines.launch
 
 /** One instance per application. Cloud authorization and format policy must be
  * supplied by the production host; no permissive fallback or mock gateway. */
-class PlaylistProcessingServices(
+internal class PlaylistProcessingServices(
     context: Context,
     scope: CoroutineScope,
     account: StateFlow<String?>,
-    compatibility: AudioCompatibilityPolicy,
+    preparation: AudioPreparation,
     gatewayForAccount: suspend (String) -> AudioCloudGateway
 ) : AutoCloseable {
     private val app = context.applicationContext
     private val store = PrivateAudioJobStore(app)
+    val permittedAudio = PermittedAudioStore(app)
     private val engine = AudioProcessingEngine(
         store,
         app.noBackupFilesDir.resolve("audio-working"),
-        listOf(LocalAudioAcquisition(app)),
-        AndroidAudioPreparation(compatibility, NativeAacConverter()),
+        listOf(LocalAudioAcquisition(app), ApprovedAudioAcquisition(permittedAudio, account)),
+        preparation,
         { key ->
             check(account.value == key) { "Reconnect the original Yoto account." }
             gatewayForAccount(key)
@@ -28,7 +29,7 @@ class PlaylistProcessingServices(
     )
     val manager = AudioJobManager(store, engine, scope) { account.value == it }
     val jobs = PlaylistJobsAdapter(app, manager, account, scope)
-    val submission = PlaylistSubmissionCoordinator(app, manager, account)
+    val submission = PlaylistSubmissionCoordinator(app, manager, account, permittedAudio)
 
     init {
         scope.launch { account.collect { manager.cancelOtherAccounts(it) } }

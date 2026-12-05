@@ -61,6 +61,7 @@ data class CloudPlaylistReceipt(val reference: String) {
 interface AudioCloudGateway {
     suspend fun upload(file: File, progress: (Long, Long?) -> Unit): CloudAudioReceipt
     suspend fun awaitReady(receipt: CloudAudioReceipt): CloudAudioReceipt
+    suspend fun prepareArtwork(reference: String): String = reference
     suspend fun publish(title: String, tracks: List<CloudTrack>, artwork: String?, existing: CloudPlaylistReceipt?): CloudPlaylistReceipt
     /** A read-only search for a unique persisted result after an ambiguous publication. */
     suspend fun findPublished(title: String, tracks: List<CloudTrack>, target: CloudPlaylistReceipt?): CloudPlaylistReceipt? = null

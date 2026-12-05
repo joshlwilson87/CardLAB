@@ -26,20 +26,20 @@ class CardLabApp : Application(), ImageLoaderFactory {
         }
     }
     // Lazily initialized so ordinary NFC and library use do not require management access.
-    val playlistProcessing by lazy {
-        val inspector = AndroidAudioInspector()
+    internal val playlistProcessing by lazy {
+        val preparation = AndroidAudioPreparation(
+            AudioCompatibilityPolicy { yotoPreparedAudioMime(it) != null }, NativeAacConverter()
+        )
         PlaylistProcessingServices(
             this, scope, yoto.processingAccount,
-            AudioCompatibilityPolicy { yotoPreparedAudioMime(it) != null },
+            preparation,
             { key ->
-                YotoAudioGateway(yoto.managementTokenSupplier(key), { file ->
-                    val mime = inspector.inspect(file).mimeType
-                    when (mime) {
-                        "audio/mpeg" -> "audio/mpeg"
-                        "audio/mp4", "audio/m4a", "audio/x-m4a" -> "audio/mp4"
-                        else -> error("Unsupported prepared audio format.")
+                val token = yoto.managementTokenSupplier(key)
+                YotoAudioGateway(token, { file ->
+                    requireNotNull(yotoPreparedAudioMime(preparation.format(file))) {
+                        "Unsupported prepared audio format."
                     }
-                })
+                }, { reference -> uploadSelectedCover(this, reference, token) })
             }
         )
     }

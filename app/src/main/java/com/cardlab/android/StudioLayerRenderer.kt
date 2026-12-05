@@ -9,7 +9,7 @@ import kotlin.math.*
 
 object StudioLayerRenderer {
     fun draw(canvas: Canvas, design: StudioDesign, images: Map<String, Bitmap>,
-             back: Boolean = false, cuttingBorder: Boolean = true) {
+             back: Boolean = false, cuttingBorder: Boolean = true, editingLayer: String? = null) {
         val d = design.dimensions
         val w = StudioGeometry.points(d.printWidth)
         val h = StudioGeometry.points(d.printHeight)
@@ -28,6 +28,7 @@ object StudioLayerRenderer {
             canvas.drawRect(0f,0f,w,h,paint)
         }
         for(layer in if(back) design.backLayers.orEmpty() else design.layers) {
+            if (layer.id == editingLayer) continue
             val lw=layer.width*w; val lh=layer.height*h
             canvas.save()
             canvas.translate(layer.x*w,layer.y*h)
@@ -62,17 +63,7 @@ object StudioLayerRenderer {
                     }
                 }
                 StudioLayerKind.TEXT -> {
-                    val family=when(layer.font) {
-                        StudioFont.SANS -> "sans-serif"
-                        StudioFont.SERIF -> "serif"
-                        StudioFont.MONOSPACE -> "monospace"
-                        StudioFont.CONDENSED -> "sans-serif-condensed"
-                        StudioFont.ROUNDED -> "sans-serif-medium"
-                        StudioFont.LIGHT -> "sans-serif-light"
-                        StudioFont.BLACK -> "sans-serif-black"
-                        StudioFont.HANDWRITTEN -> "casual"
-                        StudioFont.DISPLAY -> "serif-monospace"
-                    }
+                    val family = layer.font.androidFamily()
                     val style=when {
                         layer.bold && layer.italic -> Typeface.BOLD_ITALIC
                         layer.bold -> Typeface.BOLD
@@ -102,4 +93,16 @@ object StudioLayerRenderer {
             color=Color.BLACK;this.style=Paint.Style.STROKE;strokeWidth=.6f
         })
     }
+}
+
+internal fun StudioFont.androidFamily(): String = when (this) {
+    StudioFont.SANS -> "sans-serif"
+    StudioFont.SERIF -> "serif"
+    StudioFont.MONOSPACE -> "monospace"
+    StudioFont.CONDENSED -> "sans-serif-condensed"
+    StudioFont.ROUNDED -> "sans-serif-medium"
+    StudioFont.LIGHT -> "sans-serif-light"
+    StudioFont.BLACK -> "sans-serif-black"
+    StudioFont.HANDWRITTEN -> "casual"
+    StudioFont.DISPLAY -> "serif-monospace"
 }

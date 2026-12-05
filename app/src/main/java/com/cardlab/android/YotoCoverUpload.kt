@@ -53,3 +53,24 @@ internal class YotoCoverUpload(private val token: suspend () -> String) {
         }
     }
 }
+
+internal suspend fun uploadSelectedCover(context: android.content.Context, reference: String,
+                                        token: suspend () -> String): String =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val uri = android.net.Uri.parse(reference)
+        if (!AudioPicker.hasReadGrant(context, uri)) throw MissingAudioGrant()
+        val directory = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "yoto-cover-").toFile()
+        try {
+            val image = directory.resolve("image")
+            requireNotNull(context.contentResolver.openInputStream(uri)).use {
+                copyBounded(it, image, 10L * 1024 * 1024, null) { _, _ -> }
+            }
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(image.absolutePath, bounds)
+            require(bounds.outWidth in 1..8_000 && bounds.outHeight in 1..8_000 &&
+                bounds.outWidth.toLong() * bounds.outHeight <= 25_000_000)
+            YotoCoverUpload(token).upload(image, requireNotNull(bounds.outMimeType))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }

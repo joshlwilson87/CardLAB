@@ -5,6 +5,7 @@ import android.nfc.Tag
 import android.content.Intent
 import android.provider.Settings
 import com.cardlab.android.nfc.CardEngine
+import com.cardlab.android.nfc.CardMaintenance
 import com.cardlab.android.nfc.Payload
 import java.util.concurrent.atomic.AtomicInteger
 import androidx.activity.viewModels
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
  private var confirmDirect by mutableStateOf(false)
  private val adapter by lazy { NfcAdapter.getDefaultAdapter(this) }
  private val protectedCards by lazy { getSharedPreferences("protected_cards", MODE_PRIVATE) }
+ private val genericCards by lazy { getSharedPreferences("verified_generic_cards", MODE_PRIVATE) }
  private val historyPrefs by lazy { getSharedPreferences("write_history", MODE_PRIVATE) }
  private val generation = AtomicInteger()
  private var foreground = false
@@ -68,7 +70,7 @@ class MainActivity : ComponentActivity() {
   val rows = JSONArray()
   scan.history.forEach {
    rows.put(JSONObject().put("title", it.title).put("id", it.id ?: JSONObject.NULL)
-    .put("time", it.time).put("method", it.method))
+    .put("time", it.time).put("method", it.method).put("payloadFingerprint", it.payloadFingerprint))
   }
   historyPrefs.edit().putString("entries", rows.toString()).apply()
  }
@@ -79,7 +81,7 @@ class MainActivity : ComponentActivity() {
    (0 until rows.length()).map {
     val row = rows.getJSONObject(it)
     WriteEntry(row.getString("title"), if (row.isNull("id")) null else row.getString("id"),
-     row.getLong("time"), row.getString("method"))
+     row.getLong("time"), row.getString("method"), row.opt("payloadFingerprint") as? String)
    }
   }.getOrDefault(emptyList())
  }
@@ -92,6 +94,8 @@ class MainActivity : ComponentActivity() {
   scan.title = when (mode) {
    "source" -> "Personal Yoto card"
    "inspect" -> "Read only"
+   "format" -> "Format a blank card"
+   "erase" -> "Erase a CardLAB-written card"
    else -> selected?.title ?: "Personal MYO playlist"
   }
   scan.method = if (mode == "source") "Donor copy" else "Experimental direct"
@@ -99,6 +103,8 @@ class MainActivity : ComponentActivity() {
   scan.status = when (mode) {
    "source" -> "Scan a card linked to your personal Yoto content."
    "inspect" -> "Scan a supported card."
+   "format" -> "Scan a blank generic card to check compatibility."
+   "erase" -> "Scan a generic card previously written by CardLAB."
    else -> "Scan a blank generic card. Initializing a blank card permanently sets its format bits."
   }
   enableReader()
@@ -112,9 +118,13 @@ class MainActivity : ComponentActivity() {
   scan.overwrite = null
   scan.offer = null
   scan.recovery.set(null)
+  scan.maintenanceOffer = null
+  scan.maintenancePermission = null
+  scan.maintenanceRecovery.set(null)
   scan.verified = false
   scan.retryRequired = false
-  scan.diagnostics = null
+  scan.inspection = null
+  scan.lookingUpContent = false
   scan.written.clear()
   scan.count = 0
   adapter?.disableReaderMode(this)
@@ -144,39 +154,69 @@ class MainActivity : ComponentActivity() {
   val allowedOverwrite = scan.overwrite
   scan.overwrite = null
   val recovery = scan.recovery.get()
+  val maintenancePermission = scan.maintenancePermission
+  val maintenanceRecovery = scan.maintenanceRecovery.get()
   val written = scan.written.toSet()
 
   app.scope.launch {
    var overwriteOffer: CardWrite.Permission? = null
+   var maintenanceOffer: CardMaintenance.Permission? = null
+   var mutated = recovery != null
    try {
     val outcome = withContext(Dispatchers.IO) {
-     CardEngine(tag, mode == "write").use { card ->
+     CardEngine(tag, mode in setOf("write", "format", "erase")).use { card ->
       when (mode) {
        "source" -> {
         val source = card.source()
         check(protectedCards.edit().putBoolean(card.uid, true).commit()) { "Could not protect this source card." }
         source
        }
-       "inspect" -> card.inspect()
+       "inspect" -> card.inspect().let { details ->
+        ScannedContent(details, knownGeneric = details.fingerprint != null &&
+         genericCards.getString(card.uid, null) == details.fingerprint)
+       }
+       "format", "erase" -> {
+        val operation = if (mode == "format") CardMaintenance.Operation.FORMAT else CardMaintenance.Operation.ERASE
+        val result = card.maintain(operation, protectedCards.getBoolean(card.uid, false),
+         genericCards.getString(card.uid, null), maintenancePermission, maintenanceRecovery,
+         { epoch == generation.get() }, { maintenanceOffer = it }, { scan.maintenanceRecovery.set(it) })
+        if (result == CardMaintenance.Result.VERIFIED && mode == "erase") genericCards.edit().remove(card.uid).apply()
+        result
+       }
        "write" -> {
         check(card.uid !in written) { "Already verified in this session. Present a different card." }
         val result = card.writeVerified(requireNotNull(bytes),
          protectedCards.getBoolean(card.uid, false), donorsOnlyOverwrite, allowedOverwrite, recovery,
-         { epoch == generation.get() }, { overwriteOffer = it }, { scan.recovery.set(it) })
-        if (result == CardWrite.Result.VERIFIED) card.uid else null
+         { epoch == generation.get() }, { overwriteOffer = it }, { mutated = true; scan.recovery.set(it) })
+        if (result == CardWrite.Result.VERIFIED) {
+         if (mutated) genericCards.edit().putString(card.uid, CardEngine.fingerprint(bytes)).apply()
+         card.uid
+        } else null
        }
        else -> error("Scan is not armed.")
       }
      }
     }
     when {
+     outcome == CardMaintenance.Result.VERIFIED && epoch == generation.get() -> {
+      scan.maintenanceRecovery.set(null)
+      scan.maintenancePermission = null
+      scan.verified = true
+      scan.status = if (mode == "format") "Blank generic card formatted and verified." else "Content erased and empty memory verified."
+     }
+     maintenanceOffer != null && epoch == generation.get() -> {
+      generation.incrementAndGet()
+      scan.maintenanceOffer = maintenanceOffer
+      scan.status = "Compatible generic card detected. No changes made."
+     }
      mode == "write" && outcome is String -> {
       scan.recovery.set(null)
       scan.verified = true
       scan.status = "Card memory verified. Test playback separately on your Yoto."
       if (scan.written.add(outcome)) {
        scan.count = scan.written.size
-       saveHistory(listOf(WriteEntry(scan.title, scan.playlistId, System.currentTimeMillis(), scan.method)) + scan.history)
+       val fingerprint = if (scan.playlistId != null && CardEngine.contentId(bytes) == scan.playlistId) CardEngine.fingerprint(bytes) else null
+       saveHistory(listOf(WriteEntry(scan.title, scan.playlistId, System.currentTimeMillis(), scan.method, fingerprint)) + scan.history)
       }
       }
      epoch == generation.get() && mode == "source" -> {
@@ -187,8 +227,28 @@ class MainActivity : ComponentActivity() {
       scan.status = "Take the source card away from the phone before continuing."
      }
      epoch == generation.get() && mode == "inspect" -> {
-      scan.diagnostics = outcome as String
+      val inspected = (outcome as ScannedContent).withLocalData(client.library.value, scan.history)
+      scan.inspection = inspected
       scan.status = "Read complete."
+      val id = inspected.card.contentId
+      if (id != null && client.connected.value) {
+       scan.lookingUpContent = true
+       lifecycleScope.launch {
+        try {
+         val metadata = client.scannedMetadata(id)
+         if (epoch == generation.get() && metadata != null) {
+          scan.inspection = inspected.copy(playlist = metadata.playlist, chapters = metadata.chapters,
+           cached = false, source = "Exact content ID verified by Yoto")
+         }
+        } catch (cancelled: CancellationException) {
+         throw cancelled
+        } catch (_: Exception) {
+         // Preserve the local result when lookup fails or access is denied.
+        } finally {
+         if (epoch == generation.get()) scan.lookingUpContent = false
+        }
+       }
+      }
       }
      epoch == generation.get() && overwriteOffer != null -> {
       generation.incrementAndGet()
@@ -198,7 +258,11 @@ class MainActivity : ComponentActivity() {
       }
     }
    } catch (error: Exception) {
-    if (scan.recovery.get() != null) {
+    if (scan.maintenanceRecovery.get() != null) {
+     scan.status = "Maintenance incomplete. Remove the card, then retry with the same card."
+     scan.retryRequired = true
+     generation.incrementAndGet()
+    } else if (scan.recovery.get() != null) {
      scan.status = "Write incomplete. Remove the card, then retry with the same card to recover it."
      scan.retryRequired = true
      generation.incrementAndGet()
@@ -276,7 +340,7 @@ class MainActivity : ComponentActivity() {
    task {
     app.scope.async { runCatching { client.finishLogin(data) } }.await().getOrThrow()
     try {
-     if (page == "Create" || page == "Jobs") app.preparePlaylistProcessing()
+     if (page in setOf("Create", "Jobs", "Podcasts")) app.preparePlaylistProcessing()
     } finally {
      try { client.refreshLibrary() }
      catch (cancelled: CancellationException) { throw cancelled }
@@ -394,8 +458,16 @@ class MainActivity : ComponentActivity() {
    BackHandler(scan.mode.isNotEmpty() || selected != null) {
     if (scan.mode.isNotEmpty()) finish("Home") else closeDetail()
    }
-   if(scan.mode.isNotEmpty()) {
-    ScanPanel(scan.mode,scan.title,scan.status,scan.busy,scan.verified,scan.diagnostics,scan.count,adapter!=null,nfcEnabled,scan.retryRequired,
+   val identified = scan.inspection
+   if (scan.mode == "inspect" && identified != null) {
+    ReadCardResult(identified, scan.lookingUpContent, client.connected.value,
+     onView = { identified.playlist?.let { stopScan(); navigate("Library"); selected = it } },
+     onCopy = { stopScan(); selected = identified.playlist?.takeIf { identified.libraryMatch }; confirmDonor = true },
+     onWrite = { finish("Library") },
+     onDesign = { identified.playlist?.let { stopScan(); startStudio(it) } },
+     onAgain = { arm("inspect") }, onExit = { finish("Home") })
+   } else if(scan.mode.isNotEmpty()) {
+    ScanPanel(scan.mode,scan.title,scan.status,scan.busy,scan.verified,null,scan.count,adapter!=null,nfcEnabled,scan.retryRequired,
      {startActivity(Intent(Settings.ACTION_NFC_SETTINGS))},
      {
       if (scan.awaitingDestination && !scan.busy && scan.payload != null) {
@@ -405,7 +477,7 @@ class MainActivity : ComponentActivity() {
       }
      },
      {
-      scan.status = if (scan.recovery.get() != null) "Present the same card to recover the write."
+      scan.status = if (scan.recovery.get() != null || scan.maintenanceRecovery.get() != null) "Present the same card to recover the operation."
        else "Present a card and hold it in place until the scan finishes."
       scan.retryRequired = false
      },
@@ -421,15 +493,21 @@ class MainActivity : ComponentActivity() {
        ActionTile("Create a playlist","Import and review your own audio",Mint,{navigate("Create")},Modifier.fillMaxWidth())
        ActionTile("Make a card","Choose a personal MYO playlist",Butter,{navigate("Library")},Modifier.fillMaxWidth())
        ActionTile("Copy a card","Use a linked original",Coral,{selected=null;confirmDonor=true},Modifier.fillMaxWidth())
-       ActionTile("Read a card","Inspect a supported NFC link",Mint,{selected=null;arm("inspect")},Modifier.fillMaxWidth())
+       ActionTile("Read a card","Identify Yoto content or inspect an NFC card",Mint,{selected=null;arm("inspect")},Modifier.fillMaxWidth())
+       ActionTile("Podcasts","Save episodes and sync a MYO playlist",Mint,{navigate("Podcasts")},Modifier.fillMaxWidth())
        ActionTile("Card Studio","Design and print card stickers",Butter,{startStudio(null)},Modifier.fillMaxWidth())
+       OutlinedButton(onClick={navigate("Card management")},modifier=Modifier.fillMaxWidth()){Text("Card management")}
        OutlinedButton(onClick={navigate("Jobs")},modifier=Modifier.fillMaxWidth()){Text("Playlist jobs")}
        Text("Recent history",style=MaterialTheme.typography.titleLarge)
        if(scan.history.isEmpty()) Text("No verified writes yet.") else scan.history.take(3).forEach { HistoryRow(it) }
       }
-      "Create", "Jobs" -> ProductionPlaylistScreen(app, playlistIntegration, jobsOnly = page == "Jobs",
+      "Create", "Jobs", "Podcasts" -> ProductionPlaylistScreen(app, playlistIntegration, jobsOnly = page == "Jobs",
+       podcastsOnly = page == "Podcasts",
+       onPodcastJobs = { playlistIntegration.returnPage = "Podcasts"; navigate("Jobs") },
        onAuthorize = { startLogin(true) },
-       onExit = { navigate("Home") },
+       onExit = { if (page == "Jobs" && playlistIntegration.returnPage == "Podcasts") {
+        playlistIntegration.returnPage = "Create"; navigate("Podcasts")
+       } else navigate("Home") },
        onWriteCard = { openVerifiedPlaylist(it, false) },
        onDesignCard = { openVerifiedPlaylist(it, true) })
       "Library" -> if(selected==null) {
@@ -457,6 +535,14 @@ class MainActivity : ComponentActivity() {
        }
        OutlinedButton(onClick={confirmDonor=true},modifier=Modifier.fillMaxWidth()){Text("Use linked donor")}
       } }
+      "Card management" -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(12.dp)) {
+       Text("Card management", style=MaterialTheme.typography.headlineMedium)
+       Text("Use compatible generic NFC cards. Each operation checks the card again after confirmation.")
+       Button(onClick={arm("format")},modifier=Modifier.fillMaxWidth()){Text("Format blank card")}
+       OutlinedButton(onClick={arm("erase")},modifier=Modifier.fillMaxWidth()){Text("Erase CardLAB-written card")}
+       Text("Erase is available for cards verified by this build after writing. Existing links can also be replaced through the copy workflow.")
+       TextButton(onClick={navigate("Home")}){Text("Back")}
+      }
       "History" -> Column(Modifier.fillMaxSize()) {
        Text("History",style=MaterialTheme.typography.headlineMedium)
        TextButton(onClick={clear=true},enabled=scan.history.isNotEmpty()){Text("Clear history")}
@@ -497,6 +583,20 @@ class MainActivity : ComponentActivity() {
      .onFailure { message=it.message ?: "Unsupported link." } }
    }){Text("Try on a blank card")}},
    dismissButton={TextButton(onClick={confirmDirect=false}){Text("Cancel")}})
+  scan.maintenanceOffer?.let { permission ->
+   val formatting = scan.mode == "format"
+   fun cancelMaintenance() { scan.maintenanceOffer = null; scan.maintenancePermission = null; scan.retryRequired = true }
+   AlertDialog(onDismissRequest={cancelMaintenance()},
+    title={Text(if (formatting) "Format this blank card?" else "Erase this card?")},
+    text={Text(if (formatting) "Formatting permanently sets this generic card’s NFC format bits."
+     else "This permanently removes the current link from this specific generic card.")},
+    confirmButton={TextButton(onClick={
+     scan.maintenancePermission = permission
+     scan.maintenanceOffer = null
+     scan.status = "Remove the card, then present the same card to continue."
+    }){Text(if (formatting) "Confirm format" else "Confirm erase")}},
+    dismissButton={TextButton(onClick={cancelMaintenance()}){Text("Cancel")}})
+  }
   scan.offer?.let { permission ->
    fun decline() { scan.offer=null; scan.overwrite=null; scan.status="Present a different generic card." }
    val cleared = permission.isClearedNdef

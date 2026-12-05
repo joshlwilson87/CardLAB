@@ -80,7 +80,9 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         }
         counts.entries.sortedByDescending{it.value}.take(8).map{it.key}
     }
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(scroll).padding(12.dp),
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding().padding(8.dp)) {
+    val availableHeight = maxHeight
+    Column(Modifier.fillMaxSize(),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             TextButton(onClick=onClose){Text("Back")}
@@ -95,9 +97,8 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         }
         val density = LocalDensity.current
         val ratio = (design.dimensions.printWidth / design.dimensions.printHeight).toFloat()
-        val ime = with(density) { WindowInsets.ime.getBottom(this).toDp() }
-        val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-        val canvasWidth = if (ime > 0.dp) ((screen - 155.dp) * ratio).coerceIn(105.dp, 240.dp) else 260.dp
+        val canvasHeight = if (textLayer != null) (availableHeight - 160.dp).coerceAtLeast(24.dp) else (availableHeight * .48f).coerceAtMost((availableHeight - 145.dp).coerceAtLeast(24.dp))
+        val canvasWidth = (canvasHeight * ratio).coerceAtMost(260.dp)
         Box(Modifier.fillMaxWidth(), contentAlignment=androidx.compose.ui.Alignment.Center) {
           BoxWithConstraints(Modifier.widthIn(max=canvasWidth).fillMaxWidth().aspectRatio(ratio)
               .clipToBounds().background(Color.White)) {
@@ -200,6 +201,8 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             TextButton(onClick=::finishText, modifier=Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally)) { Text("Done editing") }
             return@Column
         }
+        HorizontalDivider()
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Tap to select; double tap text to edit. Drag, pinch or twist to transform.",style=MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
             OutlinedButton(modifier=Modifier.weight(1f),onClick={state.add(StudioLayerKind.TEXT);panel="Style";editText(state.selectedId)}){Text("+ Text")}
@@ -283,6 +286,8 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         }
         }
         Button(onClick={onQueue(state.design,state.back)},modifier=Modifier.fillMaxWidth()){Text("Add this side to print queue")}
+        }
+    }
     }
 }
 @Composable private fun StudioSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,change:(Float)->Unit){

@@ -36,8 +36,8 @@ private val Dark = darkColorScheme(primary=Butter,onPrimary=Ink,primaryContainer
   }
  }
 }
-@Composable fun ActionTile(title:String, subtitle:String, color:Color, onClick:()->Unit, modifier:Modifier=Modifier) {
+@Composable fun ActionTile(title:String, subtitle:String, color:Color, onClick:()->Unit, modifier:Modifier=Modifier, compact:Boolean=false) {
  Card(onClick=onClick,modifier=modifier,colors=CardDefaults.cardColors(containerColor=color,contentColor=Ink),shape=RoundedCornerShape(24.dp)) {
-  Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) { Text(title,style=MaterialTheme.typography.titleLarge); Text(subtitle,style=MaterialTheme.typography.bodyMedium) }
+  Column(Modifier.padding(if(compact) 14.dp else 20.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) { Text(title,style=if(compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge); Text(subtitle,style=if(compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium) }
  }
 }

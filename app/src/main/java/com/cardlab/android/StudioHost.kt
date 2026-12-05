@@ -96,7 +96,14 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
         val target=importTarget;importTarget=null
-        if(uri!=null && target!=null)task{val ref=store.importImage(uri);if(editor===target.first && target.first.back==target.second)target.first.add(StudioLayerKind.IMAGE,ref)else notice="Image import cancelled: project changed"}
+        if(uri!=null && target!=null)task{
+            val ref=store.importImage(uri)
+            val bitmap=requireNotNull(store.loadLocal(ref,1024)){"Cannot read imported artwork"}
+            val aspect=try{bitmap.width.toDouble()/bitmap.height}finally{bitmap.recycle()}
+            if(editor===target.first && target.first.back==target.second)
+                target.first.add(StudioLayerKind.IMAGE,ref,aspect)
+            else notice="Image import cancelled: project changed"
+        }
     }
     fun back(){when{cleaning||busy->Unit;printing->printing=false;editor!=null->closeEditor();else->onClose()}}
     BackHandler{back()}

@@ -1,8 +1,12 @@
 package com.cardlab.android
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -15,24 +19,54 @@ import java.io.IOException
 class CanvaGateway(endpoint:String,private val session:()->String,private val http:OkHttpClient=OkHttpClient.Builder().callTimeout(45, java.util.concurrent.TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()){
     private val base=endpoint.toHttpUrl().also{require(it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query==null && it.fragment==null)}
     data class Design(val id:String,val editUrl:String)
-    private suspend fun call(vararg segments:String,body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
+    private suspend fun <T> execute(request: Request, read: (Response) -> T): T =
+        suspendCancellableCoroutine { continuation ->
+            val call = http.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, error: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(IOException("Could not reach Canva gateway"))
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val value = response.use { read(it) }
+                        if (continuation.isActive) continuation.resume(value)
+                    } catch (error: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(error)
+                    }
+                }
+            })
+        }
+    private suspend fun call(vararg segments:String,body:JSONObject?=null):JSONObject {
         val url=base.newBuilder().apply{segments.forEach{addPathSegment(it)}}.build()
         val token=session();require(token.isNotBlank())
         val request=Request.Builder().url(url).header("Authorization","Bearer "+token).apply{
             if(body!=null)post(body.toString().toRequestBody("application/json".toMediaType()))
         }.build()
-        http.newCall(request).execute().use{r->
-            if(!r.isSuccessful)throw IOException("Canva gateway HTTP "+r.code)
+        return execute(request){r->
+            if(!r.isSuccessful)throw CanvaGatewayError(r.code)
             val source=r.body?.source() ?: throw IOException("Empty gateway response")
             if(source.request(262145))throw IOException("Gateway response too large")
             JSONObject(source.readUtf8())
         }
     }
-    suspend fun beginAuthorization():String{
-        val url=call("oauth","begin",body=JSONObject()).getString("url").toHttpUrl()
+    data class Authorization(val url: String, val automatic: Boolean)
+    suspend fun beginAuthorization(attempt: String): Authorization {
+        val result = call("oauth", "begin", body = JSONObject().put("attempt", attempt))
+        val url = result.getString("url").toHttpUrl()
         require(url.isHttps && url.host=="www.canva.com" && url.username.isEmpty() && url.password.isEmpty() && url.encodedPath=="/api/oauth/authorize")
-        return url.toString()
+        return Authorization(url.toString(), result.optBoolean("automatic"))
     }
+
+    suspend fun claimAuthorization(attempt: String): Boolean =
+        call("oauth", "claim", body = JSONObject().put("attempt", attempt)).getBoolean("connected")
+
+    suspend fun connected(): Boolean? = try {
+        call("session", "status").getBoolean("connected")
+    } catch (error: CanvaGatewayError) {
+        if (error.code == 404) null else throw error
+    }
+
     suspend fun completeAuthorization(ticket:String){
         require(ticket.matches(Regex("[A-Za-z0-9_-]{43}"))){"Invalid connection ticket"}
         check(call("oauth","complete",body=JSONObject().put("ticket",ticket)).getBoolean("connected"))
@@ -44,12 +78,12 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
         require(url.isHttps && (url.host=="canva.com" || url.host.endsWith(".canva.com")) && url.username.isEmpty() && url.password.isEmpty())
         return Design(result.getString("id"),url.toString())
     }
-    suspend fun download(downloadId:String,dimensions:CardDimensions):ByteArray=withContext(Dispatchers.IO){
+    suspend fun download(downloadId:String,dimensions:CardDimensions):ByteArray {
         val url=base.newBuilder().addPathSegment("downloads").addPathSegment(downloadId).build()
         val token=session();require(token.isNotBlank())
         val request=Request.Builder().url(url).header("Authorization","Bearer "+token).build()
-        http.newCall(request).execute().use{r->
-            if(!r.isSuccessful)throw IOException("Artwork download HTTP "+r.code)
+        return execute(request){r->
+            if(!r.isSuccessful)throw CanvaGatewayError(r.code)
             val body=r.body ?: throw IOException("Empty artwork")
             if(body.contentType()?.let{it.type=="image" && it.subtype=="png"}!=true)throw IOException("Expected PNG artwork")
             val source=body.source()
@@ -81,3 +115,5 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
 }
 
 internal class CanvaExportFailed : IOException("Canva export failed")
+
+internal class CanvaGatewayError(val code: Int) : IOException("Canva gateway request rejected")

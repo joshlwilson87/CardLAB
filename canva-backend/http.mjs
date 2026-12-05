@@ -12,13 +12,24 @@ export function handler({sessions,oauth,designs,store,download,clock=Date.now}){
       const url=new URL(req.url,'https://localhost'),path=url.pathname,method=req.method;
       if(method==='GET'&&path==='/oauth/callback'){
         const ticket=await oauth.callback(url.searchParams.get('state'),url.searchParams.get('code'));
-        // Manual transfer avoids exposing tickets to an unverified app-link handler.
-        return json(res,200,{ticket});
+        if(ticket)return json(res,200,{ticket});
+        res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
+        return res.end('Authorization received. Return to CardLAB to finish connecting Canva.');
       }
       const owner=await sessions.authenticate(req.headers.authorization);
       if(!owner)return json(res,401,{error:'Authentication required'});
       const session=digest(req.headers.authorization);
-      if(method==='POST'&&path==='/oauth/begin')return json(res,200,{url:await oauth.begin(owner,session)});
+      if(method==='POST'&&path==='/oauth/begin'){
+        const attempt=req.headers['content-type'] ? (await body(req)).attempt??null : null;
+        return json(res,200,{url:await oauth.begin(owner,session,attempt),automatic:attempt!==null});
+      }
+      if(method==='POST'&&path==='/oauth/claim')return json(res,200,await oauth.claim(owner,session,(await body(req)).attempt));
+      if(method==='GET'&&path==='/session/status'){
+        const credential=await store.get('credentials:'+owner);
+        const info=await sessions.maintain(req.headers.authorization);
+        if(!info)return json(res,401,{error:'Authentication required'});
+        return json(res,200,{connected:!!credential,expires:info.expires});
+      }
       if(method==='POST'&&path==='/oauth/complete')return json(res,200,await oauth.complete(owner,session,(await body(req)).ticket));
       if(method==='POST'&&path==='/designs')return json(res,201,await designs.create(owner,await body(req)));
       let match=/^\/designs\/([A-Za-z0-9_-]{43})\/exports$/.exec(path);

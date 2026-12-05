@@ -30,3 +30,15 @@ Run a single service process; distributed token rotation and coordination are no
 Session issuance is deliberately not exposed over HTTP. On the trusted gateway host, run `node canva-backend/session-cli.mjs issue OWNER HOURS` with CARDLAB_DATABASE set. HOURS defaults to 1 and may be 1–168. Use a stable owner identifier when replacing an expired session to retain existing design associations. Transfer the printed bearer token privately to Android; never log or share it. To revoke, run `node canva-backend/session-cli.mjs revoke` and supply the token on stdin. Longer sessions increase exposure if stolen. Automatic renewal and public account registration are not implemented.
 OAuth callback currently returns a manual exchange ticket; verified Android app links are future work.
 Do not expose publicly until operator provisioning, proxy security and live Canva compatibility have been verified.
+
+### Connect a v0.1.7 phone
+
+Deploy this version on your HTTPS gateway. Keep the SQLite database and encryption key on persistent private storage. Configure the Canva client ID, secret, export host allowlist and exact HTTPS callback as described above.
+
+On the gateway host, run the following under the same database configuration, replacing the owner and URL. Keep the printed profile private. It contains a bearer credential.
+
+~~~sh
+node canva-backend/session-cli.mjs profile OWNER 24 https://your-gateway.example
+~~~
+
+In Card Studio, select the desired face, open Canva, expand Connected Canva settings, paste the profile, and select Import profile. Select Connect Canva, authorize in the browser, and return to CardLAB. The phone claims the browser callback with the same gateway session. Older gateway versions can still use a manually transferred ticket. Profile sessions renew during use within a 30-day hard limit and must be replaced if they expire. Operators can revoke a profile session using the existing revoke command. Manual PNG import is available without a gateway.

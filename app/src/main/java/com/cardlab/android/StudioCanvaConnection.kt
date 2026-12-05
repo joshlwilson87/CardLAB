@@ -15,6 +15,22 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 class StudioCanvaConnection(context:Context){
     data class Settings(val endpoint:String,val session:String)
+
+    companion object {
+        internal fun importProfile(profile: String): Settings {
+            require(profile.length <= 4096)
+            val json = JSONObject(profile)
+            return validate(Settings(json.getString("endpoint"), json.getString("session")))
+        }
+
+        private fun validate(settings: Settings): Settings {
+            val url = settings.endpoint.toHttpUrl()
+            require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null)
+            require(settings.session.matches(Regex("[A-Za-z0-9_-]{43}")))
+            return settings.copy(endpoint = url.toString())
+        }
+    }
+    private val appContext = context.applicationContext
     private val file=AtomicFile(File(context.noBackupFilesDir,"studio-canva-connection"))
     private val alias="cardlab.studio.canva.connection.v1"
     private fun key():SecretKey{
@@ -26,12 +42,10 @@ class StudioCanvaConnection(context:Context){
         }
     }
     fun save(settings:Settings){
-        val url=settings.endpoint.toHttpUrl()
-        require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.query==null && url.fragment==null)
-        require(settings.session.matches(Regex("[A-Za-z0-9_-]{43}")))
+        val validated = validate(settings)
         val cipher=Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE,key())
-        val bytes=cipher.doFinal(JSONObject().put("endpoint",url.toString()).put("session",settings.session).toString().toByteArray(Charsets.UTF_8))
+        val bytes=cipher.doFinal(JSONObject().put("endpoint",validated.endpoint).put("session",validated.session).toString().toByteArray(Charsets.UTF_8))
         require(cipher.iv.size==12)
         val out=file.startWrite()
         try{out.write(cipher.iv);out.write(bytes);file.finishWrite(out)}catch(e:Exception){file.failWrite(out);throw e}
@@ -46,4 +60,9 @@ class StudioCanvaConnection(context:Context){
         return Settings(data.getString("endpoint"),data.getString("session"))
     }
     fun clear(){file.delete()}
+
+    internal fun exportCheckpoint(settings: Settings, designId: String): SessionStore {
+        val key = opaqueAudioId(settings.endpoint + "\n" + settings.session + "\n" + designId)
+        return SessionStore(appContext, "canva_export_$key")
+    }
 }

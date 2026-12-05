@@ -36,3 +36,18 @@ test('expired authorization and exchange are rejected',async t=>{
   const ticket=await flow.callback(state,'code');
   advance();await assert.rejects(flow.complete('owner','session',ticket));
 });
+test('browser callback is claimed only by its originating session and retry is idempotent',async t=>{
+  const {flow,store}=setup(t);
+  const attempt='A'.repeat(43);
+  const state=new URL(await flow.begin('owner','session',attempt)).searchParams.get('state');
+  assert.deepEqual(await flow.claim('owner','session',attempt),{connected:false});
+  assert.equal(await flow.callback(state,'code'),null);
+  assert.deepEqual(await flow.claim('owner','different',attempt),{connected:false});
+  assert.deepEqual(await flow.claim('other','session',attempt),{connected:false});
+  assert.deepEqual(await flow.claim('owner','session',attempt),{connected:true});
+  const saved=await store.get('credentials:owner');
+  await store.put('credentials:owner',{envelope:'replacement'});
+  assert.deepEqual(await flow.claim('owner','session',attempt),{connected:true});
+  assert.deepEqual(await store.get('credentials:owner'),{envelope:'replacement'});
+  assert.notEqual(saved.envelope,'replacement');
+});

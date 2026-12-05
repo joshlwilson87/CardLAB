@@ -309,6 +309,7 @@ class MainActivity : ComponentActivity() {
   enableReader()
  }
  override fun onPause() {
+  scan.lookingUpContent = false
   foreground = false
   generation.incrementAndGet()
   adapter?.disableReaderMode(this)
@@ -460,7 +461,7 @@ class MainActivity : ComponentActivity() {
    }
    val identified = scan.inspection
    if (scan.mode == "inspect" && identified != null) {
-    ReadCardResult(identified, scan.lookingUpContent, client.connected.value,
+    ReadCardResult(identified, scan.lookingUpContent, connected,
      onView = { identified.playlist?.let { stopScan(); navigate("Library"); selected = it } },
      onCopy = { stopScan(); selected = identified.playlist?.takeIf { identified.libraryMatch }; confirmDonor = true },
      onWrite = { finish("Library") },

@@ -486,17 +486,26 @@ class MainActivity : ComponentActivity() {
      {finish("Library")},{finish("Home")})
    } else {
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) { BrandHeader(); TextButton(onClick={navigate("Settings")}){Text("Settings")} }
-    if(message.isNotEmpty()) Text(message,color=MaterialTheme.colorScheme.error)
+    if(message.isNotEmpty() && page !in setOf("Create","Jobs","Podcasts")) Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+     Text(message,color=MaterialTheme.colorScheme.error,modifier=Modifier.weight(1f))
+     TextButton(onClick={message=""}){Text("Dismiss")}
+    }
     if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     Column(Modifier.weight(1f)) {
      when(page) {
       "Home" -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-       ActionTile("Create a playlist","Import and review your own audio",Mint,{navigate("Create")},Modifier.fillMaxWidth())
-       ActionTile("Make a card","Choose a personal MYO playlist",Butter,{navigate("Library")},Modifier.fillMaxWidth())
-       ActionTile("Copy a card","Use a linked original",Coral,{selected=null;confirmDonor=true},Modifier.fillMaxWidth())
-       ActionTile("Read a card","Identify Yoto content or inspect an NFC card",Mint,{selected=null;arm("inspect")},Modifier.fillMaxWidth())
-       ActionTile("Podcasts","Save episodes and sync a MYO playlist",Mint,{navigate("Podcasts")},Modifier.fillMaxWidth())
-       ActionTile("Card Studio","Design and print card stickers",Butter,{startStudio(null)},Modifier.fillMaxWidth())
+       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        ActionTile("Create a playlist","Import your audio",Mint,{navigate("Create")},Modifier.weight(1f).fillMaxHeight(),compact=true)
+        ActionTile("Make a card","Choose a playlist",Butter,{navigate("Library")},Modifier.weight(1f).fillMaxHeight(),compact=true)
+       }
+       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        ActionTile("Copy a card","Use a linked original",Coral,{selected=null;confirmDonor=true},Modifier.weight(1f).fillMaxHeight(),compact=true)
+        ActionTile("Read a card","Identify content",Mint,{selected=null;arm("inspect")},Modifier.weight(1f).fillMaxHeight(),compact=true)
+       }
+       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        ActionTile("Podcasts","Manage episodes",Mint,{navigate("Podcasts")},Modifier.weight(1f).fillMaxHeight(),compact=true)
+        ActionTile("Card Studio","Design and print",Butter,{startStudio(null)},Modifier.weight(1f).fillMaxHeight(),compact=true)
+       }
        OutlinedButton(onClick={navigate("Card management")},modifier=Modifier.fillMaxWidth()){Text("Card management")}
        OutlinedButton(onClick={navigate("Jobs")},modifier=Modifier.fillMaxWidth()){Text("Playlist jobs")}
        Text("Recent history",style=MaterialTheme.typography.titleLarge)

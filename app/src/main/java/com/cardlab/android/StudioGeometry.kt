@@ -24,6 +24,21 @@ object StudioGeometry {
     const val FOOTER = 8.0
     const val GAP = 1.0
     fun points(mm: Double): Float = (mm * 72.0 / 25.4).toFloat()
+    internal fun imageFrame(dimensions: CardDimensions, aspect: Double,
+                            maxWidth: Float = .8f, maxHeight: Float = .8f): Pair<Float, Float> {
+        require(aspect.isFinite() && aspect > 0)
+        // Bound unrealistic ratios without widening ordinary images or distorting them during gestures.
+        val normalized = (aspect.coerceIn(1e-6, 1e6) * dimensions.printHeight / dimensions.printWidth)
+        return minOf(maxWidth.toDouble(), maxHeight * normalized).toFloat() to
+            minOf(maxHeight.toDouble(), maxWidth / normalized).toFloat()
+    }
+
+    internal fun scaleFrame(width: Float, height: Float, factor: Float): Pair<Float, Float> {
+        val larger = maxOf(width, height)
+        val actual = factor.coerceIn(.03f / larger, 3f / larger)
+        return width * actual to height * actual
+    }
+
     // Shelf packing preserves queue order, allows mixed sizes, and prefers the
     // orientation with more columns when starting a new row.
     fun pack(cards: List<CardDimensions>): List<StudioPlacement> {

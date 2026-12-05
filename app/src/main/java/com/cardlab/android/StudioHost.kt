@@ -153,7 +153,9 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
         else if(editor!=null){
             val state=editor!!
             var options by remember { mutableStateOf(false) }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
+            if (!keyboardOpen) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
                 Box {
                     TextButton(onClick={options=true}){Text("Design options")}
                     DropdownMenu(expanded=options,onDismissRequest={options=false}){

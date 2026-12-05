@@ -86,10 +86,10 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             TextButton(onClick=onClose){Text("Back")}
-            Text("Card Studio",style=MaterialTheme.typography.titleLarge)
+            if (textLayer != null) TextButton(onClick=::finishText){Text("Done editing")}
             TextButton(onClick={onSave(state.design)}){Text("Save")}
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        if (textLayer == null) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
             FilterChip(selected=!state.back,onClick={finishText();state.side(false)},label={Text("Front")})
             FilterChip(selected=state.back,onClick={finishText();state.side(true)},label={Text("Rear")})
             OutlinedButton(enabled=state.canUndo,onClick={finishText();state.undo()}){Text("Undo")}
@@ -97,7 +97,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         }
         val density = LocalDensity.current
         val ratio = (design.dimensions.printWidth / design.dimensions.printHeight).toFloat()
-        val canvasHeight = if (textLayer != null) (availableHeight - 160.dp).coerceAtLeast(24.dp) else (availableHeight * .48f).coerceAtMost((availableHeight - 145.dp).coerceAtLeast(24.dp))
+        val canvasHeight = if (textLayer != null) (availableHeight - 72.dp).coerceAtLeast(24.dp) else (availableHeight * .48f).coerceAtMost((availableHeight - 145.dp).coerceAtLeast(24.dp))
         val canvasWidth = (canvasHeight * ratio).coerceAtMost(260.dp)
         Box(Modifier.fillMaxWidth(), contentAlignment=androidx.compose.ui.Alignment.Center) {
           BoxWithConstraints(Modifier.widthIn(max=canvasWidth).fillMaxWidth().aspectRatio(ratio)
@@ -198,7 +198,6 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
           }
         }
         if (textLayer != null) {
-            TextButton(onClick=::finishText, modifier=Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally)) { Text("Done editing") }
             return@Column
         }
         HorizontalDivider()
@@ -267,6 +266,10 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                         FilterChip(selected=!layer.crop,onClick={state.edit{it.copy(crop=false)}},label={Text("Fit image")})
                         FilterChip(selected=layer.crop,onClick={state.edit{it.copy(crop=true)}},label={Text("Fill frame")})
                     }
+                    val source = layer.imageRef?.let(images::get)
+                    TextButton(enabled=source!=null && !layer.locked,onClick={
+                        if (source!=null) state.fitImageFrame(source.width.toDouble() / source.height)
+                    }){Text("Fit frame to image")}
                     StudioSlider("Image zoom",layer.zoom,1f..3f){v->state.edit{it.copy(zoom=v)}}
                     StudioSlider("Image horizontal",layer.panX,-1f..1f){v->state.edit{it.copy(panX=v)}}
                     StudioSlider("Image vertical",layer.panY,-1f..1f){v->state.edit{it.copy(panY=v)}}

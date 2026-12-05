@@ -42,9 +42,7 @@ class StudioEditorState(initial:StudioDesign) {
     fun add(kind:StudioLayerKind,imageRef:String?=null,imageAspect:Double?=null){
         var layer=StudioLayer(kind=kind,text=if(kind==StudioLayerKind.TEXT)"Your text" else "",imageRef=imageRef,crop=kind!=StudioLayerKind.IMAGE)
         if(kind==StudioLayerKind.IMAGE && imageAspect!=null && imageAspect.isFinite() && imageAspect>0){
-            val ratio=imageAspect*design.dimensions.printHeight/design.dimensions.printWidth
-            val w=minOf(.8,.8*ratio).toFloat()
-            val h=minOf(.8,.8/ratio).toFloat()
+            val (w, h) = StudioGeometry.imageFrame(design.dimensions, imageAspect)
             layer=layer.copy(x=(1f-w)/2,y=(1f-h)/2,width=w,height=h)
         }
         replace(layers+layer);select(layer.id)
@@ -59,9 +57,19 @@ class StudioEditorState(initial:StudioDesign) {
     fun reorder(delta:Int){val i=layers.indexOfFirst{it.id==selectedId};if(i<0)return;val j=(i+delta).coerceIn(0,layers.lastIndex);if(i==j)return;replace(layers.toMutableList().apply{add(j,removeAt(i))})}
     fun move(dx:Float,dy:Float){edit{if(it.locked)it else it.copy(x=(it.x+dx).coerceIn(-it.width+.03f,.97f),y=(it.y+dy).coerceIn(-it.height+.03f,.97f))}}
     fun transform(scale:Float,angle:Float){edit{if(it.locked)it else {
-        val w=(it.width*scale).coerceIn(.03f,3f);val h=(it.height*scale).coerceIn(.03f,3f)
+        val (w, h) = StudioGeometry.scaleFrame(it.width, it.height, scale)
         it.copy(x=it.x+(it.width-w)/2,y=it.y+(it.height-h)/2,width=w,height=h,rotation=(it.rotation+angle)%360f)
     }}}
+    fun fitImageFrame(aspect: Double) {
+        edit { layer ->
+            if (layer.kind != StudioLayerKind.IMAGE || layer.locked) layer else {
+                val (w, h) = StudioGeometry.imageFrame(design.dimensions, aspect, layer.width, layer.height)
+                layer.copy(x = layer.x + (layer.width - w) / 2, y = layer.y + (layer.height - h) / 2,
+                    width = w, height = h, crop = false, zoom = 1f, panX = 0f, panY = 0f)
+            }
+        }
+    }
+
     fun hit(x:Float,y:Float):String? {
         val ratio=(design.dimensions.printWidth/design.dimensions.printHeight).toFloat()
         return layers.asReversed().firstOrNull{

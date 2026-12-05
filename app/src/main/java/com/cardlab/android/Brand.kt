@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
@@ -36,8 +37,14 @@ private val Dark = darkColorScheme(primary=Butter,onPrimary=Ink,primaryContainer
   }
  }
 }
-@Composable fun ActionTile(title:String, subtitle:String, color:Color, onClick:()->Unit, modifier:Modifier=Modifier, compact:Boolean=false) {
+@Composable fun ActionTile(title:String, subtitle:String, color:Color, onClick:()->Unit, modifier:Modifier=Modifier, compact:Boolean=false, marker:String?=null) {
  Card(onClick=onClick,modifier=modifier,colors=CardDefaults.cardColors(containerColor=color,contentColor=Ink),shape=RoundedCornerShape(24.dp)) {
-  Column(Modifier.padding(if(compact) 14.dp else 20.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) { Text(title,style=if(compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge); Text(subtitle,style=if(compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium) }
+  Column(Modifier.padding(if (compact) 12.dp else 20.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+   Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+    marker?.let { Text(it, Modifier.clearAndSetSemantics {}, style=MaterialTheme.typography.titleMedium) }
+    Text(title, Modifier.weight(1f),style=if(compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+   }
+   Text(subtitle,style=if(compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium)
+  }
  }
 }

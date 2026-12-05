@@ -22,3 +22,9 @@ After a successful first publish, the download URL will be [CardLAB-0.1.0.apk](h
 ## Signed trial builds
 
 Push a trial-vX.Y.Z tag at a reviewed commit when an Actions-built trial is needed. An optional -rN suffix identifies a replacement candidate before any APK for that version has been distributed. The signed trial workflow uses the same signing secrets, checks the established certificate, and returns the APK and SHA-256 in a GitHub Actions artifact. The trial tag does not enter the stable release workflow or the in-app updater. Test the signed APK over the previous build before creating a stable version tag. A draft should have its matching APK attached and verified before publication.
+
+### Repeated signed trial ZIPs
+
+The Signed trial ZIP workflow runs when consolidated-integration is pushed. To rebuild the current revision without changing the development branch, create a new branch named trial-zip/REQUEST from the exact current consolidated-integration commit. Use a new request name each time. The Actions run verifies the revision, package, version and certificate, then uploads a ZIP artifact named CardLAB-X.Y.Z containing the APK and checksum. Sign in to GitHub to download the artifact. Manual workflow dispatch depends on the workflow being present on the default branch.
+
+Use the existing signing key and configure the four repository secrets above once using a repository administrator's GitHub session. Enter the values through GitHub Actions secret settings or the authenticated gh secret set command. Rerun the signing job after configuration.

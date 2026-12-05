@@ -340,12 +340,11 @@ class MainActivity : ComponentActivity() {
   } else {
    task {
     app.scope.async { runCatching { client.finishLogin(data) } }.await().getOrThrow()
-    try {
-     if (page in setOf("Create", "Jobs", "Podcasts")) app.preparePlaylistProcessing()
-    } finally {
+    if (page !in setOf("Create", "Jobs", "Podcasts")) client.refreshLibrary()
+    else app.scope.launch {
      try { client.refreshLibrary() }
      catch (cancelled: CancellationException) { throw cancelled }
-     catch (_: Exception) { message = "Could not refresh the Yoto library. You can retry from My playlists." }
+     catch (_: Exception) { /* Management independently reports API failures. */ }
     }
    }
   }
@@ -420,7 +419,7 @@ class MainActivity : ComponentActivity() {
     enableReader()
    }
   }
-  fun navigate(target:String) { selected=null; detailFromCreation=false; page=target }
+  fun navigate(target:String) { selected=null; detailFromCreation=false; message=""; page=target }
   fun startStudio(seed: Playlist?) {
    studioReturnPage = page
    studioSeedId = seed?.id
@@ -494,17 +493,17 @@ class MainActivity : ComponentActivity() {
     Column(Modifier.weight(1f)) {
      when(page) {
       "Home" -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        ActionTile("Create a playlist","Import your audio",Mint,{navigate("Create")},Modifier.weight(1f).fillMaxHeight(),compact=true)
-        ActionTile("Make a card","Choose a playlist",Butter,{navigate("Library")},Modifier.weight(1f).fillMaxHeight(),compact=true)
+       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min=86.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        ActionTile("Create a playlist","Import your audio",Mint,{navigate("Create")},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="♫")
+        ActionTile("Make a card","Choose a playlist",Butter,{navigate("Library")},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="＋")
        }
-       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        ActionTile("Copy a card","Use a linked original",Coral,{selected=null;confirmDonor=true},Modifier.weight(1f).fillMaxHeight(),compact=true)
-        ActionTile("Read a card","Identify content",Mint,{selected=null;arm("inspect")},Modifier.weight(1f).fillMaxHeight(),compact=true)
+       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min=86.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        ActionTile("Copy a card","Use a linked original",Coral,{selected=null;confirmDonor=true},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="▤")
+        ActionTile("Read a card","Identify content",Mint,{selected=null;arm("inspect")},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="⌁")
        }
-       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        ActionTile("Podcasts","Manage episodes",Mint,{navigate("Podcasts")},Modifier.weight(1f).fillMaxHeight(),compact=true)
-        ActionTile("Card Studio","Design and print",Butter,{startStudio(null)},Modifier.weight(1f).fillMaxHeight(),compact=true)
+       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min=86.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        ActionTile("Podcasts","Manage episodes",Mint,{navigate("Podcasts")},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="◉")
+        ActionTile("Card Studio","Design and print",Butter,{startStudio(null)},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="✎")
        }
        OutlinedButton(onClick={navigate("Card management")},modifier=Modifier.fillMaxWidth()){Text("Card management")}
        OutlinedButton(onClick={navigate("Jobs")},modifier=Modifier.fillMaxWidth()){Text("Playlist jobs")}
@@ -514,7 +513,8 @@ class MainActivity : ComponentActivity() {
       "Create", "Jobs", "Podcasts" -> ProductionPlaylistScreen(app, playlistIntegration, jobsOnly = page == "Jobs",
        podcastsOnly = page == "Podcasts",
        onPodcastJobs = { playlistIntegration.returnPage = "Podcasts"; navigate("Jobs") },
-       onAuthorize = { startLogin(true) },
+       onAuthorize = { message = ""; startLogin(true) },
+       signInError = message.takeIf { it.isNotEmpty() },
        onExit = { if (page == "Jobs" && playlistIntegration.returnPage == "Podcasts") {
         playlistIntegration.returnPage = "Create"; navigate("Podcasts")
        } else navigate("Home") },

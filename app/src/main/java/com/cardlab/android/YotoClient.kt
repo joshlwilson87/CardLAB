@@ -373,8 +373,10 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     }.toString()
 
     companion object {
-        internal fun processingSubjectKey(body: String): String =
-            YotoIdentity.subjectKey(JSONObject(body).get("sub") as? String ?: error("Invalid account identity"))
+        internal fun processingSubjectKey(body: String): String {
+            val subject = JSONObject(body).opt("sub") as? String
+            return YotoIdentity.subjectKey(requireNotNull(subject) { "Invalid account identity" })
+        }
 
         internal fun parseLibrary(body: String): List<Playlist> {
             val cards = JSONObject(body).getJSONArray("cards")

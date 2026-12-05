@@ -273,7 +273,16 @@ class MainActivity : ComponentActivity() {
   if (data == null) {
    message = "Yoto sign-in cancelled."
   } else {
-   task { app.scope.async { runCatching { client.finishLogin(data) } }.await().getOrThrow(); client.refreshLibrary(); if (page == "Create" || page == "Jobs") app.preparePlaylistProcessing() }
+   task {
+    app.scope.async { runCatching { client.finishLogin(data) } }.await().getOrThrow()
+    try {
+     if (page == "Create" || page == "Jobs") app.preparePlaylistProcessing()
+    } finally {
+     try { client.refreshLibrary() }
+     catch (cancelled: CancellationException) { throw cancelled }
+     catch (_: Exception) { message = "Could not refresh the Yoto library. You can retry from My playlists." }
+    }
+   }
   }
  }
 

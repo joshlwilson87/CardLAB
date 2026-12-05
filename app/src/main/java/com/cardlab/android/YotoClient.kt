@@ -31,7 +31,8 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     private val service = AuthorizationService(context)
     private val mutex = Mutex()
     private val identityMutex = Mutex()
-    private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build()
+    private val http = OkHttpClient.Builder().callTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .followRedirects(false).followSslRedirects(false).build()
     private var state = runCatching { store.load()?.let(AuthState::jsonDeserialize) }.getOrNull() ?: AuthState()
     private var account = 0L
     private var revision = 0L
@@ -53,7 +54,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
             config, "tpc_rNBuBa68cRbenUmRwZJmmP", ResponseTypeValues.CODE,
             Uri.parse("com.cardlab.android://callback")
         )
-            .setScope(if (manageContent) "openid user:content:manage user:content:view offline_access" else "user:content:view offline_access")
+            .setScope(if (manageContent) YotoAuthorization.MANAGE_REQUEST else YotoAuthorization.LIBRARY_REQUEST)
             .setAdditionalParameters(mapOf("audience" to "https://api.yotoplay.com"))
             .build()
     )
@@ -102,12 +103,12 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
                 val invalid = AuthorizationException.TokenRequestErrors.INVALID_GRANT
                 if (error.type == invalid.type && error.code == invalid.code) {
                     clearSession()
-                    throw IllegalStateException("Yoto session expired. Reconnect to continue.")
+                    throw YotoAccessException("Yoto session expired. Reconnect to continue.")
                 }
                 throw IOException("Could not refresh the Yoto session.", error)
             }
             state.update(response, null)
-            if (!hasManagementIdentityScope()) processingIdentity.value = null
+            if (!canManageContent()) processingIdentity.value = null
             try {
                 check(!state.accessToken.isNullOrEmpty() && !state.refreshToken.isNullOrEmpty())
                 withContext(Dispatchers.IO) { store.save(state.jsonSerializeString()) }
@@ -124,7 +125,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     internal suspend fun managementTokenSupplier(expectedKey: String): suspend () -> String {
         val epoch = mutex.withLock {
             check(processingIdentity.value == expectedKey)
-            check(connection.value && hasManagementIdentityScope()) {
+            check(connection.value && canManageContent()) {
                 "Reconnect Yoto with content management permission."
             }
             account
@@ -133,7 +134,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
             val credential = access(expectedAccount = epoch)
             mutex.withLock {
                 check(account == epoch && processingIdentity.value == expectedKey && connection.value &&
-                    hasManagementIdentityScope()) {
+                    canManageContent()) {
                     "Yoto management session changed."
                 }
                 credential.token
@@ -141,31 +142,41 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         }
     }
 
-    private fun hasManagementIdentityScope(): Boolean {
-        val scopes = state.scope.orEmpty().split(Regex("\\s+")).filter { it.isNotBlank() }
-        return "openid" in scopes && "user:content:manage" in scopes
+    private fun canManageContent() = YotoAuthorization.canManage(state.scope)
+
+    private fun requireManagementGrant() {
+        if (!connection.value) throw YotoAccessException("Connect to Yoto to continue.")
+        if (!canManageContent()) throw YotoAccessException(
+            "Yoto did not grant playlist management. Authorize Yoto and allow Make Your Own content changes."
+        )
     }
 
     /** Use the authenticated OpenID UserInfo subject from Yoto's published issuer. */
     suspend fun resolveProcessingAccount(): String = identityMutex.withLock {
         val epoch = mutex.withLock { account }
         try {
-            mutex.withLock {
-                check(connection.value) { "Yoto session is not connected." }
-                check(hasManagementIdentityScope()) {
-                    "Yoto session is missing OpenID or content management permission."
-                }
-            }
+            mutex.withLock { requireManagementGrant() }
             var credential = access(expectedAccount = epoch)
             var result = fetchIdentity(credential)
             if (result.first == 401) {
                 credential = access(credential, expectedAccount = epoch)
                 result = fetchIdentity(credential)
             }
-            check(result.first == 200) { "Yoto account verification failed (HTTP ${result.first})." }
-            val key = processingSubjectKey(result.second)
+            when (result.first) {
+                200 -> Unit
+                401 -> throw YotoAccessException("Yoto rejected the session after refresh. Reconnect and try again.")
+                403 -> throw YotoAccessException("Yoto granted playlist management but refused account identity access. Reauthorize Yoto.")
+                429, in 500..599 -> throw YotoAccessException("Yoto account verification is temporarily unavailable. Try again later.")
+                else -> throw YotoAccessException("Yoto account verification failed (HTTP ${result.first}).")
+            }
+            val key = try {
+                processingSubjectKey(result.second)
+            } catch (_: Exception) {
+                throw YotoAccessException("Yoto returned an invalid account identity. Your saved jobs remain locked.")
+            }
             mutex.withLock {
-                check(account == epoch && connection.value && hasManagementIdentityScope())
+                check(account == epoch)
+                requireManagementGrant()
                 processingIdentity.value = key
                 key
             }

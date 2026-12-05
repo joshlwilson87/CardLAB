@@ -23,6 +23,7 @@ fun ProductionPlaylistScreen(
     podcastsOnly: Boolean = false,
     onPodcastJobs: () -> Unit = {},
     onAuthorize: () -> Unit,
+    signInError: String? = null,
     onExit: () -> Unit,
     onWriteCard: (String) -> Unit,
     onDesignCard: (String) -> Unit
@@ -30,37 +31,34 @@ fun ProductionPlaylistScreen(
     val account by app.yoto.processingAccount.collectAsState()
     val owner = model.active?.takeIf { it.account == account }
     val connected by app.yoto.connected.collectAsState()
-    val scope = rememberCoroutineScope()
+    val loginGeneration by app.yoto.loginChanges.collectAsState()
     var preparing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    fun prepare() {
-        if (preparing) return
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(connected, loginGeneration, retry) {
+        if (!connected || (account != null && retry == 0)) return@LaunchedEffect
         preparing = true
         error = null
-        scope.launch {
-            try { app.preparePlaylistProcessing() }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                error = when {
-                    e is YotoAccessException -> e.message
-                    e is java.io.IOException -> "Yoto verification network request failed."
-                    else -> "Could not verify Yoto management access. Reconnect or try again."
-                }
+        try { app.preparePlaylistProcessing() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) {
+            error = when (failure) {
+                is YotoAccessException -> failure.message
+                is java.io.IOException -> "Could not reach Yoto to verify API access. Check your connection."
+                else -> "Could not verify Yoto management access. Reconnect or try again."
             }
-            finally { preparing = false }
-        }
+        } finally { preparing = false }
     }
-    LaunchedEffect(connected) { if (connected && account == null) prepare() }
     if (owner == null || preparing) {
         BackHandler(onBack = onExit)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onExit) { Text("Back to CardLAB") }
             Text(when { jobsOnly -> "Playlist jobs"; podcastsOnly -> "Podcasts"; else -> "Create a playlist" }, style = MaterialTheme.typography.headlineMedium)
             Text("Connect Yoto with permission to create personal playlists.")
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            (signInError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
             Button(onClick = onAuthorize, enabled = !preparing) { Text("Authorize Yoto") }
-            if (connected) OutlinedButton(onClick = { prepare() }, enabled = !preparing) { Text("Verify access") }
+            if (connected) OutlinedButton(onClick = { retry++ }, enabled = !preparing) { Text("Verify access") }
         }
     } else key(account) {
         if (jobsOnly) {

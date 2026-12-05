@@ -33,9 +33,26 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     private val identityMutex = Mutex()
     private val http = OkHttpClient.Builder().callTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build()
-    private var state = runCatching { store.load()?.let(AuthState::jsonDeserialize) }.getOrNull() ?: AuthState()
+    private var state = AuthState()
+    private var verifiedAccount: String? = null
+
+    init {
+        runCatching {
+            val saved = JSONObject(store.load() ?: "{}")
+            val auth = saved.optJSONObject("oauth") ?: saved
+            state = AuthState.jsonDeserialize(auth)
+            verifiedAccount = saved.optString("verifiedAccount").takeIf { it.matches(Regex("[a-f0-9]{64}")) }
+        }
+    }
+
+    private var identityIssue = "Reauthorize Yoto once to verify your account with the updated sign-in."
+    private fun persist(auth: AuthState, key: String?) = store.save(JSONObject()
+        .put("oauth", auth.jsonSerialize())
+        .put("verifiedAccount", key).toString())
     private var account = 0L
     private var revision = 0L
+    private val loginEvents = MutableStateFlow(0)
+    internal val loginChanges = loginEvents.asStateFlow()
     private val connection = MutableStateFlow(state.isAuthorized)
     val connected = connection.asStateFlow()
     private val processingIdentity = MutableStateFlow<String?>(null)
@@ -51,11 +68,11 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
 
     fun loginIntent(manageContent: Boolean = false): Intent = service.getAuthorizationRequestIntent(
         AuthorizationRequest.Builder(
-            config, "tpc_rNBuBa68cRbenUmRwZJmmP", ResponseTypeValues.CODE,
+            config, YotoIdentity.CLIENT, ResponseTypeValues.CODE,
             Uri.parse("com.cardlab.android://callback")
         )
             .setScope(if (manageContent) YotoAuthorization.MANAGE_REQUEST else YotoAuthorization.LIBRARY_REQUEST)
-            .setAdditionalParameters(mapOf("audience" to "https://api.yotoplay.com"))
+            .setAdditionalParameters(mapOf("audience" to YotoIdentity.API))
             .apply { if (manageContent) setPrompt("consent") }
             .build()
     )
@@ -64,17 +81,68 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         val response = AuthorizationResponse.fromIntent(intent)
             ?: error("Yoto sign-in was cancelled or rejected.")
         withContext(NonCancellable) {
-            val token = requestToken(response.createTokenExchangeRequest())
+            val token = try {
+                requestToken(response.createTokenExchangeRequest())
+            } catch (error: AuthorizationException) {
+                if (error.type == AuthorizationException.TYPE_GENERAL_ERROR &&
+                    error.code == AuthorizationException.GeneralErrors.NETWORK_ERROR.code) {
+                    throw YotoAccessException("Yoto sign-in could not reach the token service. Check your connection.")
+                }
+                throw YotoAccessException("Yoto rejected the authorization exchange. Start a fresh sign-in.")
+            }
             val next = AuthState(response, null).apply { update(token, null) }
             check(!next.refreshToken.isNullOrEmpty()) { "Yoto did not grant persistent sign-in." }
+            var issue = "Reauthorize Yoto from Create a playlist to verify your account."
+            val key = if (YotoAuthorization.canManage(next.scope)) {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val request = Request.Builder().url(YotoIdentity.ISSUER + ".well-known/jwks.json").build()
+                        http.newCall(request).execute().use {
+                            if (!it.isSuccessful) throw IOException("Signing keys unavailable")
+                            val source = requireNotNull(it.body).source()
+                            check(!source.request(65_537))
+                            val keys = source.readUtf8()
+                            val now = System.currentTimeMillis() / 1000
+                            val apiToken = requireNotNull(token.accessToken)
+                            val idKey = token.idToken?.let { signed ->
+                                runCatching { YotoIdentity.verify(signed, keys,
+                                    requireNotNull(response.request.nonce), apiToken, now) }.getOrNull()
+                            }
+                            val apiKey = try {
+                                YotoIdentity.verifyApiToken(apiToken, keys, now)
+                            } catch (audience: YotoAudienceRejected) {
+                                throw audience
+                            } catch (_: Exception) { null }
+                            if (idKey != null && apiKey != null) check(idKey == apiKey)
+                            idKey ?: apiKey
+                        }
+                    }.also {
+                        if (it == null) issue = if (token.idToken == null)
+                            "Yoto did not return an OpenID identity token or a verifiable account-bearing API token."
+                        else "Neither Yoto token met signature, issuer, client, timing and account verification requirements."
+                    }
+                } catch (_: YotoAudienceRejected) {
+                    issue = "The signed Yoto API token targets a different audience. CardLAB requested https://api.yotoplay.com."
+                    null
+                } catch (_: IOException) {
+                    issue = "Yoto identity signing keys were unavailable. Check connectivity and reauthorize."
+                    null
+                } catch (_: Exception) {
+                    issue = "The Yoto identity token failed signature, issuer, application audience or sign-in validation. Reauthorize Yoto."
+                    null
+                }
+            } else null
             withContext(Dispatchers.IO) {
                 clearLibrary()
-                store.save(next.jsonSerializeString())
+                persist(next, key)
             }
+            verifiedAccount = key
+            identityIssue = issue
             processingIdentity.value = null
             state = next
             account++
             connection.value = true
+            loginEvents.value++
             libraryState.value = Library()
         }
     }
@@ -112,7 +180,7 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
             if (!canManageContent()) processingIdentity.value = null
             try {
                 check(!state.accessToken.isNullOrEmpty() && !state.refreshToken.isNullOrEmpty())
-                withContext(Dispatchers.IO) { store.save(state.jsonSerializeString()) }
+                withContext(Dispatchers.IO) { persist(state, verifiedAccount) }
             } catch (error: Exception) {
                 clearSession()
                 throw IllegalStateException("Could not save your Yoto session. Reconnect to continue.", error)
@@ -152,58 +220,56 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         )
     }
 
-    /** Use the authenticated OpenID UserInfo subject from Yoto's published issuer. */
+    /** Bind the verified code-exchange identity and refreshed API session to the same account epoch. */
     suspend fun resolveProcessingAccount(): String = identityMutex.withLock {
-        val epoch = mutex.withLock { account }
+        val (epoch, key) = mutex.withLock {
+            requireManagementGrant()
+            account to (verifiedAccount ?: throw YotoAccessException(identityIssue))
+        }
         try {
-            mutex.withLock { requireManagementGrant() }
             var credential = access(expectedAccount = epoch)
-            var result = fetchIdentity(credential)
+            var result = fetch(credential)
             if (result.first == 401) {
                 credential = access(credential, expectedAccount = epoch)
-                result = fetchIdentity(credential)
+                result = fetch(credential)
             }
             when (result.first) {
-                200 -> Unit
-                401 -> throw YotoAccessException("Yoto rejected the session after refresh. Reconnect and try again.")
-                403 -> throw YotoAccessException("Yoto granted playlist management but refused account identity access. Reauthorize Yoto.")
-                429, in 500..599 -> throw YotoAccessException("Yoto account verification is temporarily unavailable. Try again later.")
-                else -> throw YotoAccessException("Yoto account verification failed (HTTP ${result.first}).")
-            }
-            val key = try {
-                processingSubjectKey(result.second)
-            } catch (_: Exception) {
-                throw YotoAccessException("Yoto returned an invalid account identity. Your saved jobs remain locked.")
+                200 -> if (runCatching { JSONObject(result.second).optJSONArray("cards") }.getOrNull() == null)
+                    throw YotoAccessException("Yoto API returned an invalid library response.")
+                401 -> throw YotoAccessException(if (result.audienceRejected)
+                    "Yoto API explicitly rejected the token audience. CardLAB requested https://api.yotoplay.com."
+                    else "Yoto API rejected the token after refresh (HTTP 401). Account identity was verified.")
+                403 -> throw YotoAccessException("Yoto API refused access (HTTP 403) despite the reported management grant.")
+                429, in 500..599 -> throw YotoAccessException("Yoto API is temporarily unavailable. Try again later.")
+                else -> throw YotoAccessException("Yoto API verification failed (HTTP ${result.first}).")
             }
             mutex.withLock {
-                check(account == epoch)
+                check(account == epoch && verifiedAccount == key)
                 requireManagementGrant()
                 processingIdentity.value = key
                 key
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
-            if (error is CancellationException) throw error
             mutex.withLock { if (account == epoch) processingIdentity.value = null }
             throw error
         }
     }
 
-    private suspend fun fetchIdentity(access: Access): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url("${IDENTITY_ISSUER}userinfo")
+    private data class LibraryResponse(val first: Int, val second: String, val audienceRejected: Boolean)
+
+    private suspend fun fetch(access: Access): LibraryResponse = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("${YotoIdentity.API}/content/mine")
             .header("Authorization", "Bearer ${access.token}").build()
         http.newCall(request).execute().use { response ->
             val body = if (response.isSuccessful) requireNotNull(response.body).source().let {
-                check(!it.request(65_537)) { "Yoto identity response is too large." }
+                check(!it.request(8_388_609)) { "Yoto library response is too large." }
                 it.readUtf8()
             } else ""
-            response.code to body
+            val challenge = response.header("WWW-Authenticate").orEmpty()
+            LibraryResponse(response.code, body, challenge.contains("audience", ignoreCase = true))
         }
-    }
-
-    private suspend fun fetch(access: Access): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url("https://api.yotoplay.com/content/mine")
-            .header("Authorization", "Bearer ${access.token}").build()
-        http.newCall(request).execute().use { it.code to if (it.isSuccessful) it.body?.string().orEmpty() else "" }
     }
 
     internal suspend fun scannedMetadata(id: String): YotoCardMetadata? {
@@ -270,8 +336,11 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     private suspend fun clearSession() {
         processingIdentity.value = null
         state = AuthState()
+        verifiedAccount = null
+        identityIssue = "Reauthorize Yoto to verify your account."
         account++
         connection.value = false
+        loginEvents.value++
         libraryState.value = Library()
         withContext(Dispatchers.IO) {
             try {
@@ -304,16 +373,8 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
     }.toString()
 
     companion object {
-        private const val IDENTITY_ISSUER = "https://login.yotoplay.com/"
-
-        internal fun processingSubjectKey(body: String): String {
-            val subject = JSONObject(body).opt("sub") as? String
-            require(subject != null && subject.length in 1..255 &&
-                subject.all { it.code in 33..126 }) { "Yoto did not return a valid account subject." }
-            val bytes = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(("oidc:" + IDENTITY_ISSUER + subject).toByteArray(Charsets.UTF_8))
-            return bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
-        }
+        internal fun processingSubjectKey(body: String): String =
+            YotoIdentity.subjectKey(JSONObject(body).get("sub") as? String ?: error("Invalid account identity"))
 
         internal fun parseLibrary(body: String): List<Playlist> {
             val cards = JSONObject(body).getJSONArray("cards")

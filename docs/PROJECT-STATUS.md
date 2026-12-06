@@ -1,5 +1,8 @@
 # CardLAB project status — 2026-12-07
 
+## 7 December 2026 physical-test checkpoint
+Integration 04b83815 passed Android build #149. Signed trial #10 failed. Owner's installed-build screenshot shows one of one tracks processed, then job failed. Likely post-transcode failure; exact stage unknown. Official Yoto library and playback check pending. No proof of end-to-end publication.
+
 ## Lead pass 4
 - Acquisition security commit f464111 passed Android build #148 (repository tests, debug assembly, lint and unit tests).
 - Integration advanced to 04b83815ba4f8518cc95a0bb14dbd5d01c101909 for MYO limit validation before submission, upload and publication. [CI #149](https://github.com/joshlwilson87/CardLAB/actions/runs/47698388842) running at checkpoint; [signed trial #10](https://github.com/joshlwilson87/CardLAB/actions/runs/47698389117) failed.

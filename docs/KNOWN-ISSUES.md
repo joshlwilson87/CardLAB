@@ -1,5 +1,8 @@
 # Open issues and release blockers — 2026-12-07
 
+## Physical test failure
+Installed build reported "Could not finish" after 1/1 tracks processed. Investigate publication, verification or cleanup, not assume audio acquisition failed. Need installed version and original job's safe failure stage/status; newer diagnostic implementation passed CI but signed upgrade remains blocked.
+
 ## Lead pass 4
 CI #148 passed. MYO limit changes at 04b83815 pending build #149. Rejected limit jobs retain fixed safe diagnostics and require a revised submission; no automatic splitting. This does not establish actual Yoto acceptance or playback. Signed trial #10 failed; original signing material/configuration is required. No new SealEx clearance.
 

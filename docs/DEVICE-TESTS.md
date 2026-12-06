@@ -1,5 +1,8 @@
 # Physical validation log
 
+## 7 December 2026 — first physical local-audio job
+Owner screenshot: installed CardLAB, job titled "Imported playlist", "Could not finish", "1 of 1 tracks processed", "Resume processing". This is evidence of a ready audio occurrence in the installed app, consistent with upload/transcode completion, not proof of publication or playback. Installed exact revision not independently confirmed. Failure stage/status unavailable on this older UI. Requested owner check official Yoto library for the existing playlist before resuming. Do not blindly create duplicate job or uninstall.
+
 ## Lead pass 4 (not executed)
 Prioritize the two short authorized local-file test described below. For a signed build containing 04b83815, additionally confirm invalid titles and more than 100 approved tracks cannot be submitted; no need to upload oversized real files merely to test boundaries covered by unit tests. Distinguish official library display, physical player playback, and NFC separately.
 

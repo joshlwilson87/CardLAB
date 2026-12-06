@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
 
+    <uses-permission android:name="com.cardlab.audioengine.permission.IMPORT_AUDIO" />
+    <queries>
+        <package android:name="com.cardlab.audioengine" />
+    </queries>
+
     <application
         android:name=".CardLabApp"
         android:label="CardLAB"

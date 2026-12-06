@@ -80,20 +80,24 @@ internal class ApprovedAudioAcquisition(
     private val registry: PermittedAudioStore,
     private val account: StateFlow<String?>
 ) : AudioAcquisitionProvider {
-    private val acquisition = DirectAudioAcquisition(AudioDownloadPolicy(::publicDownloadUrl), http = publicDownloadClient())
+    private val client = publicDownloadClient()
     override fun supports(source: AudioCandidate) = source.origin == AudioOrigin.AUTHORIZED_DOWNLOAD &&
         source.reference.startsWith("approved-audio:")
 
     override suspend fun acquire(source: AudioCandidate, destination: File, progress: (Long, Long?) -> Unit) {
         val key = requireNotNull(account.value)
         val url = withContext(Dispatchers.IO) { registry.resolve(key, source.reference) }
-        check(account.value == key && url != null) { "Permitted audio access is no longer available." }
+        if (account.value != key || url == null) throw RecordingUnavailable()
+        val acquisition = DirectAudioAcquisition(
+            AudioDownloadPolicy { recordingDownloadAllowed(source.provenance, it) }, http = client)
         try {
             acquisition.acquire(source.copy(reference = url), destination, progress)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
+        } catch (unavailable: RecordingUnavailable) {
+            throw unavailable
         } catch (_: Exception) {
-            throw java.io.IOException("Could not download or read the approved audio.")
+            throw RecordingDownloadFailed()
         }
     }
 }

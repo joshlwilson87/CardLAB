@@ -39,6 +39,13 @@ object AudioPicker {
 
 internal suspend fun copyBounded(input: InputStream, destination: File, maxBytes: Long,
                                  total: Long?, progress: (Long, Long?) -> Unit) = withContext(Dispatchers.IO) {
+    val scope = coroutineContext
+    copyBoundedTransfer(input, destination, maxBytes, total, progress) { scope.ensureActive() }
+}
+
+internal fun copyBoundedTransfer(input: InputStream, destination: File, maxBytes: Long,
+                                 total: Long?, progress: (Long, Long?) -> Unit,
+                                 checkActive: () -> Unit = {}) {
     require(maxBytes > 0)
     require(total == null || total in 0..maxBytes)
     // Exclusive creation prevents overwriting an existing file.
@@ -48,7 +55,7 @@ internal suspend fun copyBounded(input: InputStream, destination: File, maxBytes
             val buffer = ByteArray(64 * 1024)
             var count = 0L
             while (true) {
-                coroutineContext.ensureActive()
+                checkActive()
                 val n = input.read(buffer)
                 if (n < 0) break
                 check(n.toLong() <= maxBytes - count) { "Audio exceeds configured size limit." }

@@ -42,6 +42,7 @@ class PlaylistReviewSession {
     var review by mutableStateOf<PlaylistReview?>(null)
     var alternatives by mutableStateOf<List<List<AudioCandidate>>>(emptyList())
     var pending by mutableStateOf<Set<Int>>(emptySet())
+    var unavailableProviders by mutableStateOf<Set<String>>(emptySet())
     var artwork by mutableStateOf<String?>(null)
     fun restore(draft: PlaylistReview) {
         clear()
@@ -65,6 +66,7 @@ class PlaylistReviewSession {
         review = null
         alternatives = emptyList()
         pending = emptySet()
+        unavailableProviders = emptySet()
         importedSpotify = null
         artwork = null
     }
@@ -78,6 +80,11 @@ interface PlaylistWorkflowService {
     suspend fun importText(text: String): ImportedPlaylist
     suspend fun importText(text: String, format: PlaylistTextFormat): ImportedPlaylist = importText(text)
     suspend fun matches(track: ImportedTrack): List<AudioCandidate>
+    suspend fun search(track: ImportedTrack, retry: Boolean): TrackMatches =
+        TrackMatches(0, track, matches(track).map { RankedAudio(it, confidence(track, it) ?: 0, false) }, emptyList())
+    suspend fun select(candidate: AudioCandidate): AudioCandidate = candidate
+    fun replacementCandidates(): List<AudioCandidate> = emptyList()
+    fun matchLabel(track: ImportedTrack, candidate: AudioCandidate): String? = null
     /** Optional provider metadata; unknown confidence is not inferred by the UI. */
     fun confidence(track: ImportedTrack, candidate: AudioCandidate): Int? = null
     fun artwork(track: ImportedTrack): String? = null
@@ -98,7 +105,8 @@ fun PlaylistWorkflowHost(
     onJob: (String) -> Unit,
     modifier: Modifier = Modifier,
     session: PlaylistReviewSession = remember { PlaylistReviewSession() },
-    draftAccount: String? = null
+    draftAccount: String? = null,
+    onOpenJobs: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var review by session::review
@@ -111,7 +119,7 @@ fun PlaylistWorkflowHost(
     var error by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(false) }
     var bulkConfirm by remember { mutableStateOf(false) }
-    var previewing by remember { mutableStateOf<Int?>(null) }
+    var previewing by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var previewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var previewGeneration by remember { mutableStateOf(0L) }
     fun stopPreview() {
@@ -121,8 +129,23 @@ fun PlaylistWorkflowHost(
         service.stopPreview()
         previewing = null
     }
+    fun togglePreview(index: Int, candidate: AudioCandidate) {
+        val playing = index to candidate.reference
+        if (previewing == playing) { stopPreview(); return }
+        stopPreview()
+        previewing = playing
+        val generation = previewGeneration
+        previewJob = scope.launch {
+            try { service.preview(candidate) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { error = "This recording’s preview is unavailable. Try another recording." }
+            finally { if (previewGeneration == generation) previewing = null }
+        }
+    }
     DisposableEffect(service) { onDispose { stopPreview() } }
     var choosing by remember { mutableStateOf<Int?>(null) }
+    var editingName by remember { mutableStateOf(false) }
+    var reviewMenu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     var textImport by rememberSaveable { mutableStateOf(false) }
@@ -141,24 +164,26 @@ fun PlaylistWorkflowHost(
             finally { busy = false; progress = "" }
         }
     }
-    suspend fun discover(indices: List<Int>) {
-        var failures = 0
+    suspend fun discover(indices: List<Int>, retry: Boolean = false) {
+        val unavailable = mutableSetOf<String>()
+        session.unavailableProviders = emptySet()
         indices.forEachIndexed { position, index ->
             val row = requireNotNull(review).rows[index]
-            progress = "Finding recordings: ${position + 1} of ${indices.size}"
-            try {
-                val found = service.matches(row.track)
-                alternatives = alternatives.toMutableList().apply { set(index, found) }
+            progress = "Finding recordings ${position + 1} of ${indices.size}"
+            val result = service.search(row.track, retry)
+            unavailable.addAll(result.failures.map { it.provider })
+            session.unavailableProviders = unavailable.toSet()
+            val found = result.alternatives.map { it.candidate }
+            alternatives = alternatives.toMutableList().apply { set(index, (found + get(index)).distinctBy(::reviewRecordingKey)) }
+            if (row.candidate == null && found.isNotEmpty()) {
+                val selected = service.select(found.first())
                 review = requireNotNull(review).let { current ->
-                    current.copy(rows = current.rows.toMutableList().apply {
-                        set(index, if (found.isEmpty()) row else row.select(found.first()))
-                    })
+                    current.copy(rows = current.rows.toMutableList().apply { set(index, row.select(selected)) })
                 }
-                session.pending = session.pending - index
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { failures++ }
+            }
+            if (result.failures.isEmpty()) session.pending = session.pending - index
+            else session.pending = session.pending + index
         }
-        if (failures > 0) error = "$failures recording searches failed. Retry them or skip those tracks."
     }
     suspend fun load(playlist: ImportedPlaylist) {
         require(playlist.tracks.isNotEmpty()) { "No tracks" }
@@ -217,8 +242,8 @@ fun PlaylistWorkflowHost(
     }
     LaunchedEffect(spotifyPlaylist) {
         if (spotifyPlaylist != null && session.importedSpotify != spotifyPlaylist && review == null) runTask {
-            load(spotifyPlaylist)
             session.importedSpotify = spotifyPlaylist
+            load(spotifyPlaylist)
         }
     }
     fun change(index: Int, row: TrackReview) {
@@ -237,15 +262,16 @@ fun PlaylistWorkflowHost(
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             TextButton(onClick = onExit, enabled = !busy, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Back") }
-            Text(if (review == null) "Create a playlist" else "Review tracks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp))
+            Text(if (review == null) "Create a playlist" else "Review tracks", style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).padding(start = 8.dp))
+            if (busy) TextButton(onClick = { job?.cancel() }, enabled = !submitting) { Text("Cancel") }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(progress.ifBlank { "Working…" })
-            OutlinedButton(onClick = { job?.cancel() }, enabled = !submitting) { Text("Cancel") }
+            Text(progress.ifBlank { "Working…" }, style = MaterialTheme.typography.bodySmall)
         }
         val current = review
+        if (current == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (!draftReady) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else if (current == null) {
@@ -268,22 +294,46 @@ fun PlaylistWorkflowHost(
         } else {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton(onClick = { discard = true }, enabled = !busy) { Text("Start a new playlist") }
-            val retryable = current.rows.indices.filter {
-                current.rows[it].decision == ReviewDecision.UNREVIEWED &&
-                    (it in session.pending || current.rows[it].candidate == null)
-            }
-            if (retryable.isNotEmpty()) OutlinedButton(onClick = { runTask { discover(retryable) } },
-                enabled = !busy) { Text("Retry unmatched searches") }
-            OutlinedTextField(current.title, { review = current.copy(title = it) }, label = { Text("Playlist name") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-            Text("${current.rows.count { it.decision == ReviewDecision.APPROVED }} approved · ${current.rows.count { it.decision == ReviewDecision.UNREVIEWED }} to review")
-            OutlinedButton(onClick = { bulkConfirm = true }, enabled = !busy && current.rows.any { it.decision == ReviewDecision.UNREVIEWED && it.candidate != null }, modifier = Modifier.fillMaxWidth()) { Text("Approve suggested recordings") }
-            Row(Modifier.fillMaxWidth().toggleable(value = filter, role = Role.Checkbox, onValueChange = { filter = it })) {
-                Checkbox(checked = filter, onCheckedChange = null)
-                Text("Only tracks needing review", modifier = Modifier.padding(top = 12.dp))
-            }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(current.title.ifBlank { "Untitled playlist" }, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                            val summary = reviewCounts(current)
+                            Text("${summary.matched} matched · ${summary.unmatched} unmatched", style = MaterialTheme.typography.bodySmall)
+                            Text("${summary.approved} approved · ${summary.skipped} skipped", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Box {
+                            TextButton(onClick = { reviewMenu = true }, enabled = !busy) { Text("Options") }
+                            DropdownMenu(expanded = reviewMenu, onDismissRequest = { reviewMenu = false }) {
+                                val retryable = current.rows.indices.filter {
+                                    current.rows[it].decision == ReviewDecision.UNREVIEWED &&
+                                        (it in session.pending || current.rows[it].candidate == null)
+                                }
+                                DropdownMenuItem(text = { Text("Retry unmatched or failed") }, enabled = retryable.isNotEmpty(), onClick = {
+                                    reviewMenu = false
+                                    runTask { discover(retryable, retry = true) }
+                                })
+                                DropdownMenuItem(text = { Text("Skip unmatched tracks") },
+                                    enabled = current.rows.any { it.decision == ReviewDecision.UNREVIEWED && it.candidate == null },
+                                    onClick = {
+                                        reviewMenu = false
+                                        review = current.copy(rows = current.rows.map {
+                                            if (it.decision == ReviewDecision.UNREVIEWED && it.candidate == null) it.skip() else it
+                                        })
+                                    })
+                                DropdownMenuItem(text = { Text("Approve probable and exact matches") },
+                                    enabled = current.rows.any(::eligibleForBulkApproval), onClick = { reviewMenu = false; bulkConfirm = true })
+                                DropdownMenuItem(text = { Text(if (filter) "Show all tracks" else "Show tracks needing review") },
+                                    onClick = { filter = !filter; reviewMenu = false })
+                                DropdownMenuItem(text = { Text("Edit playlist name") }, onClick = { editingName = true; reviewMenu = false })
+                                DropdownMenuItem(text = { Text("Playlist jobs") }, onClick = { reviewMenu = false; onOpenJobs() })
+                                DropdownMenuItem(text = { Text("Start a new playlist") }, onClick = { discard = true; reviewMenu = false })
+                            }
+                        }
                     }
+                    if (session.unavailableProviders.isNotEmpty()) Text(
+                        "Unavailable during search: ${session.unavailableProviders.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall)
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
                 itemsIndexed(current.rows) { index, row ->
                     if (!filter || row.decision == ReviewDecision.UNREVIEWED) {
@@ -300,38 +350,35 @@ fun PlaylistWorkflowHost(
                                         Text(row.track.artists.joinToString(", "))
                                     }
                                 }
-                                row.candidate?.let { candidate ->
-                                    val score = service.confidence(row.track, candidate)?.coerceIn(0, 100)
-                                    Text(score?.let { "Match confidence: $it%" } ?: "Match confidence unavailable", style = MaterialTheme.typography.bodySmall)
-                                    if (service.canPreview(candidate)) OutlinedButton(onClick = {
-                                        if (previewing == index) { stopPreview() }
-                                        else {
-                                            stopPreview()
-                                            previewing = index
-                                            val generation = previewGeneration
-                                            previewJob = scope.launch {
-                                                try { service.preview(candidate) }
-                                                catch (e: CancellationException) { throw e }
-                                                catch (e: Exception) { error = "Preview unavailable." }
-                                                finally { if (previewGeneration == generation) previewing = null }
+                                val candidate = row.candidate
+                                if (candidate == null) Text(if (index in session.pending) "Search pending or incomplete" else "No recording found")
+                                else {
+                                    Text(candidate.title, style = MaterialTheme.typography.bodyMedium)
+                                    Text(recordingDetails(candidate), style = MaterialTheme.typography.bodySmall)
+                                    Text(listOfNotNull(service.matchLabel(row.track, candidate),
+                                        service.confidence(row.track, candidate)?.let { "$it/100" }).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (row.decision != ReviewDecision.UNREVIEWED) Text(
+                                    if (row.decision == ReviewDecision.APPROVED) "Approved" else "Skipped",
+                                    style = MaterialTheme.typography.labelMedium)
+                                var trackMenu by remember { mutableStateOf(false) }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    TextButton(onClick = { change(index, row.approve()) },
+                                        enabled = !busy && candidate != null && row.decision != ReviewDecision.APPROVED) { Text("Approve") }
+                                    TextButton(onClick = { choosing = index }, enabled = !busy) { Text("Recordings") }
+                                    Box {
+                                        TextButton(onClick = { trackMenu = true }, enabled = !busy) { Text("More") }
+                                        DropdownMenu(expanded = trackMenu, onDismissRequest = { trackMenu = false }) {
+                                            if (candidate != null && service.canPreview(candidate)) {
+                                                DropdownMenuItem(text = { Text(if (previewing == (index to candidate.reference)) "Stop preview" else "Preview") },
+                                                    onClick = { trackMenu = false; togglePreview(index, candidate) })
                                             }
+                                            DropdownMenuItem(text = { Text("Skip") }, onClick = { trackMenu = false; change(index, row.skip()) })
+                                            DropdownMenuItem(text = { Text("Move up") }, enabled = index > 0, onClick = { trackMenu = false; move(index, index - 1) })
+                                            DropdownMenuItem(text = { Text("Move down") }, enabled = index < current.rows.lastIndex, onClick = { trackMenu = false; move(index, index + 1) })
                                         }
-                                    }, enabled = !busy) { Text(if (previewing == index) "Stop preview" else "Preview recording") }
-                                }
-                                Text(row.candidate?.let { "Recording: ${it.title} · ${it.artists.joinToString(", ")}" } ?: if (index in session.pending) "Search unfinished" else "No recording found")
-                                Text(when (row.decision) {
-                                    ReviewDecision.APPROVED -> "Approved"
-                                    ReviewDecision.SKIPPED -> "Skipped"
-                                    ReviewDecision.UNREVIEWED -> "Needs review"
-                                })
-                                Column {
-                                    TextButton(onClick = { change(index, row.approve()) }, enabled = !busy && row.candidate != null) { Text("Approve") }
-                                    TextButton(onClick = { change(index, row.skip()) }, enabled = !busy) { Text("Skip") }
-                                    TextButton(onClick = { choosing = index }, enabled = !busy && alternatives[index].isNotEmpty()) { Text("Recordings") }
-                                }
-                                Column {
-                                    TextButton(onClick = { move(index, index - 1) }, enabled = !busy && index > 0) { Text("Move up") }
-                                    TextButton(onClick = { move(index, index + 1) }, enabled = !busy && index < current.rows.lastIndex) { Text("Move down") }
+                                    }
                                 }
                             }
                         }
@@ -341,26 +388,62 @@ fun PlaylistWorkflowHost(
             Button(onClick = { confirm = true }, enabled = !busy && current.ready && current.title.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Review and create") }
         }
     }
+    val openUri = androidx.compose.ui.platform.LocalUriHandler.current
     choosing?.let { index ->
-        AlertDialog(onDismissRequest = { choosing = null }, title = { Text("Choose a recording") },
+        val row = review?.rows?.getOrNull(index)
+        val choices = (listOfNotNull(row?.candidate) + alternatives.getOrNull(index).orEmpty() +
+            service.replacementCandidates()).distinctBy(::reviewRecordingKey)
+        fun closeChooser() { stopPreview(); choosing = null }
+        AlertDialog(onDismissRequest = { closeChooser() }, title = { Text("Choose a recording") },
             text = {
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    itemsIndexed(alternatives[index]) { _, candidate ->
-                        TextButton(onClick = {
-                            review?.rows?.get(index)?.let { change(index, it.select(candidate)) }
-                            choosing = null
-                        }) { Text(candidate.title + " · " + candidate.artists.joinToString(", ")) }
+                LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (choices.isEmpty()) item { Text("No recordings to review. Add a local file or a permitted link from Audio & artwork.") }
+                    itemsIndexed(choices) { _, candidate ->
+                        Column {
+                            Text(candidate.title, style = MaterialTheme.typography.titleSmall)
+                            Text(recordingDetails(candidate), style = MaterialTheme.typography.bodySmall)
+                            row?.track?.let { service.matchLabel(it, candidate) }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            Row {
+                                if (service.canPreview(candidate)) TextButton(onClick = { togglePreview(index, candidate) }) {
+                                    Text(if (previewing == (index to candidate.reference)) "Stop preview" else "Preview")
+                                }
+                                candidate.provenance?.page?.let { page ->
+                                    TextButton(onClick = {
+                                        stopPreview()
+                                        runCatching { openUri.openUri(page) }
+                                    }) { Text("Source") }
+                                }
+                                TextButton(onClick = {
+                                    closeChooser()
+                                    runTask {
+                                        val selected = service.select(candidate)
+                                        review?.rows?.getOrNull(index)?.let { change(index, it.select(selected)) }
+                                    }
+                                }) { Text("Select") }
+                            }
+                        }
                     }
+                    error?.let { failure -> item { Text(failure, color = MaterialTheme.colorScheme.error) } }
                 }
-            }, confirmButton = { TextButton(onClick = { choosing = null }) { Text("Close") } })
+            }, confirmButton = { TextButton(onClick = { closeChooser() }) { Text("Close") } })
+    }
+    if (editingName) {
+        var name by remember { mutableStateOf(review?.title.orEmpty()) }
+        AlertDialog(onDismissRequest = { editingName = false }, title = { Text("Playlist name") },
+            text = { OutlinedTextField(name, { name = it.take(200) }, singleLine = true) },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = {
+                review = review?.copy(title = name.trim())
+                editingName = false
+            }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editingName = false }) { Text("Cancel") } })
     }
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard this review?") }, text = { Text("Your current selections and approvals will be lost.") }, confirmButton = { TextButton(onClick = { stopPreview(); session.clear(); session.importedSpotify = spotifyPlaylist; discard = false }) { Text("Discard") } }, dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } })
     if (bulkConfirm) AlertDialog(onDismissRequest = { bulkConfirm = false },
         title = { Text("Approve suggested recordings?") },
-        text = { Text("This approves every unreviewed track with a suggested recording, including alternatives. Tracks without a recording still need your attention.") },
+        text = { Text("Only probable and exact matches will be approved. Review alternatives and uncertain matches individually.") },
         confirmButton = { TextButton(onClick = {
             review = review?.let { current -> current.copy(rows = current.rows.map {
-                if (it.decision == ReviewDecision.UNREVIEWED && it.candidate != null) it.approve() else it
+                if (eligibleForBulkApproval(it)) it.approve() else it
             }) }
             bulkConfirm = false
         }) { Text("Approve suggestions") } },
@@ -390,3 +473,29 @@ fun PlaylistWorkflowHost(
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep editing") } })
     }
 }
+
+
+internal data class ReviewCounts(val matched: Int, val unmatched: Int, val approved: Int, val skipped: Int)
+
+internal fun reviewCounts(review: PlaylistReview) = ReviewCounts(
+    review.rows.count { it.candidate != null && it.decision != ReviewDecision.SKIPPED },
+    review.rows.count { it.candidate == null && it.decision == ReviewDecision.UNREVIEWED },
+    review.rows.count { it.decision == ReviewDecision.APPROVED },
+    review.rows.count { it.decision == ReviewDecision.SKIPPED }
+)
+
+internal fun eligibleForBulkApproval(row: TrackReview): Boolean =
+    row.decision == ReviewDecision.UNREVIEWED && row.candidate?.let {
+        AudioMatcher.score(row.track, it).match in setOf(RecordingMatch.EXACT, RecordingMatch.PROBABLE)
+    } == true
+
+private fun reviewRecordingKey(candidate: AudioCandidate): String =
+    if (candidate.origin == AudioOrigin.AUTHORIZED_DOWNLOAD && !candidate.reference.startsWith("approved-audio:"))
+        "approved-audio:" + opaqueAudioId(candidate.reference)
+    else candidate.reference
+
+private fun recordingDetails(candidate: AudioCandidate): String = buildList {
+    if (candidate.artists.isNotEmpty()) add(candidate.artists.joinToString(", "))
+    candidate.durationMs?.let { val seconds = it / 1000; add("%d:%02d".format(seconds / 60, seconds % 60)) }
+    candidate.provenance?.let { add(it.source); add(it.permission) } ?: add("Your recordings")
+}.joinToString(" · ")

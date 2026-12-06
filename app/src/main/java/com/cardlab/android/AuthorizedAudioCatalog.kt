@@ -9,18 +9,22 @@ data class AuthorizedAudioEntry(
     val artists: List<String>,
     val durationMs: Long?,
     val url: String,
-    val permissionNote: String
+    val permissionNote: String,
+    val album: String? = null,
+    val isrc: String? = null,
+    val composer: String? = null
 ) {
     init {
         require(title.isNotBlank())
         require(durationMs == null || durationMs >= 0)
         require(permissionNote.isNotBlank()) { "Audio permission must be recorded" }
         val parsed = requireNotNull(url.toHttpUrlOrNull()) { "Invalid audio URL" }
-        require(parsed.isHttps && parsed.username.isEmpty() && parsed.password.isEmpty()) {
+        require(publicDownloadUrl(parsed)) {
             "Audio URL must use HTTPS without embedded credentials"
         }
     }
-    fun candidate() = AudioCandidate(title, artists, durationMs, AudioOrigin.AUTHORIZED_DOWNLOAD, url)
+    fun candidate() = AudioCandidate(title, artists, durationMs, AudioOrigin.AUTHORIZED_DOWNLOAD, url,
+        album, isrc, composer, provenance = RecordingProvenance("Permitted catalog", permissionNote.take(500)))
 }
 
 class AuthorizedAudioCatalog(private val entries: List<AuthorizedAudioEntry>) : AudioDiscovery {
@@ -48,7 +52,9 @@ class AuthorizedAudioCatalog(private val entries: List<AuthorizedAudioEntry>) : 
                     if (artists == null) emptyList() else (0 until artists.length()).map { artists.getString(it) },
                     if (row.isNull("duration_ms")) null else row.getLong("duration_ms"),
                     row.getString("url"),
-                    row.getString("permission")
+                    row.getString("permission"),
+                    row.recordingText("album")?.take(250), row.recordingText("isrc")?.take(20),
+                    row.recordingText("composer")?.take(250)
                 )
             }
             return AuthorizedAudioCatalog(entries)

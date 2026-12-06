@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Review and Spotify callback ownership outlive the composition and activity recreation. */
 class PlaylistIntegrationModel : ViewModel() {
@@ -50,6 +51,26 @@ class PlaylistAccountSession(
     private val lifetime = SupervisorJob(parentScope.coroutineContext[Job])
     private val scope = CoroutineScope(parentScope.coroutineContext + lifetime)
     private val catalog = app.getSharedPreferences("private_playlist_recordings", Context.MODE_PRIVATE)
+    private val userCatalogStore = SessionStore(app, "discovery_catalog_$account")
+    private var userCatalog: AuthorizedAudioCatalog? = null
+    var catalogEnabled by mutableStateOf(catalog.getBoolean("$account:catalog", true))
+        private set
+    var commonsEnabled by mutableStateOf(catalog.getBoolean("$account:commons", true))
+        private set
+    var archiveEnabled by mutableStateOf(catalog.getBoolean("$account:archive", true))
+        private set
+    private val commons = CachedRecordingDiscovery(CommonsRecordingDiscovery(RecordingMetadataHttp()::get))
+    private val archive = CachedRecordingDiscovery(ArchiveRecordingDiscovery(RecordingMetadataHttp()::get))
+    private val remotePreview = RemoteRecordingPreview()
+
+    fun setDiscoverySources(commons: Boolean, archive: Boolean, permittedCatalog: Boolean) {
+        commonsEnabled = commons
+        archiveEnabled = archive
+        catalogEnabled = permittedCatalog
+        catalog.edit().putBoolean("$account:commons", commons).putBoolean("$account:archive", archive)
+            .putBoolean("$account:catalog", permittedCatalog).apply()
+    }
+
     val review = PlaylistReviewSession()
     var candidates by mutableStateOf(emptyList<AudioCandidate>())
         private set
@@ -62,8 +83,27 @@ class PlaylistAccountSession(
         requireNotNull(launchSpotify) { "Open the Spotify screen to sign in." }.invoke(it)
     }
     val workflow = PlaylistWorkflowAdapter(
-        { PlaylistDiscovery(listOf(DiscoveryProvider("Local audio", LocalAudioDiscovery(candidates)))) },
-        AudioPreview(app)
+        {
+            PlaylistDiscovery(buildList {
+                add(DiscoveryProvider("Your recordings", LocalAudioDiscovery(candidates)))
+                if (commonsEnabled) add(DiscoveryProvider("Wikimedia Commons", commons))
+                if (archiveEnabled) add(DiscoveryProvider("Internet Archive", archive))
+                if (catalogEnabled) userCatalog?.let { add(DiscoveryProvider("Permitted catalog", it)) }
+            }, providerTimeoutMs = 24_000)
+        },
+        AudioPreview(app),
+        register = ::retainRecording,
+        remoteSample = { candidate ->
+            val available = withContext(Dispatchers.IO) {
+                check(app.yoto.processingAccount.value == account)
+                if (candidate.reference.startsWith("approved-audio:")) {
+                    app.playlistProcessing.permittedAudio.resolve(account, candidate.reference)
+                } else candidate.reference.takeIf { candidate.provenance != null }
+            }
+            remotePreview.fetch(requireNotNull(available?.toHttpUrlOrNull()), candidate.provenance)
+        },
+        previewDirectory = app.cacheDir,
+        replacements = { candidates }
     ) { collection, submissionId -> app.playlistProcessing.submission.submit(account, collection, submissionId) }
 
     init {
@@ -76,6 +116,9 @@ class PlaylistAccountSession(
                     }
                 }
                 candidates = LocalAudioCatalog(app).inspect(uris).candidates
+                userCatalog = withContext(Dispatchers.IO) {
+                    userCatalogStore.load()?.let { AuthorizedAudioCatalog.parse(it, permissionConfirmed = true) }
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -125,7 +168,8 @@ class PlaylistAccountSession(
                     app.playlistProcessing.permittedAudio.register(account, listOf(url)).single()
                 }
                 check(app.yoto.processingAccount.value == account)
-                val candidate = AudioCandidate(title, emptyList(), null, AudioOrigin.AUTHORIZED_DOWNLOAD, reference)
+                val candidate = AudioCandidate(title, emptyList(), null, AudioOrigin.AUTHORIZED_DOWNLOAD, reference,
+                    provenance = RecordingProvenance("Permitted link", "Permission confirmed when added"))
                 candidates = (candidates + candidate).distinctBy { it.reference }
                 if (create) review.restore(PlaylistReview(title, listOf(TrackReview(ImportedTrack(title, emptyList(), null), candidate))))
                 notice = "Approved download added. Audio will be fetched when processing starts."
@@ -136,6 +180,47 @@ class PlaylistAccountSession(
             } finally {
                 importing = false
             }
+        }
+    }
+
+    private suspend fun retainRecording(candidate: AudioCandidate): AudioCandidate {
+        if (candidate.origin == AudioOrigin.LOCAL_FILE || candidate.reference.startsWith("approved-audio:")) return candidate
+        requireNotNull(candidate.provenance)
+        val reference = withContext(Dispatchers.IO) {
+            check(app.yoto.processingAccount.value == account)
+            app.playlistProcessing.permittedAudio.register(account, listOf(candidate.reference)).single()
+        }
+        check(app.yoto.processingAccount.value == account)
+        return candidate.copy(reference = reference)
+    }
+
+    fun importPermittedCatalog(uri: Uri) {
+        if (importing || uri.scheme != "content") return
+        importing = true
+        scope.launch {
+            try {
+                userCatalog = withContext(Dispatchers.IO) {
+                    val text = requireNotNull(app.contentResolver.openInputStream(uri)).bufferedReader().use { reader ->
+                        val block = CharArray(4096)
+                        val out = StringBuilder()
+                        while (true) {
+                            val count = reader.read(block)
+                            if (count < 0) break
+                            require(out.length + count <= 1_000_000)
+                            out.append(block, 0, count)
+                        }
+                        out.toString()
+                    }
+                    val parsed = AuthorizedAudioCatalog.parse(text, permissionConfirmed = true)
+                    check(app.yoto.processingAccount.value == account)
+                    userCatalogStore.save(text)
+                    parsed
+                }
+                setDiscoverySources(commonsEnabled, archiveEnabled, true)
+                notice = "Permitted catalog saved. Search again to include its recordings."
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { notice = "Could not import this catalog. Choose a valid JSON catalog with permission notes." }
+            finally { importing = false }
         }
     }
 

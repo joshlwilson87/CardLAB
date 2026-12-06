@@ -9,7 +9,8 @@ data class AudioJobSnapshot(
     val running: Boolean = false,
     val progress: AudioProgress? = null,
     val failed: Boolean = false,
-    val needsAudioGrant: Boolean = false
+    val needsAudioGrant: Boolean = false,
+    val recordingError: String? = null
 )
 
 /** Own one instance at application scope. Survives screen changes, not process death.
@@ -71,6 +72,7 @@ class AudioJobManager(
             val task = scope.launch(start = CoroutineStart.LAZY) {
                 var failed = false
                 var needsAudioGrant = false
+                var recordingError: String? = null
                 try {
                     val onProgress: (AudioProgress) -> Unit = { progress ->
                         val current = store.load(id) ?: job
@@ -83,11 +85,16 @@ class AudioJobManager(
                 } catch (error: Exception) {
                     failed = true
                     needsAudioGrant = error is MissingAudioGrant
+                    recordingError = when (error) {
+                        is RecordingUnavailable -> "An approved recording is gone or access expired. Choose a replacement in a new review. This job stopped before publication."
+                        is RecordingDownloadFailed -> "An approved download could not finish. Check connectivity and retry. Choose a replacement if it remains unavailable."
+                        else -> null
+                    }
                 } finally {
                     synchronized(lock) {
                         running.remove(id)
                         val current = runCatching { store.load(id) }.getOrNull() ?: job
-                        update(id, AudioJobSnapshot(current, failed = failed, needsAudioGrant = needsAudioGrant))
+                        update(id, AudioJobSnapshot(current, failed = failed, needsAudioGrant = needsAudioGrant, recordingError = recordingError))
                     }
                 }
             }

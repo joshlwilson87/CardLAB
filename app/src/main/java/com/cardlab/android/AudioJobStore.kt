@@ -98,6 +98,7 @@ internal object AudioJobCodec {
                     put("duration", item.source.durationMs)
                     put("origin", item.source.origin.name)
                     put("reference", item.source.reference)
+                    putRecordingDetails(item.source)
                     put("uploaded", job.uploaded[item.occurrence]?.reference)
                     put("ready", item.occurrence in job.ready)
                 })
@@ -122,7 +123,8 @@ internal object AudioJobCodec {
                 (0 until artists.length()).map { artists.getString(it) },
                 (row.opt("duration") as? Number)?.toLong(),
                 AudioOrigin.valueOf(row.getString("origin")),
-                row.getString("reference")
+                row.getString("reference"), row.recordingText("album"), row.recordingText("isrc"),
+                row.recordingText("composer"), row.recordingProvenance()
             ))
         }
         return AudioJob(

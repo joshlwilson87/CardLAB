@@ -97,6 +97,11 @@ private fun ConnectedPlaylistScreen(
     val catalogPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         owner.addRecordings(it, create = false)
     }
+    val externalCatalogPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        it?.let(owner::importPermittedCatalog)
+    }
+    var discoveryOptions by remember { mutableStateOf(false) }
+    var catalogConfirmation by remember { mutableStateOf(false) }
     val playlistPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         owner.addRecordings(it, create = true)
     }
@@ -128,6 +133,12 @@ private fun ConnectedPlaylistScreen(
                         DropdownMenuItem(text = { Text("Add a permitted audio link") }, onClick = {
                             sourceOptions = false; addPermitted = true
                         })
+                        DropdownMenuItem(text = { Text("Discovery sources") }, onClick = {
+                            sourceOptions = false; discoveryOptions = true
+                        })
+                        DropdownMenuItem(text = { Text("Import permitted catalog") }, onClick = {
+                            sourceOptions = false; catalogConfirmation = true
+                        })
                         if (session.review != null) {
                             DropdownMenuItem(text = { Text(if (session.artwork == null) "Choose cover artwork" else "Replace cover") }, onClick = {
                                 sourceOptions = false; chooseCover.launch(arrayOf("image/png", "image/jpeg"))
@@ -148,6 +159,33 @@ private fun ConnectedPlaylistScreen(
         PlaylistFlowScreen(owner.workflow, spotify, app.playlistProcessing.jobs, session,
             onExit, onWriteCard, onDesignCard, Modifier.weight(1f), draftAccount = owner.account)
     }
+    if (discoveryOptions) AlertDialog(onDismissRequest = { discoveryOptions = false },
+        title = { Text("Recording discovery sources") },
+        text = {
+            Column {
+                Text("Your local recordings are always searched. Enabled providers receive song title searches only.")
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(owner.commonsEnabled, { owner.setDiscoverySources(it, owner.archiveEnabled, owner.catalogEnabled) })
+                    Text("Wikimedia Commons")
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(owner.archiveEnabled, { owner.setDiscoverySources(owner.commonsEnabled, it, owner.catalogEnabled) })
+                    Text("Internet Archive")
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(owner.catalogEnabled, { owner.setDiscoverySources(owner.commonsEnabled, owner.archiveEnabled, it) })
+                    Text("My permitted catalog")
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { discoveryOptions = false }) { Text("Done") } })
+    if (catalogConfirmation) AlertDialog(onDismissRequest = { catalogConfirmation = false },
+        title = { Text("Import recordings you can reuse?") },
+        text = { Text("Choose a JSON recording catalog only if you have permission to download and use its audio. CardLAB stores the catalog privately for this account.") },
+        confirmButton = { TextButton(onClick = {
+            catalogConfirmation = false
+            externalCatalogPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }) { Text("Choose permitted catalog") } },
+        dismissButton = { TextButton(onClick = { catalogConfirmation = false }) { Text("Cancel") } })
     if (addPermitted) {
         var title by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }

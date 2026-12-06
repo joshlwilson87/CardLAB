@@ -1,7 +1,5 @@
 package com.cardlab.android
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -35,32 +33,43 @@ class DirectAudioAcquisition(
 
     override suspend fun acquire(source: AudioCandidate, destination: File, progress: (Long, Long?) -> Unit) {
         require(supports(source)) { "Audio source is not authorised." }
-        withContext(Dispatchers.IO) {
-            var url = requireNotNull(source.reference.toHttpUrlOrNull())
-            repeat(6) {
-                check(allowed(url)) { "Audio redirect is not authorised." }
-                val request = Request.Builder().url(url).header("Accept-Encoding", "identity").build()
-                http.newCall(request).execute().use { response ->
-                    if (response.code in listOf(301, 302, 303, 307, 308)) {
-                        url = response.header("Location")?.let { url.resolve(it) }
-                            ?: error("Invalid audio redirect.")
-                    } else {
-                        check(response.code == 200) { "Audio download failed (HTTP ${response.code})." }
-                        val body = requireNotNull(response.body)
-                        val mime = body.contentType()
-                        check(mime == null || mime.type == "audio" ||
-                            (mime.type == "application" && mime.subtype in listOf("octet-stream", "ogg", "mp4"))) {
-                            "Download is not an audio file."
-                        }
-                        body.byteStream().use { stream ->
-                            copyBounded(stream, destination, maxBytes,
-                                body.contentLength().takeIf { it >= 0 }, progress)
-                        }
-                        return@withContext
+        var current = requireNotNull(source.reference.toHttpUrlOrNull())
+        repeat(6) {
+            val url = current
+            check(allowed(url)) { "Audio redirect is not authorised." }
+            val request = Request.Builder().url(url).header("Accept-Encoding", "identity").build()
+            val redirect = http.readAudioResponse(request) { response ->
+                if (response.code in listOf(301, 302, 303, 307, 308)) {
+                    response.header("Location")?.let(url::resolve) ?: error("Invalid audio redirect.")
+                } else {
+                    if (response.code in listOf(401, 403, 404, 410)) throw RecordingUnavailable()
+                    check(response.code == 200) { "Audio download failed (HTTP ${response.code})." }
+                    val body = requireNotNull(response.body)
+                    val mime = body.contentType()
+                    check(mime == null || mime.type == "audio" ||
+                        (mime.type == "application" && mime.subtype in listOf("octet-stream", "ogg", "mp4"))) {
+                        "Download is not an audio file."
                     }
+                    body.byteStream().use { stream ->
+                        copyBoundedTransfer(stream, destination, maxBytes,
+                            body.contentLength().takeIf { it >= 0 }, progress)
+                    }
+                    null
                 }
             }
-            error("Too many audio redirects.")
+            if (redirect == null) return
+            current = redirect
         }
+        error("Too many audio redirects.")
     }
 }
+
+internal class RecordingUnavailable : java.io.IOException("The selected recording is unavailable")
+internal class RecordingDownloadFailed : java.io.IOException("The selected recording could not be downloaded")
+
+internal fun recordingDownloadAllowed(provenance: RecordingProvenance?, url: HttpUrl): Boolean =
+    publicDownloadUrl(url) && when (provenance?.source) {
+        "Wikimedia Commons" -> url.host == "upload.wikimedia.org"
+        "Internet Archive" -> url.host == "archive.org" || url.host.endsWith(".archive.org")
+        else -> true
+    }

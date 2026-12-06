@@ -1,6 +1,9 @@
 package com.cardlab.android
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,26 +20,26 @@ data class TrackMatches(val position: Int, val track: ImportedTrack, val alterna
 /** Discovery never approves or downloads audio. Provider failures are isolated per track. */
 class PlaylistDiscovery(private val providers: List<DiscoveryProvider>, private val providerTimeoutMs: Long = 30_000) {
     init { require(providerTimeoutMs > 0) }
-    suspend fun match(playlist: ImportedPlaylist, progress: (Int, Int) -> Unit = { _, _ -> }): List<TrackMatches> {
+    suspend fun match(playlist: ImportedPlaylist, retry: Boolean = false, progress: (Int, Int) -> Unit = { _, _ -> }): List<TrackMatches> {
         val results = mutableListOf<TrackMatches>()
         val cache = mutableMapOf<ImportedTrack, Pair<List<RankedAudio>, List<DiscoveryFailure>>>()
         playlist.tracks.forEachIndexed { index, track ->
             coroutineContext.ensureActive()
             val cached = cache[track]
             val found = cached ?: run {
-                val candidates = mutableListOf<AudioCandidate>()
-                val failures = mutableListOf<DiscoveryFailure>()
-                for (provider in providers) {
-                    coroutineContext.ensureActive()
-                    try {
-                        val found = withTimeoutOrNull(providerTimeoutMs) {
-                            withContext(Dispatchers.Default) { provider.discovery.discover(track) }
-                        }
-                        if (found == null) failures.add(DiscoveryFailure(provider.name))
-                        else candidates.addAll(found)
-                    }
-                    catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { failures.add(DiscoveryFailure(provider.name)) }
+                val results = coroutineScope {
+                    providers.map { provider -> async(Dispatchers.Default) {
+                        try {
+                            withTimeoutOrNull(providerTimeoutMs) {
+                                if (retry) provider.discovery.retry(track) else provider.discovery.discover(track)
+                            }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { null }
+                    } }.awaitAll()
+                }
+                val candidates = results.filterNotNull().flatten()
+                val failures = providers.zip(results).mapNotNull { (provider, found) ->
+                    if (found == null) DiscoveryFailure(provider.name) else null
                 }
                 val ranked = withContext(Dispatchers.Default) {
                     AudioMatcher.rank(track, candidates.filter { it.reference.isNotBlank() })

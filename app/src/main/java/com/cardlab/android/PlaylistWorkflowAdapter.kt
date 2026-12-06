@@ -5,11 +5,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 
 /** Submission is injected by the account-bound durable job coordinator. */
 class PlaylistWorkflowAdapter(
     private val discovery: () -> PlaylistDiscovery,
     private val player: AudioPreview,
+    private val register: suspend (AudioCandidate) -> AudioCandidate = { it },
+    private val remoteSample: (suspend (AudioCandidate) -> ByteArray)? = null,
+    private val previewDirectory: File? = null,
+    private val replacements: () -> List<AudioCandidate> = { emptyList() },
     private val submitCollection: suspend (AudioCollection, String) -> String
 ) : PlaylistWorkflowService {
     // Until account-scoped draft persistence is wired, do not share drafts between accounts.
@@ -28,34 +34,53 @@ class PlaylistWorkflowAdapter(
             result.playlist
         }
 
-    override suspend fun matches(track: ImportedTrack): List<AudioCandidate> {
-        val result = discovery().match(ImportedPlaylist("Search", listOf(track))).single()
-        check(result.failures.isEmpty()) { "Recording search incomplete." }
-        return result.alternatives.map { it.candidate }
-    }
+    override suspend fun matches(track: ImportedTrack): List<AudioCandidate> = search(track, false).alternatives.map { it.candidate }
 
+    override suspend fun search(track: ImportedTrack, retry: Boolean) =
+        discovery().match(ImportedPlaylist("Search", listOf(track)), retry).single()
+
+    override suspend fun select(candidate: AudioCandidate) = register(candidate)
+    override fun replacementCandidates() = replacements()
     override fun confidence(track: ImportedTrack, candidate: AudioCandidate): Int =
         AudioMatcher.score(track, candidate).confidence
+    override fun matchLabel(track: ImportedTrack, candidate: AudioCandidate): String =
+        AudioMatcher.score(track, candidate).match.label
 
-    override fun canPreview(candidate: AudioCandidate): Boolean =
-        candidate.origin == AudioOrigin.LOCAL_FILE && Uri.parse(candidate.reference).scheme == "content"
+    override fun canPreview(candidate: AudioCandidate): Boolean = when (candidate.origin) {
+        AudioOrigin.LOCAL_FILE -> Uri.parse(candidate.reference).scheme == "content"
+        AudioOrigin.AUTHORIZED_DOWNLOAD -> remoteSample != null && previewDirectory != null
+    }
 
     override suspend fun preview(candidate: AudioCandidate) = withContext(Dispatchers.Main.immediate) {
         require(canPreview(candidate))
         val generation = ++previewGeneration
+        var temporary: File? = null
         try {
-            player.load(Uri.parse(candidate.reference))
+            if (candidate.origin == AudioOrigin.LOCAL_FILE) player.load(Uri.parse(candidate.reference))
+            else {
+                val bytes = requireNotNull(remoteSample)(candidate)
+                check(generation == previewGeneration)
+                val file = File.createTempFile("cardlab-preview-", ".audio", previewDirectory)
+                temporary = file
+                withContext(Dispatchers.IO) { file.writeBytes(bytes) }
+                check(generation == previewGeneration)
+                player.load(file)
+            }
             val ready = withTimeout(20_000) {
                 player.state.first { it.status == PreviewStatus.READY || it.status == PreviewStatus.FAILED }
             }
             check(ready.status == PreviewStatus.READY)
             player.play()
-            val ended = player.state.first { it.status == PreviewStatus.ENDED || it.status == PreviewStatus.FAILED }
-            check(ended.status == PreviewStatus.ENDED)
+            val completed = if (temporary == null) player.state.first { it.status in previewEnd }
+                else withTimeoutOrNull(25_000) { player.state.first { it.status in previewEnd } }
+            check(completed == null || completed.status == PreviewStatus.ENDED)
         } finally {
             if (generation == previewGeneration) player.close()
+            temporary?.delete()
         }
     }
+
+    private val previewEnd = setOf(PreviewStatus.ENDED, PreviewStatus.FAILED)
 
     override fun stopPreview() {
         previewGeneration++

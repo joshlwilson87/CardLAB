@@ -1,12 +1,15 @@
 package com.cardlab.android
 
 /** Metadata snapshot only; no streaming-service audio retrieval. */
-data class ImportedTrack(val title:String,val artists:List<String>,val durationMs:Long?,val sourceId:String?=null){
+data class ImportedTrack(val title:String,val artists:List<String>,val durationMs:Long?,val sourceId:String?=null,
+    val album:String?=null,val isrc:String?=null,val composer:String?=null){
     init {require(title.isNotBlank());require(durationMs==null || durationMs>=0)}
 }
 data class ImportedPlaylist(val title:String,val tracks:List<ImportedTrack>,val artwork:String?=null)
 enum class AudioOrigin { LOCAL_FILE, AUTHORIZED_DOWNLOAD }
-data class AudioCandidate(val title:String,val artists:List<String>,val durationMs:Long?,val origin:AudioOrigin,val reference:String)
+data class RecordingProvenance(val source: String, val permission: String, val page: String? = null, val licenseUrl: String? = null)
+data class AudioCandidate(val title:String,val artists:List<String>,val durationMs:Long?,val origin:AudioOrigin,val reference:String,
+    val album:String?=null,val isrc:String?=null,val composer:String?=null,val provenance:RecordingProvenance?=null)
 enum class ReviewDecision { UNREVIEWED, APPROVED, SKIPPED }
 data class TrackReview(val track:ImportedTrack,val candidate:AudioCandidate?=null,val decision:ReviewDecision=ReviewDecision.UNREVIEWED){
     init {require(decision!=ReviewDecision.APPROVED || candidate!=null)}

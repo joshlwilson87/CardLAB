@@ -30,6 +30,10 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
                         put("title", row.track.title)
                         put("artists", JSONArray(row.track.artists))
                         put("duration", row.track.durationMs)
+                        put("sourceId", row.track.sourceId)
+                        put("album", row.track.album)
+                        put("isrc", row.track.isrc)
+                        put("composer", row.track.composer)
                         put("skipped", row.decision == ReviewDecision.SKIPPED)
                         row.candidate?.takeIf { candidate ->
                             hasAccess(candidate.origin, candidate.reference)
@@ -40,6 +44,7 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
                                 put("duration", candidate.durationMs)
                                 put("reference", candidate.reference)
                                 put("origin", candidate.origin.name)
+                                putRecordingDetails(candidate)
                             })
                             put("approved", row.decision == ReviewDecision.APPROVED)
                         }
@@ -56,12 +61,14 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
         val tracks = data.getJSONArray("tracks")
         return PlaylistReview(data.getString("title"), (0 until tracks.length()).map { index ->
             val row = tracks.getJSONObject(index)
-            val track = ImportedTrack(row.getString("title"), row.artists(), row.duration())
+            val track = ImportedTrack(row.getString("title"), row.artists(), row.duration(), row.recordingText("sourceId"),
+                row.recordingText("album"), row.recordingText("isrc"), row.recordingText("composer"))
             val candidate = row.optJSONObject("candidate")?.let {
                 val reference = it.getString("reference")
                 val origin = AudioOrigin.valueOf(it.optString("origin", AudioOrigin.LOCAL_FILE.name))
                 if (hasAccess(origin, reference)) {
-                    AudioCandidate(it.getString("title"), it.artists(), it.duration(), origin, reference)
+                    AudioCandidate(it.getString("title"), it.artists(), it.duration(), origin, reference,
+                        it.recordingText("album"), it.recordingText("isrc"), it.recordingText("composer"), it.recordingProvenance())
                 } else null
             }
             val decision = when {

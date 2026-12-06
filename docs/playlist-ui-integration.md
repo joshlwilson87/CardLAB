@@ -36,3 +36,9 @@ No shared navigation, dependencies, authentication, release signing or upload im
 - Submission must be idempotent across lifecycle interruptions; UI navigation guards alone do not guarantee exactly-once enqueue. Durable job storage is the engine's responsibility.
 
 Debug PlaylistDemoScreen is intentionally not mounted in shared navigation. It never writes a real draft or cloud job.
+
+## Recording discovery in v0.1.8
+
+Spotify imports metadata. The Audio & artwork menu controls anonymous title searches of Wikimedia Commons and Internet Archive. CardLAB accepts recording-level public-domain and CC0 declarations, skips missing or ambiguous rights, and keeps source and rights information with selected recordings. Open Source in the recording picker to review the provider's original rights statement. Audio previews fetch a bounded prefix. Files with container metadata at the end may need to be previewed separately.
+
+You can import a private permitted catalog from the same menu. Its JSON is an object with a tracks array. Each entry needs title, artists, an optional duration_ms value, an HTTPS url and a permission note. Confirm that you have the necessary usage rights before importing it. Private catalog and download URLs stay in encrypted account storage. A removed or expired link may need to be replaced in a new review.

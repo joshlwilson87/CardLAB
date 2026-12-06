@@ -36,7 +36,7 @@ internal fun playlistJobRows(snapshots: Collection<AudioJobSnapshot>, accountKey
                 else "Publication outcome uncertain. Check whether Yoto saved the playlist."
             } else if (snapshot.needsAudioGrant) {
                 "Select the original files again in Create a playlist before resuming."
-            } else null,
+            } else snapshot.recordingError,
             verifiedPlaylistId = if (complete) job.playlist?.reference else null,
             canRetry = !snapshot.running && !reconcile && stage != AudioStage.COMPLETE,
             canCancel = snapshot.running,

@@ -1,5 +1,8 @@
 # CardLAB roadmap
 
+## Current lead checkpoint
+Integration commit 7d1615b adds stage and numeric HTTP-status diagnostics for the upcoming local-audio-to-Yoto test. This is preparation for Gate 2, not proof of publication. Gate 1 remains closed for SealEx production integration. Do not delay the independent local-audio test for a batch acquisition test or cosmetic work.
+
 ## Gate 1 — security and acquisition feasibility
 The desired workflow is Spotify playlist metadata -> recording discovery/matching -> approval -> permitted audio acquisition -> preparation -> Yoto MYO -> NFC and label. Open catalogues alone did not meet the owner's contemporary music use case. Official YouTube search is a possible discovery route; it does not supply MP3 downloads. Be explicit about service permissions and limitations before spending resources. User-controlled local audio import and authorized direct files remain valid paths. No automatic licence verification system has been requested. Do not bypass access controls or treat a checkbox as authorization from a platform.
 

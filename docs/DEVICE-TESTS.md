@@ -1,5 +1,8 @@
 # Physical validation log
 
+## Lead checkpoint — no new physical evidence
+Existing installed signed build may be used for the prioritized local-audio test. New diagnostic code at 7d1615b requires an upgrade signed with the established key before it can be observed on the phone. If failure occurs, report last visible stage and safe HTTP status if shown; do not send private card URLs or tokens. Confirm official Yoto app display and actual playback separately.
+
 Owner-reported evidence from development conversations (not automated tests). No private card URLs, credentials, account names, playlist names, UIDs or screenshots are included in this public repository.
 
 | Test | Outcome |

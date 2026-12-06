@@ -1,5 +1,8 @@
 # Security handover — external acquisition
 
+## Lead checkpoint
+SealEx production gate remains closed; no changes to prototype or external provider. The integrated app now records only enumerated processing stage and numeric HTTP status for new generic job diagnostics, not raw exception text, request URLs, signed upload URLs, response bodies or token material. Existing job private storage retained. CI and physical verification of this change are outstanding at checkpoint.
+
 ## Audit scope
 SealEx 2.0.0-alpha.5, San-Shiro/SealEx, source tag commit 107ce08df7f9033eb5aa92e615bec066812ed24a. Compared against upstream Seal ancestor a297a312589b75f67dc4ee4e3483d500c1d6c927. Six commits ahead; 146 changed paths largely package renaming; no changes to dependency version catalogue or CI workflows in comparison. Inspected manifest, AIDL service, manager, configuration, updater, and selected inherited credential/storage paths.
 

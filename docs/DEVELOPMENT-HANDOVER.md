@@ -1,5 +1,8 @@
 # Lead developer handover
 
+## Lead takeover checkpoint
+Verified all four named branch heads against GitHub before editing. Starting integration revision ca8eacaf9ab4f3d1709ebcdbb7ab534fdb663ee6; new integration revision 7d1615b80308a3cb65a4907b90b63ca17eae55e3. Eight files changed in one commit: safe persisted failure stage/status, transport/gateway status classification, job UI messages and tests. No dependencies, navigation, credentials, provider, signing or version changes. CI #146 pending, signed trial #7 failed. Next check exact CI and obtain local-audio device result; use original signing key only. Baselines below are historical.
+
 Read PROJECT-STATUS.md, ROADMAP.md, KNOWN-ISSUES.md, DEVICE-TESTS.md and SECURITY.md in this directory first. This documentation branch is a snapshot based on ca8eacaf9ab4f3d1709ebcdbb7ab534fdb663ee6; do not merge it into main or mistake it for the latest application branch.
 
 ## Branches at snapshot

@@ -1,5 +1,8 @@
 # Open issues and release blockers — 2026-12-07
 
+## Lead checkpoint
+Integration commit 7d1615b implements persistent stage/status diagnostics for failed audio jobs, including ordinary legacy-job compatibility. CI #146 pending at checkpoint. Signed trial #7 failed; original signing configuration still requires owner/admin attention. Diagnostics do not include raw network response text or source references. Reconciliation lookup failures still primarily use the existing generic guidance; no change to publication retry policy.
+
 | Issue | Evidence | Next step |
 | --- | --- | --- |
 | Signing automation blocked | 47592010680 fails Check signing configuration | Configure original four secrets securely per UPDATES.md; verify against existing signer. Never generate replacement key. |

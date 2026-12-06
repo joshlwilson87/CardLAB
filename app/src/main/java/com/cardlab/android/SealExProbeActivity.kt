@@ -28,11 +28,13 @@ import java.net.URI
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** Isolated, one-recording diagnostic. No accounts, automatic publication, or download engine. */
+/** Isolated sequential acquisition diagnostic. No accounts or automatic publication. */
 class SealExProbeActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var destroyed = false
@@ -45,6 +47,12 @@ class SealExProbeActivity : ComponentActivity() {
     private var task: String? = null
     private var submitting = false
     private var importing = false
+    private var batch: List<String> = emptyList()
+    private var index = 0
+    private var stopping by mutableStateOf(false)
+    private var timeout: Job? = null
+    private val reports = mutableStateListOf<String>()
+    private var sessionNumber = 0
     private val early = ArrayDeque<Event>()
     private data class Event(val id: String, val type: String, val data: String = "")
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -78,20 +86,20 @@ class SealExProbeActivity : ComponentActivity() {
             "error", "canceled" -> {
                 status = if (event.type == "error") "SealEx reported an acquisition error. Check its own task screen." else "Acquisition canceled."
                 task = null
-                busy = false
+                finishItem(if (event.type == "error") "FAIL: acquisition error; inspect SealEx." else "Canceled.")
             }
             "complete" -> {
                 importing = true
+                timeout?.cancel()
                 task = null
                 status = "Completion callback received. Checking automatic file access."
                 lifecycleScope.launch {
                     try {
                         val report = withContext(Dispatchers.IO) { prepareResult(event.data) }
-                        status = report
+                        finishItem(report)
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: ProbeFailure) { status = e.message ?: "File handoff failed." }
-                    catch (_: Exception) { status = "Completion received, but CardLAB audio preparation failed." }
-                    finally { importing = false; busy = false }
+                    catch (e: ProbeFailure) { finishItem("FAIL: " + (e.message ?: "File handoff failed.")) }
+                    catch (_: Exception) { finishItem("FAIL: completion received, but CardLAB audio preparation failed.") }
                 }
             }
         }
@@ -116,7 +124,8 @@ class SealExProbeActivity : ComponentActivity() {
         override fun onNullBinding(name: ComponentName) = lost()
         private fun lost() {
             remote = null; connected = false
-            if (!importing) { busy = false; task = null; submitting = false; early.clear() }
+            stopping = true
+            if (!importing) { timeout?.cancel(); busy = false; task = null; submitting = false; early.clear(); sessionNumber++ }
             status = "SealEx connection lost or unavailable. Close and reopen the probe. No automatic retry."
         }
     }
@@ -126,47 +135,102 @@ class SealExProbeActivity : ComponentActivity() {
         bound = runCatching { bindService(intent, connection, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
         status = if (bound) "Connecting…" else "Service unavailable. Check installation and enable External Download Service in SealEx."
     }
-    private fun start(url: String, confirmed: Boolean) {
+    private fun start(input: String, confirmed: Boolean) {
         if (!confirmed || busy || !connected || destroyed) return
-        val parsed = runCatching { URI(url.trim()) }.getOrNull()
-        if (parsed == null || parsed.scheme != "https" || parsed.host.isNullOrBlank() ||
-            parsed.userInfo != null || parsed.fragment != null || url.length > 2048) {
-            status = "Enter a public HTTPS recording URL you are authorized to download."
+        val urls = input.lineSequence().map(String::trim).filter(String::isNotBlank).toList()
+        if (urls.size !in 1..10) {
+            status = "Enter one to ten authorized recording URLs, one per line."
+            return
+        }
+        val parsed = urls.map { value ->
+            runCatching { URI(value) }.getOrNull()?.takeIf {
+                it.scheme == "https" && !it.host.isNullOrBlank() && it.userInfo == null &&
+                    it.fragment == null && value.length <= 2048
+            }?.toASCIIString()
+        }
+        if (parsed.any { it == null }) {
+            status = "Every line must be a valid public HTTPS recording URL."
             return
         }
         if (checkSelfPermission(mediaPermission()) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(mediaPermission()); return
         }
-        val service = remote ?: return
-        busy = true; submitting = true; early.clear()
-        status = "Submitting one authorized recording…"
+        batch = parsed.filterNotNull()
+        reports.clear()
+        index = 0
+        stopping = false
+        busy = true
+        sessionNumber++
+        submitNext()
+    }
+    private fun submitNext() {
+        if (stopping || index >= batch.size || !connected || destroyed) {
+            busy = false
+            status = "${reports.count { it.startsWith("PASS:") }} of ${batch.size} recordings passed. " +
+                (if (stopping || !connected) "Batch stopped." else "Batch finished. No Yoto upload performed.")
+            return
+        }
+        val service = remote ?: run { busy = false; status = "Service disconnected."; return }
+        val generation = sessionNumber
+        val url = batch[index]
+        submitting = true
+        early.clear()
+        status = "Recording ${index + 1} of ${batch.size}: submitting…"
         worker.execute {
-            // No custom commands, cookies, proxies or access-restriction workarounds.
             val result = runCatching {
-                service.requestDownloadWithConfig(parsed.toASCIIString(),
+                service.requestDownloadWithConfig(url,
                     """{"extractAudio":true,"cookies":false,"proxy":false,"aria2c":false}""")
             }
             val id = result.getOrNull()?.takeIf { it.isNotBlank() }
             if (destroyed) { if (id != null) runCatching { service.cancelDownload(id) } }
             else runOnUiThread {
                 if (!destroyed) {
-                    submitting = false
-                    if (remote !== service || id == null) {
-                        busy = false; early.clear()
-                        status = "Request failed or connection changed. Check SealEx before retrying."
+                    if (generation != sessionNumber || remote !== service) {
+                        if (id != null) worker.execute { runCatching { service.cancelDownload(id) } }
                     } else {
-                        task = id; status = "Request accepted; awaiting callback."
-                        val events = early.toList(); early.clear()
-                        events.forEach(::handle)
+                        submitting = false
+                        if (id == null) {
+                            stopping = true
+                            finishItem("FAIL: request failed or its outcome is unknown. Check SealEx before retrying.")
+                        } else {
+                            task = id
+                            status = "Recording ${index + 1} of ${batch.size}: awaiting callback."
+                            timeout = lifecycleScope.launch {
+                                delay(300_000)
+                                if (task == id) {
+                                    stopping = true
+                                    worker.execute { runCatching { service.cancelDownload(id) } }
+                                    task = null
+                                    finishItem("FAIL: no terminal callback within five minutes. Check SealEx before retrying.")
+                                }
+                            }
+                            val events = early.toList(); early.clear()
+                            events.forEach(::handle)
+                            if (stopping && task == id) cancel()
+                        }
                     }
                 }
             }
         }
     }
+    private fun finishItem(report: String) {
+        timeout?.cancel()
+        timeout = null
+        task = null
+        importing = false
+        reports.add(report)
+        index++
+        submitNext()
+    }
     private fun cancel() {
-        val id = task ?: return
-        val service = remote ?: return
-        status = "Requesting cancellation…"
+        stopping = true
+        val id = task
+        val service = remote
+        if (id == null || service == null) {
+            status = "Stopping after current operation…"
+            return
+        }
+        status = "Requesting cancellation; remaining recordings will not start."
         worker.execute {
             val ok = runCatching { service.cancelDownload(id) }.isSuccess
             if (!ok) runOnUiThread { if (!destroyed && task == id) status = "Cancellation request failed. Check SealEx." }
@@ -212,18 +276,23 @@ class SealExProbeActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("CardLAB acquisition probe", style = MaterialTheme.typography.headlineSmall)
-                    Text("One authorized test recording. No Yoto or Spotify login. Disable SealEx's external service after testing.")
+                    Text("Test up to ten authorized recordings sequentially. No Yoto or Spotify login. Disable SealEx's external service after testing.")
                     Button(onClick = ::connect, enabled = !connected && !busy) { Text("Connect to SealEx") }
                     OutlinedTextField(url, { url = it; confirmed = false }, enabled = !busy,
-                        label = { Text("Authorized recording URL") }, modifier = Modifier.fillMaxWidth())
+                        label = { Text("Authorized recording URLs (one per line)") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8)
                     Row {
                         Checkbox(confirmed, { confirmed = it }, enabled = !busy)
-                        Text("I have permission to download, convert and use this recording.")
+                        Text("I have permission to download, convert and use every selected recording.")
                     }
-                    Button(onClick = { start(url, confirmed) }, enabled = connected && confirmed && url.isNotBlank() && !busy) { Text("Run one-recording test") }
+                    Button(onClick = { start(url, confirmed) }, enabled = connected && confirmed && url.isNotBlank() && !busy) { Text("Run acquisition test") }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    OutlinedButton(onClick = ::cancel, enabled = busy && task != null && !importing) { Text("Cancel acquisition") }
+                    OutlinedButton(onClick = ::cancel, enabled = busy && !stopping) { Text("Stop batch") }
                     Text(status, style = MaterialTheme.typography.bodyLarge)
+                    reports.forEachIndexed { i, report ->
+                        HorizontalDivider()
+                        Text("Recording ${i + 1}", style = MaterialTheme.typography.titleMedium)
+                        Text(report)
+                    }
                 }
             }
         }

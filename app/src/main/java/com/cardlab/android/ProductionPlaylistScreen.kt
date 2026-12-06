@@ -113,27 +113,35 @@ private fun ConnectedPlaylistScreen(
     val pending by spotify.pendingImport.collectAsState()
     val jobError by app.playlistProcessing.jobs.error.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        Text("Spotify imports metadata only. Select audio you are permitted to use.")
         if (session.page == "review") {
-            if (session.review == null) {
-                OutlinedButton(onClick = { playlistPicker.launch(arrayOf("audio/*")) },
-                    enabled = !owner.importing && !session.busy) { Text("Create from audio files") }
-            }
-            OutlinedButton(onClick = { catalogPicker.launch(arrayOf("audio/*")) },
-                enabled = !owner.importing && !session.busy) { Text("Add local recordings") }
-            TextButton(onClick = { addPermitted = true }, enabled = !owner.importing && !session.busy) {
-                Text("Add a permitted audio link")
-            }
-            if (session.review != null) {
-                Row {
-                    TextButton(onClick = { chooseCover.launch(arrayOf("image/png", "image/jpeg")) }, enabled = !session.busy) {
-                        Text(if (session.artwork == null) "Choose cover artwork" else "Replace cover")
+            var sourceOptions by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Box {
+                    OutlinedButton(onClick = { sourceOptions = true }, enabled = !owner.importing && !session.busy) { Text("Audio & artwork") }
+                    DropdownMenu(expanded = sourceOptions, onDismissRequest = { sourceOptions = false }) {
+                        if (session.review == null) DropdownMenuItem(text = { Text("Create from audio files") }, onClick = {
+                            sourceOptions = false; playlistPicker.launch(arrayOf("audio/*"))
+                        })
+                        DropdownMenuItem(text = { Text("Add local recordings") }, onClick = {
+                            sourceOptions = false; catalogPicker.launch(arrayOf("audio/*"))
+                        })
+                        DropdownMenuItem(text = { Text("Add a permitted audio link") }, onClick = {
+                            sourceOptions = false; addPermitted = true
+                        })
+                        if (session.review != null) {
+                            DropdownMenuItem(text = { Text(if (session.artwork == null) "Choose cover artwork" else "Replace cover") }, onClick = {
+                                sourceOptions = false; chooseCover.launch(arrayOf("image/png", "image/jpeg"))
+                            })
+                            if (session.artwork != null) DropdownMenuItem(text = { Text("Remove cover") }, onClick = {
+                                sourceOptions = false; session.artwork = null
+                            })
+                        }
+                        Text("Spotify imports metadata only. Use permitted audio.", modifier = Modifier.widthIn(max = 240.dp).padding(12.dp), style = MaterialTheme.typography.bodySmall)
                     }
-                    if (session.artwork != null) TextButton(onClick = { session.artwork = null }, enabled = !session.busy) { Text("Remove cover") }
                 }
-                coverError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-            owner.notice?.let { Text(it) }
+            coverError?.let { Text(it, color = MaterialTheme.colorScheme.error, maxLines = 2) }
+            owner.notice?.let { Text(it, maxLines = 2) }
         }
         jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (owner.importing) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -38,6 +38,9 @@ data class AudioProgress(val stage: AudioStage, val completedTracks: Int, val to
 interface AudioAcquisitionProvider {
     fun supports(source: AudioCandidate): Boolean
     suspend fun acquire(source: AudioCandidate, destination: File, progress: (Long, Long?) -> Unit)
+    /** Account-scoped providers must resolve references using this job identity, not a mutable login. */
+    suspend fun acquireForAccount(accountKey: String, source: AudioCandidate, destination: File,
+                                  progress: (Long, Long?) -> Unit) = acquire(source, destination, progress)
 }
 
 interface AudioPreparation {

@@ -16,16 +16,30 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 
-internal fun publicDownloadUrl(url: HttpUrl): Boolean =
-    url.isHttps && url.port == 443 && url.username.isEmpty() && url.password.isEmpty() &&
-        url.fragment == null && !url.host.endsWith(".local") && !url.host.endsWith(".localhost") &&
-        url.host != "localhost"
+internal fun publicDownloadUrl(url: HttpUrl): Boolean {
+    val host = url.host.trimEnd('.')
+    if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() ||
+        url.password.isNotEmpty() || url.fragment != null || host == "localhost" ||
+        host.endsWith(".local") || host.endsWith(".localhost") || host.isBlank()) return false
+    // Reject non-public IP literals even if the HTTP implementation skips DNS for literals.
+    if (host.contains(':') || host.all { it.isDigit() || it == '.' }) {
+        return runCatching { isPublicAddress(InetAddress.getByName(host)) }.getOrDefault(false)
+    }
+    return true
+}
 
 internal fun isPublicAddress(address: InetAddress): Boolean {
     if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
         address.isSiteLocalAddress || address.isMulticastAddress) return false
     val bytes = address.address.map { it.toInt() and 255 }
-    if (bytes.size == 16) return bytes[0] in 0x20..0x3f && !(bytes[0] == 0x20 && bytes[1] == 1 && bytes[2] == 0x0d && bytes[3] == 0xb8)
+    if (bytes.size == 16) {
+        val (a, b, c, d) = bytes
+        return a in 0x20..0x3f &&
+            !(a == 0x20 && b == 0x01 && c < 0x02) && // special-purpose /23
+            !(a == 0x20 && b == 0x01 && c == 0x0d && d == 0xb8) &&
+            !(a == 0x20 && b == 0x02) && // 6to4 transition
+            !(a == 0x3f && b == 0xff && c < 0x10) // documentation /20
+    }
     val (a, b, c) = bytes
     return a in 1..223 && !(a == 100 && b in 64..127) && !(a == 192 && b == 0 && c in listOf(0, 2)) &&
         !(a == 198 && b in 18..19) && !(a == 198 && b == 51 && c == 100) && !(a == 203 && b == 0 && c == 113)
@@ -85,13 +99,25 @@ internal class ApprovedAudioAcquisition(
         source.reference.startsWith("approved-audio:")
 
     override suspend fun acquire(source: AudioCandidate, destination: File, progress: (Long, Long?) -> Unit) {
-        val key = requireNotNull(account.value)
-        val url = withContext(Dispatchers.IO) { registry.resolve(key, source.reference) }
-        if (account.value != key || url == null) throw RecordingUnavailable()
+        error("Approved downloads require the original job account.")
+    }
+
+    override suspend fun acquireForAccount(accountKey: String, source: AudioCandidate, destination: File,
+                                           progress: (Long, Long?) -> Unit) {
+        if (account.value != accountKey) throw RecordingUnavailable()
+        val url = withContext(Dispatchers.IO) { registry.resolve(accountKey, source.reference) }
+        if (account.value != accountKey || url == null) throw RecordingUnavailable()
         val acquisition = DirectAudioAcquisition(
-            AudioDownloadPolicy { recordingDownloadAllowed(source.provenance, it) }, http = client)
+            AudioDownloadPolicy { account.value == accountKey && recordingDownloadAllowed(source.provenance, it) }, http = client)
         try {
-            acquisition.acquire(source.copy(reference = url), destination, progress)
+            acquisition.acquire(source.copy(reference = url), destination) { bytes, total ->
+                if (account.value != accountKey) throw RecordingUnavailable()
+                progress(bytes, total)
+            }
+            if (account.value != accountKey) {
+                destination.delete()
+                throw RecordingUnavailable()
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (unavailable: RecordingUnavailable) {

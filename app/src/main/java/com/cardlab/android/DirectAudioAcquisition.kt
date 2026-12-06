@@ -5,7 +5,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 /** Approval of a recording is not proof of permission to download it.
  * The caller must supply a policy for sources it has independently authorised.
@@ -17,15 +16,10 @@ fun interface AudioDownloadPolicy {
 class DirectAudioAcquisition(
     private val policy: AudioDownloadPolicy,
     private val maxBytes: Long = 512L * 1024 * 1024,
-    private val http: OkHttpClient = OkHttpClient.Builder()
-        .followRedirects(false).followSslRedirects(false)
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(15, TimeUnit.MINUTES)
-        .build()
+    private val http: OkHttpClient = publicDownloadClient()
 ) : AudioAcquisitionProvider {
     private fun allowed(url: HttpUrl): Boolean =
-        url.isHttps && url.username.isEmpty() && url.password.isEmpty() && policy.permits(url)
+        publicDownloadUrl(url) && policy.permits(url)
 
     override fun supports(source: AudioCandidate): Boolean =
         source.origin == AudioOrigin.AUTHORIZED_DOWNLOAD &&

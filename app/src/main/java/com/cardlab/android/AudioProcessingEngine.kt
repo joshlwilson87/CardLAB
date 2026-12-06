@@ -101,12 +101,13 @@ class AudioProcessingEngine(
                         if (output.exists()) check(output.delete())
                         val provider = providers.firstOrNull { it.supports(item.source) }
                             ?: error("No authorised audio provider for this track.")
-                        provider.acquire(item.source, input) { bytes, total ->
+                        provider.acquireForAccount(accountKey, item.source, input) { bytes, total ->
                             progress(AudioProgress(AudioStage.ACQUIRING, job.ready.size,
                                 job.collection.items.size, total?.takeIf { it > 0 }?.let {
                                     (bytes.toDouble() / it).coerceIn(0.0, 1.0)
                                 }))
                         }
+                        coroutineContext.ensureActive()
                         stage(AudioStage.PREPARING)
                         preparation.inspect(input)
                         val prepared = preparation.prepare(input, output).canonicalFile

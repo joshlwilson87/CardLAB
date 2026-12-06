@@ -47,6 +47,7 @@ class AudioProcessingEngineTest {
     private class Fixture(root: File) {
         val store = Store()
         val gateway = Gateway()
+        var acquisitionAccount: String? = null
         val original = File(root, "original.mp3").apply { writeText("original") }
         val working = File(root, "working")
         val source = AudioCandidate("Song", listOf("Artist"), 1000, AudioOrigin.LOCAL_FILE, original.path)
@@ -56,6 +57,11 @@ class AudioProcessingEngineTest {
         val engine = AudioProcessingEngine(store, working, listOf(object : AudioAcquisitionProvider {
             override fun supports(source: AudioCandidate) = true
             override suspend fun acquire(source: AudioCandidate, destination: File, progress: (Long, Long?) -> Unit) {
+                error("Engine must pass the saved job account")
+            }
+            override suspend fun acquireForAccount(accountKey: String, source: AudioCandidate, destination: File,
+                                                   progress: (Long, Long?) -> Unit) {
+                acquisitionAccount = accountKey
                 original.copyTo(destination)
             }
         }), object : AudioPreparation {
@@ -72,6 +78,7 @@ class AudioProcessingEngineTest {
         val f = Fixture(temp.newFolder())
         assertEquals(AudioStage.COMPLETE, f.run().stage)
         assertEquals(listOf(2, 0), f.gateway.tracks.map { it.occurrence })
+        assertEquals("account", f.acquisitionAccount)
         assertEquals(1, f.gateway.uploads)
         assertFalse(f.directory().exists())
         assertEquals("original", f.original.readText())

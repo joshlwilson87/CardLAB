@@ -1,0 +1,15 @@
+# Open issues and release blockers — 2026-12-07
+
+| Issue | Evidence | Next step |
+| --- | --- | --- |
+| Signing automation blocked | 47592010680 fails Check signing configuration | Configure original four secrets securely per UPDATES.md; verify against existing signer. Never generate replacement key. |
+| Stable updater stale | Latest published stable v0.1.3, two empty draft releases | Obtain verified signed APK for authorized version; avoid empty draft publication; confirm updater on phone. |
+| External acquisition security | Source audit found unauthenticated IPC, broad storage, public keystore file; APK provenance unverified | Keep external service disabled outside isolated tests; review security before using companion in production. |
+| Batch acquisition unverified | Latest probe 14c2a94, Android CI passed | Security gate first; test approved sources only, then report individual outcomes. |
+| Discovery coverage | Phone imported 17 contemporary tracks, 0 matched; open catalogues insufficient for that case | Do not infer all providers failed; separate search failures from no matches. Assess lawful useful discovery and user-selected files. |
+| Yoto publication/playback | No end-to-end successful upload documented in this handover | Test local audio to MYO then actual player playback independently. |
+| Connected Canva | Backend/Android implementation exists, live configuration not verified | Verify registered integration, HTTPS callback, persistent private storage and entitlements; manual fallback. |
+| Physical print geometry | PDF opened, actual printed measurement not supplied | Print 100% and measure calibration. |
+| NFC maintenance completeness | Separate branch exists; later integration changes reported | Inspect ancestry and actual code; do not blindly merge or assert all maintenance is complete. |
+
+Historical issues: Yoto authorization failures across v0.1.5/0.1.6 resolved on owner phone after v0.1.7; Spotify redirect mismatch resolved after exact callback registration; playlist review clipping fixed and track cards subsequently visible. Reopen only if reproduced.

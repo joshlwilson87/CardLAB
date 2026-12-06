@@ -1,0 +1,19 @@
+# CardLAB roadmap
+
+## Gate 1 — security and acquisition feasibility
+The desired workflow is Spotify playlist metadata -> recording discovery/matching -> approval -> permitted audio acquisition -> preparation -> Yoto MYO -> NFC and label. Open catalogues alone did not meet the owner's contemporary music use case. Official YouTube search is a possible discovery route; it does not supply MP3 downloads. Be explicit about service permissions and limitations before spending resources. User-controlled local audio import and authorized direct files remain valid paths. No automatic licence verification system has been requested. Do not bypass access controls or treat a checkbox as authorization from a platform.
+
+A separate external-acquisition probe succeeded for a single recording. Latest batch probe is compiled but not physically tested. Do not merge the probe application ID, test manifest or debug signing into the production app. SealEx is not approved as a permanent dependency; see SECURITY.md. Evaluate secure, independently reviewed components or user-selected file import, and keep acquisition isolated from Yoto/Spotify credentials. Any subsequent implementation must respect permitted acquisition and be gated by security review.
+
+## Gate 2 — prove Yoto publication independently
+Use two short authorized local audio files, ideally with a duplicate occurrence, to verify preparation, ordered upload, cloud persistence, official library display and physical Yoto playback. Confirm upload failure recovery and no duplicate publication. This test does not need external acquisition or further authentication changes unless it reveals a defect.
+
+## Gate 3 — integrate and test
+After gates 1 and 2, connect approved audio to the existing production workflow; preserve ordering, duplicates, stable identifiers, draft/job isolation, cancellation and explicit user review. Test a small collection before a full playlist. Keep diagnostic outcomes distinguishable (discovery, permission, transfer, preparation, upload, playback).
+
+## Other work
+- Studio: fixed canvas/scrolling control pane, proportional image selection frames, in-place text editing, thumbnails/rename, direct PDF download. Validate recent refinements on phone, preserve existing designs.
+- NFC: read content first with technical details expandable; preserve personal MYO donor protections and verified memory vs actual playback distinction; inspect maintenance branch before changing it. Donor-free remains experimental.
+- Podcasts: selected favourites and fresh episodes, pins, ordering and explicit distinction between observed and manually marked playback.
+- Canva: manual PNG import remains usable; connected backend requires actual deployment and live account validation. No paid hosting or public deployment without authorization.
+- Release automation: restore original signing configuration in GitHub Actions. No replacement key. Produce signed ZIP for phone; stable promotion only with specific authorization for the tested version. 

@@ -3,7 +3,7 @@ android {
  namespace = "com.cardlab.android"
  compileSdk = 35
  buildToolsVersion = "35.0.0"
- defaultConfig { applicationId = "com.cardlab.android.sealexprobe"; minSdk = 30; targetSdk = 35; versionCode = 9; versionName = "0.1.8-probe"; manifestPlaceholders["appAuthRedirectScheme"] = "com.cardlab.android.sealexprobe" }
+ defaultConfig { applicationId = "com.cardlab.android.sealexbatchprobe"; minSdk = 30; targetSdk = 35; versionCode = 10; versionName = "0.1.8-batch-probe"; manifestPlaceholders["appAuthRedirectScheme"] = "com.cardlab.android.sealexprobe" }
  buildFeatures { compose = true; aidl = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }

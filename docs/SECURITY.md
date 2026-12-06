@@ -1,5 +1,8 @@
 # Security handover — external acquisition
 
+## Lead pass 3 security checkpoint
+Identified account-scope weakness in prior ApprovedAudioAcquisition: it obtained the account from mutable active state rather than the job identity. At f464111 the engine supplies its saved account; approved provider requires that identity, checks it before/after resolution, during redirect approval and transfer, and rejects unscoped acquisition. DirectAudioAcquisition defaults to guarded public-network client and URL validation; non-public IP literals, trailing-dot local names and more IPv6 special-use ranges are rejected. Regression tests added; CI #148 pending, device behavior unverified. No SealEx production approval, no third-party binary validation, no broader network-security certification.
+
 ## Lead pass 2
 Local-only matching uses existing user-selected content URIs and in-memory metadata without remote provider queries. It does not add IPC, permissions, external acquisition code or credentials. Existing durable grant and account-bound submission protections are retained. SealEx remains outside production integration; no new APK provenance or security clearance. Diagnostics CI #146 passed; local workflow CI #147 pending.
 

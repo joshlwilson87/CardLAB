@@ -1,5 +1,8 @@
 # CardLAB roadmap
 
+## Lead pass 3
+Hardened existing authorized direct-file route before expanding acquisition. Job identity is now passed explicitly to providers; approved URL resolution, redirect policy and transfer progress check the original active account. Public-network URL policy rejects additional local/special-purpose literal addresses. Next verify CI #148 and physical local audio-to-Yoto publication; signing remains a blocker. Do not infer SealEx clearance.
+
 ## Lead pass 2
 User-selected authorized files are the independent acquisition route. After adding local recordings to an existing Spotify review, Options > Match local recordings only can fill unassigned tracks without remote searches. Existing selections, approval and skips are retained. More > Duplicate track adds a separately reviewed occurrence. Validate this route before connecting any third-party acquisition service. These changes are not a new download provider.
 

@@ -1,5 +1,10 @@
 # CardLAB project status — 2026-12-07
 
+## Lead pass 3
+- Local matching and duplicate tracks at e4892142 passed Android build #147, including repository tests, debug assembly, lint and unit tests.
+- Integration advanced to f464111460778783ef03b21c76cbb41d114b87ef for original-account acquisition binding and public-network hardening. [CI #148](https://github.com/joshlwilson87/CardLAB/actions/runs/47682987580) running at checkpoint; [signed trial #9](https://github.com/joshlwilson87/CardLAB/actions/runs/47682987562) failed.
+- No new physical verification or external provider integration.
+
 ## Lead pass 2
 - Audio diagnostics commit 7d1615b passed Android build #146 (repository tests, assembleDebug, lintDebug and unit tests).
 - Integration advanced to e4892142ab593f087ff863704657967d4d54d52d: local-only recording matching in existing review and explicit duplicate occurrence insertion. [Build #147](https://github.com/joshlwilson87/CardLAB/actions/runs/47682136351) pending at checkpoint; [signed trial #8](https://github.com/joshlwilson87/CardLAB/actions/runs/47682136560) failed.

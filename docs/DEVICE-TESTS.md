@@ -1,5 +1,8 @@
 # Physical validation log
 
+## Lead pass 3 (not executed)
+After signed installation, test an authorized HTTPS audio file and original-account cancellation/resumption; avoid private URLs or secrets in reports. Confirm ordinary local audio publication and playback first. Do not test against unauthorized services or private-network devices. No new physical evidence in this pass.
+
 ## Lead pass 2 device procedure (not executed)
 Once a compatible signed build containing e4892142 is installed, use two authorized files through Audio & artwork > Create from audio files. On one selected row use More > Duplicate track, approve all three occurrences, name the test uniquely, submit, start processing, check official Yoto library and play in order. Separately import Spotify metadata, add authorized local recordings, use Options > Match local recordings only, confirm that previously approved/skipped rows remain unchanged and new suggestions require review. On older installed builds duplicate-track and local-only matching options may not exist.
 

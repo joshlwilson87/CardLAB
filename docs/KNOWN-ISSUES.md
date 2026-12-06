@@ -1,5 +1,8 @@
 # Open issues and release blockers — 2026-12-07
 
+## Lead pass 3
+CI #147 passed. New security changes at f464111 are pending Android CI #148. Account changes may still require user retry or selection after cancellation; runtime race behavior is not physically verified. Network filtering is defense-in-depth, not an exhaustive security audit. Signed trial #9 failed. No end-to-end Yoto publication evidence yet.
+
 ## Lead pass 2
 Diagnostics CI #146 passed. Local matching and duplicate-track UI implemented at e4892142; build #147 pending. Local matches use existing metadata heuristics, so missing tags or mismatched titles still require manual replacement. No claim of automatic acquisition or verified playback. Signed trial #8 failed; signing remains a blocker.
 

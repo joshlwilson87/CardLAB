@@ -1,5 +1,8 @@
 # Lead developer handover
 
+## Lead pass 3
+Starting integration e4892142ab593f087ff863704657967d4d54d52d; CI #147 confirmed successful. New integration f464111460778783ef03b21c76cbb41d114b87ef changes acquisition contracts, engine, approved provider and direct-file network defaults, plus regression tests. No dependency, manifest, signing, version, navigation, prototype or main changes. CI #148 running; signed trial #9 failed. Continue with exact CI verification, signing recovery and device test.
+
 ## Lead pass 2 checkpoint
 Started at 7d1615b80308a3cb65a4907b90b63ca17eae55e3; exact CI #146 success. Integration now e4892142ab593f087ff863704657967d4d54d52d. Modified PlaylistWorkflow.kt and PlaylistReviewSessionTest.kt for local-only ranked suggestions and explicit duplicate occurrences. CI #147 pending; signed trial #8 failed. No shared navigation, external provider, version or signing changes. Next: verify CI, test physical local publication, resolve original signing configuration, then review acquisition security. No merge or release.
 

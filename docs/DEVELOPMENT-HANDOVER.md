@@ -1,5 +1,8 @@
 # Lead developer handover
 
+## Lead pass 2 checkpoint
+Started at 7d1615b80308a3cb65a4907b90b63ca17eae55e3; exact CI #146 success. Integration now e4892142ab593f087ff863704657967d4d54d52d. Modified PlaylistWorkflow.kt and PlaylistReviewSessionTest.kt for local-only ranked suggestions and explicit duplicate occurrences. CI #147 pending; signed trial #8 failed. No shared navigation, external provider, version or signing changes. Next: verify CI, test physical local publication, resolve original signing configuration, then review acquisition security. No merge or release.
+
 ## Lead takeover checkpoint
 Verified all four named branch heads against GitHub before editing. Starting integration revision ca8eacaf9ab4f3d1709ebcdbb7ab534fdb663ee6; new integration revision 7d1615b80308a3cb65a4907b90b63ca17eae55e3. Eight files changed in one commit: safe persisted failure stage/status, transport/gateway status classification, job UI messages and tests. No dependencies, navigation, credentials, provider, signing or version changes. CI #146 pending, signed trial #7 failed. Next check exact CI and obtain local-audio device result; use original signing key only. Baselines below are historical.
 

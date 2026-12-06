@@ -1,5 +1,10 @@
 # CardLAB project status — 2026-12-07
 
+## Lead pass 2
+- Audio diagnostics commit 7d1615b passed Android build #146 (repository tests, assembleDebug, lintDebug and unit tests).
+- Integration advanced to e4892142ab593f087ff863704657967d4d54d52d: local-only recording matching in existing review and explicit duplicate occurrence insertion. [Build #147](https://github.com/joshlwilson87/CardLAB/actions/runs/47682136351) pending at checkpoint; [signed trial #8](https://github.com/joshlwilson87/CardLAB/actions/runs/47682136560) failed.
+- No new physical verification; main, SealEx probe, version and signing identity unchanged.
+
 ## Lead takeover checkpoint — 2026-12-07
 - Live integration head advanced to 7d1615b80308a3cb65a4907b90b63ca17eae55e3 (privacy-safe audio failure diagnostics). [CI #146](https://github.com/joshlwilson87/CardLAB/actions/runs/47681775047) was running at checkpoint; [signed trial #7](https://github.com/joshlwilson87/CardLAB/actions/runs/47681775048) failed. The previous baseline below remains the last confirmed successful integration CI at this checkpoint.
 - All six handover documents and live branch heads were independently read. No new physical verification; app version/signing identity unchanged.

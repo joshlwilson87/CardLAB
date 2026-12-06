@@ -1,5 +1,8 @@
 # Physical validation log
 
+## Lead pass 2 device procedure (not executed)
+Once a compatible signed build containing e4892142 is installed, use two authorized files through Audio & artwork > Create from audio files. On one selected row use More > Duplicate track, approve all three occurrences, name the test uniquely, submit, start processing, check official Yoto library and play in order. Separately import Spotify metadata, add authorized local recordings, use Options > Match local recordings only, confirm that previously approved/skipped rows remain unchanged and new suggestions require review. On older installed builds duplicate-track and local-only matching options may not exist.
+
 ## Lead checkpoint — no new physical evidence
 Existing installed signed build may be used for the prioritized local-audio test. New diagnostic code at 7d1615b requires an upgrade signed with the established key before it can be observed on the phone. If failure occurs, report last visible stage and safe HTTP status if shown; do not send private card URLs or tokens. Confirm official Yoto app display and actual playback separately.
 

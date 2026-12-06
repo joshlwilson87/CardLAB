@@ -1,5 +1,8 @@
 # Security handover — external acquisition
 
+## Lead pass 2
+Local-only matching uses existing user-selected content URIs and in-memory metadata without remote provider queries. It does not add IPC, permissions, external acquisition code or credentials. Existing durable grant and account-bound submission protections are retained. SealEx remains outside production integration; no new APK provenance or security clearance. Diagnostics CI #146 passed; local workflow CI #147 pending.
+
 ## Lead checkpoint
 SealEx production gate remains closed; no changes to prototype or external provider. The integrated app now records only enumerated processing stage and numeric HTTP status for new generic job diagnostics, not raw exception text, request URLs, signed upload URLs, response bodies or token material. Existing job private storage retained. CI and physical verification of this change are outstanding at checkpoint.
 

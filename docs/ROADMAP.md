@@ -1,5 +1,8 @@
 # CardLAB roadmap
 
+## Lead pass 2
+User-selected authorized files are the independent acquisition route. After adding local recordings to an existing Spotify review, Options > Match local recordings only can fill unassigned tracks without remote searches. Existing selections, approval and skips are retained. More > Duplicate track adds a separately reviewed occurrence. Validate this route before connecting any third-party acquisition service. These changes are not a new download provider.
+
 ## Current lead checkpoint
 Integration commit 7d1615b adds stage and numeric HTTP-status diagnostics for the upcoming local-audio-to-Yoto test. This is preparation for Gate 2, not proof of publication. Gate 1 remains closed for SealEx production integration. Do not delay the independent local-audio test for a batch acquisition test or cosmetic work.
 

@@ -1,5 +1,8 @@
 # Open issues and release blockers — 2026-12-07
 
+## Device evidence — 2026-12-07
+New device evidence: successful MYO publication incorrectly reported as failure by CardLAB. Investigate verification response normalization, receipt persistence and cleanup; exact cause not established. Do not blindly create again. User's installed revision not established; newer diagnostics not confirmed installed.
+
 ## Physical test failure
 Installed build reported "Could not finish" after 1/1 tracks processed. Investigate publication, verification or cleanup, not assume audio acquisition failed. Need installed version and original job's safe failure stage/status; newer diagnostic implementation passed CI but signed upgrade remains blocked.
 

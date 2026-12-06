@@ -1,5 +1,8 @@
 # Physical validation log
 
+## Device evidence — 2026-12-07
+2026-12-07: single local recording test. CardLAB job Imported playlist: 1/1 processed, Could not finish, Resume processing. Official Yoto library: matching playlist, one track, 4:40 duration, active playback on This phone. User reported good news with screenshot. Cloud creation verified, phone playback initiated; audible confirmation and physical Yoto/NFC playback outstanding. No duplicate submission requested.
+
 ## 7 December 2026 — first physical local-audio job
 Owner screenshot: installed CardLAB, job titled "Imported playlist", "Could not finish", "1 of 1 tracks processed", "Resume processing". This is evidence of a ready audio occurrence in the installed app, consistent with upload/transcode completion, not proof of publication or playback. Installed exact revision not independently confirmed. Failure stage/status unavailable on this older UI. Requested owner check official Yoto library for the existing playlist before resuming. Do not blindly create duplicate job or uninstall.
 

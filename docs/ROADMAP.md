@@ -1,5 +1,8 @@
 # CardLAB roadmap
 
+## Device evidence — 2026-12-07
+Prioritize false failure after successful MYO creation using actual response schema and privacy-safe diagnostic fixtures. Preserve already published playlists. Next prove audible playback and then physical Yoto/NFC. Do not expand external acquisition before resolving this verification issue.
+
 ## Lead pass 4
 MYO validation follows https://yoto.dev/reference/card-content-schema/ and https://support.yotoplay.com/en_gb/how-much-audio-fits-on-a-make-your-own-card-r1ssdFimfl. Title/count validated before submission; per-track duration and prepared bytes checked before upload; transcoded occurrence totals validated before publication. Conservative decimal MB interpretation. No automatic splitting or destructive edits. Prioritize signed install and physical publication before broadening acquisition.
 

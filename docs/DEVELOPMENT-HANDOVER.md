@@ -1,5 +1,8 @@
 # Lead developer handover
 
+## Device evidence — 2026-12-07
+New physical milestone: existing installed CardLAB successfully created Imported playlist in official Yoto library; one track 4:40 and active phone playback shown, despite CardLAB failure UI. Exact failure stage and installed revision not yet known. Integration 04b83815 build #149 passed, signed trial #10 failed. Prioritize verification diagnosis, not duplicate creation. No app code change in this checkpoint.
+
 ## Lead pass 4
 Started at f464111460778783ef03b21c76cbb41d114b87ef; CI #148 success. New integration 04b83815ba4f8518cc95a0bb14dbd5d01c101909 adds MYO limits and persistent safe limit error, before ambiguous-publication checkpoint. New regression tests; CI #149 running and signed trial #10 failed at checkpoint. No merge/release or version/signing/dependency changes. Next verify CI; owner/admin restores four established signing secrets or use existing signed build for local test. Do not generate new key or uninstall existing app.
 

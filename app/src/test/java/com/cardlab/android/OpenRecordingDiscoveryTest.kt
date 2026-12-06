@@ -44,6 +44,16 @@ class OpenRecordingDiscoveryTest {
         assertNull(ArchiveRecordingDiscovery.parseItem("example", content))
     }
 
+    @Test fun archiveNormalizesTrackTagsOnlyWhenTheItemCorroboratesThem() {
+        val content = JSONObject("""{"metadata":{"identifier":"song","mediatype":"audio","title":"Choir - Amazing Grace","licenseurl":"https://creativecommons.org/publicdomain/zero/1.0/"},"files":[{"name":"track.mp3","source":"original","title":"Choir - Hymn Album - 01 - Amazing Grace"}]}""")
+        val candidate = requireNotNull(ArchiveRecordingDiscovery.parseItem("song", content))
+        assertEquals("Amazing Grace", candidate.title)
+        assertEquals(listOf("Choir"), candidate.artists)
+        assertEquals("Hymn Album", candidate.album)
+        content.getJSONObject("metadata").put("title", "Unrelated release")
+        assertEquals("Choir - Hymn Album - 01 - Amazing Grace", ArchiveRecordingDiscovery.parseItem("song",content)?.title)
+    }
+
     @Test fun excludesUnknownRestrictedAndAttributionDependentLicenses() {
         assertEquals("CC0", recordingPermission("https://creativecommons.org/publicdomain/zero/1.0/"))
         assertNull(recordingPermission("https://creativecommons.org/licenses/by/4.0/"))

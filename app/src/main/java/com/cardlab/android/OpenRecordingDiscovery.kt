@@ -213,12 +213,18 @@ internal class ArchiveRecordingDiscovery(private val get: suspend (HttpUrl) -> J
             if (item.text("rights") != null || file.optString("private").equals("true", true) || file.has("rights") ||
                 (file.has("licenseurl") && recordingPermission(file.text("licenseurl")) != permission)) return null
             val name = file.text("name")?.takeIf { it.length <= 255 && !it.contains('/') && !it.contains('\\') } ?: return null
-            val title = plainText(file.text("title") ?: item.text("title")) ?: return null
+            val taggedTitle = file.text("title")
+            val itemTitle = item.text("title")
+            val embedded = taggedTitle?.let { Regex("^(.+?) - (.+?) - [0-9]{1,3} - (.+)$").matchEntire(it) }
+                ?.takeIf { itemTitle.equals("${it.groupValues[1]} - ${it.groupValues[3]}", ignoreCase = true) }
+            val artist = file.text("artist") ?: item.text("creator") ?: embedded?.groupValues?.get(1)
+            val album = file.text("album") ?: embedded?.groupValues?.get(2)
+            val title = plainText(embedded?.groupValues?.get(3) ?: taggedTitle ?: itemTitle) ?: return null
             val source = "https://archive.org/download/".toHttpUrl().newBuilder().addPathSegment(id).addPathSegment(name).build()
             val landing = "https://archive.org/details/".toHttpUrl().newBuilder().addPathSegment(id).build()
-            return AudioCandidate(title, listOfNotNull(plainText(file.text("artist") ?: item.text("creator"))),
+            return AudioCandidate(title, listOfNotNull(plainText(artist)),
                 recordingDuration(file.text("length")), AudioOrigin.AUTHORIZED_DOWNLOAD, source.toString(),
-                album = plainText(file.text("album")), isrc = file.text("isrc"), composer = plainText(file.text("composer")),
+                album = plainText(album), isrc = file.text("isrc"), composer = plainText(file.text("composer")),
                 provenance = RecordingProvenance("Internet Archive", permission, landing.toString(), url.replaceFirst("http://", "https://")))
         }
     }

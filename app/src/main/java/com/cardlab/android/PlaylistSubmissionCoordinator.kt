@@ -12,6 +12,7 @@ internal class PlaylistSubmissionCoordinator(
     suspend fun submit(key: String, collection: AudioCollection, submissionId: String,
                        target: CloudPlaylistReceipt? = null): String {
         check(account.value == key) { "Yoto account changed." }
+        requireMyoShape(collection.title, collection.items.size)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             requirePlaylistAccess(collection,
                 { AudioPicker.hasReadGrant(context, android.net.Uri.parse(it)) },

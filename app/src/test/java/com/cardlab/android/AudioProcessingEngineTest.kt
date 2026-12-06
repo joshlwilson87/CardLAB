@@ -20,6 +20,10 @@ class AudioProcessingEngineTest {
         var publications = 0
         var failReady = false
         var failPublish = false
+        var failPreflight = false
+        override fun validatePublication(title: String, tracks: List<CloudTrack>) {
+            if (failPreflight) throw MyoLimitFailure(MyoLimit.TOTAL_DURATION)
+        }
         var verified = true
         var recovered: CloudPlaylistReceipt? = null
         var lookups = 0
@@ -98,6 +102,17 @@ class AudioProcessingEngineTest {
         assertEquals(AudioStage.COMPLETE, f.run().stage)
         assertEquals(1, f.gateway.uploads)
         assertNull(f.current().failureStage)
+    } }
+
+    @Test fun rejectedPreflightNeverEntersAmbiguousPublication() { runBlocking {
+        val f = Fixture(temp.newFolder())
+        f.gateway.failPreflight = true
+        assertTrue(runCatching { f.run() }.isFailure)
+        assertEquals(AudioStage.FAILED, f.current().stage)
+        assertEquals(MyoLimit.TOTAL_DURATION, f.current().failureLimit)
+        assertFalse(f.current().publicationPending)
+        assertEquals(0, f.gateway.publications)
+        assertEquals(MyoLimit.TOTAL_DURATION, AudioJobCodec.decode(AudioJobCodec.encode(f.current())).failureLimit)
     } }
 
     @Test fun ambiguousPublicationDoesNotRepeat() { runBlocking {

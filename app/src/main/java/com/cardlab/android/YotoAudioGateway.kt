@@ -61,6 +61,11 @@ internal class YotoAudioGateway(
 
     override suspend fun prepareArtwork(reference: String) = coverFor(reference)
 
+    override fun validatePublication(title: String, tracks: List<CloudTrack>) {
+        requireMyoShape(title, tracks.size)
+        requireMyoReadyAudio(tracks.map { YotoTranscodedAudio.fromReceipt(it.audio) })
+    }
+
     override suspend fun publish(title: String, tracks: List<CloudTrack>, artwork: String?,
                                  existing: CloudPlaylistReceipt?): CloudPlaylistReceipt {
         val cover = artwork

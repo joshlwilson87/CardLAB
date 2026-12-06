@@ -11,6 +11,7 @@ internal fun requireYotoSuccess(status: Int) {
 }
 
 internal fun AudioJob.safeFailureDetail(): String? {
+    failureLimit?.let { return it.message + " Edit the playlist or choose shorter recordings before creating a new job." }
     val operation = when (failureStage) {
         AudioStage.ACQUIRING -> "Reading the selected audio failed."
         AudioStage.PREPARING -> "Audio inspection or conversion failed."

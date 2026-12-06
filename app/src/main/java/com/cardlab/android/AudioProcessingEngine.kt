@@ -53,7 +53,7 @@ class AudioProcessingEngine(
                 job = next
             }
             fun stage(value: AudioStage) {
-                checkpoint(job.copy(stage = value, failureStage = null, failureHttpStatus = null))
+                checkpoint(job.copy(stage = value, failureStage = null, failureHttpStatus = null, failureLimit = null))
                 progress(AudioProgress(value, job.ready.size, job.collection.items.size))
             }
             val root = workingRoot.canonicalFile
@@ -74,6 +74,7 @@ class AudioProcessingEngine(
                     stage(AudioStage.NEEDS_RECONCILIATION)
                     return@withContext job
                 }
+                if (job.playlist == null) requireMyoShape(job.collection.title, job.collection.items.size)
                 val gateway = gatewayForAccount(accountKey)
                 check(directory.isDirectory || directory.mkdirs())
                 val preparedSources = mutableMapOf<Pair<AudioOrigin, String>, CloudAudioReceipt>()
@@ -109,10 +110,13 @@ class AudioProcessingEngine(
                         }
                         coroutineContext.ensureActive()
                         stage(AudioStage.PREPARING)
-                        preparation.inspect(input)
+                        val inspected = preparation.inspect(input)
+                        if (inspected.durationMs != null && inspected.durationMs > MYO_TRACK_SECONDS * 1000)
+                            throw MyoLimitFailure(MyoLimit.TRACK_DURATION)
                         val prepared = preparation.prepare(input, output).canonicalFile
                         check(prepared == input.canonicalFile || prepared == output.canonicalFile)
                         check(prepared.isFile && prepared.length() > 0)
+                        if (prepared.length() > MYO_TRACK_BYTES) throw MyoLimitFailure(MyoLimit.TRACK_SIZE)
                         stage(AudioStage.UPLOADING)
                         receipt = gateway.upload(prepared) { bytes, total ->
                             progress(AudioProgress(AudioStage.UPLOADING, job.ready.size,
@@ -132,6 +136,7 @@ class AudioProcessingEngine(
                 }
                 if (job.playlist == null) {
                     stage(AudioStage.PUBLISHING)
+                    gateway.validatePublication(job.collection.title, tracks)
                     val cover = job.collection.artwork?.let { gateway.prepareArtwork(it) }
                     checkpoint(job.copy(publicationPending = true))
                     val published = gateway.publish(job.collection.title, tracks, cover, job.target)
@@ -153,7 +158,8 @@ class AudioProcessingEngine(
                 throw error
             } catch (error: Exception) {
                 checkpoint(job.copy(stage = if (job.publicationPending) AudioStage.NEEDS_RECONCILIATION else AudioStage.FAILED,
-                    failureStage = job.stage, failureHttpStatus = (error as? YotoHttpFailure)?.status))
+                    failureStage = job.stage, failureHttpStatus = (error as? YotoHttpFailure)?.status,
+                    failureLimit = (error as? MyoLimitFailure)?.limit))
                 throw error
             }
         }

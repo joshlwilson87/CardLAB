@@ -39,7 +39,7 @@ internal fun playlistJobRows(snapshots: Collection<AudioJobSnapshot>, accountKey
                 "Select the original files again in Create a playlist before resuming."
             } else snapshot.recordingError ?: job.safeFailureDetail(),
             verifiedPlaylistId = if (complete) job.playlist?.reference else null,
-            canRetry = !snapshot.running && !reconcile && stage != AudioStage.COMPLETE,
+            canRetry = !snapshot.running && !reconcile && stage != AudioStage.COMPLETE && job.failureLimit == null,
             canCancel = snapshot.running,
             canReconcile = !snapshot.running && reconcile && job.publicationPending && job.playlist == null
         )

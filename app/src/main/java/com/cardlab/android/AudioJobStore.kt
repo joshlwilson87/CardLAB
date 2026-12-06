@@ -19,7 +19,8 @@ data class AudioJob(
     val publicationPending: Boolean = false,
     val verified: Boolean = false,
     val failureStage: AudioStage? = null,
-    val failureHttpStatus: Int? = null
+    val failureHttpStatus: Int? = null,
+    val failureLimit: MyoLimit? = null
 ) {
     init {
         require(UUID.fromString(id).toString() == id)
@@ -93,6 +94,7 @@ internal object AudioJobCodec {
         put("verified", job.verified)
         put("failureStage", job.failureStage?.name)
         put("failureHttpStatus", job.failureHttpStatus)
+        put("failureLimit", job.failureLimit?.name)
         put("items", JSONArray().apply {
             job.collection.items.forEach { item ->
                 put(JSONObject().apply {
@@ -143,7 +145,8 @@ internal object AudioJobCodec {
             publicationPending = json.getBoolean("pending"),
             verified = json.getBoolean("verified"),
             failureStage = (json.opt("failureStage") as? String)?.let { AudioStage.valueOf(it) },
-            failureHttpStatus = (json.opt("failureHttpStatus") as? Number)?.toInt()
+            failureHttpStatus = (json.opt("failureHttpStatus") as? Number)?.toInt(),
+            failureLimit = (json.opt("failureLimit") as? String)?.let { MyoLimit.valueOf(it) }
         )
     }
 }

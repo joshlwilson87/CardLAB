@@ -45,9 +45,10 @@ internal data class YotoTranscodedAudio(
 internal object YotoAudioPayload {
     fun create(title: String, tracks: List<CloudTrack>, coverUrl: String? = null,
                existing: CloudPlaylistReceipt? = null): JSONObject {
-        require(title.isNotBlank() && title.length <= 140 && tracks.isNotEmpty())
+        requireMyoShape(title, tracks.size)
         require(tracks.map { it.occurrence }.distinct().size == tracks.size)
         val audio = tracks.map { YotoTranscodedAudio.fromReceipt(it.audio) }
+        requireMyoReadyAudio(audio)
         val chapters = JSONArray()
         tracks.forEachIndexed { index, track ->
             val item = audio[index]

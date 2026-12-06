@@ -195,6 +195,7 @@ fun PlaylistWorkflowHost(
             try { action() }
             catch (e: CancellationException) { throw e }
             catch (_: MissingAudioGrant) { error = "Choose the audio files again to restore read access." }
+            catch (failure: MyoLimitFailure) { error = failure.limit.message }
             catch (e: Exception) { error = "Could not complete this step. Please try again." }
             finally { busy = false; progress = "" }
         }
@@ -445,7 +446,9 @@ fun PlaylistWorkflowHost(
                     }
                 }
             }
-            Button(onClick = { confirm = true }, enabled = !busy && current.ready && current.title.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Review and create") }
+            val limit = myoShapeIssue(current.title, current.rows.count { it.decision == ReviewDecision.APPROVED }, allowEmpty = true)
+            limit?.let { Text(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Button(onClick = { confirm = true }, enabled = !busy && current.ready && limit == null, modifier = Modifier.fillMaxWidth()) { Text("Review and create") }
         }
     }
     val openUri = androidx.compose.ui.platform.LocalUriHandler.current
@@ -490,7 +493,7 @@ fun PlaylistWorkflowHost(
     if (editingName) {
         var name by remember { mutableStateOf(review?.title.orEmpty()) }
         AlertDialog(onDismissRequest = { editingName = false }, title = { Text("Playlist name") },
-            text = { OutlinedTextField(name, { name = it.take(200) }, singleLine = true) },
+            text = { OutlinedTextField(name, { name = it.take(MYO_TITLE_MAX) }, singleLine = true) },
             confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = {
                 review = review?.copy(title = name.trim())
                 editingName = false

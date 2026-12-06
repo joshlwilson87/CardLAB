@@ -9,7 +9,7 @@ class SpotifyMetadataParserTest {
         val json = JSONObject("""{"item":{"id":"abc","name":"Song","type":"track","duration_ms":12345,"artists":[{"name":"A"},{"name":"B"}],"album":{"name":"Album","images":[{"url":"https://example.com/art"}]},"external_ids":{"isrc":"TEST"},"external_urls":{"spotify":"https://open.spotify.com/track/abc"}}}""")
         val row = SpotifyMetadataParser.track(json, 7)
         assertEquals(7, row.position)
-        assertEquals(ImportedTrack("Song", listOf("A","B"), 12345L, "abc"), row.track)
+        assertEquals(ImportedTrack("Song", listOf("A","B"), 12345L, "abc", album = "Album", isrc = "TEST"), row.track)
         assertEquals("Album", row.album)
         assertEquals("TEST", row.isrc)
         assertEquals("https://example.com/art", row.artwork)

@@ -53,7 +53,7 @@ class AudioProcessingEngine(
                 job = next
             }
             fun stage(value: AudioStage) {
-                checkpoint(job.copy(stage = value))
+                checkpoint(job.copy(stage = value, failureStage = null, failureHttpStatus = null))
                 progress(AudioProgress(value, job.ready.size, job.collection.items.size))
             }
             val root = workingRoot.canonicalFile
@@ -130,8 +130,8 @@ class AudioProcessingEngine(
                     CloudTrack(it.occurrence, it.title, job.uploaded.getValue(it.occurrence))
                 }
                 if (job.playlist == null) {
-                    val cover = job.collection.artwork?.let { gateway.prepareArtwork(it) }
                     stage(AudioStage.PUBLISHING)
+                    val cover = job.collection.artwork?.let { gateway.prepareArtwork(it) }
                     checkpoint(job.copy(publicationPending = true))
                     val published = gateway.publish(job.collection.title, tracks, cover, job.target)
                     checkpoint(job.copy(playlist = published, publicationPending = false))
@@ -151,7 +151,8 @@ class AudioProcessingEngine(
                 }
                 throw error
             } catch (error: Exception) {
-                checkpoint(job.copy(stage = if (job.publicationPending) AudioStage.NEEDS_RECONCILIATION else AudioStage.FAILED))
+                checkpoint(job.copy(stage = if (job.publicationPending) AudioStage.NEEDS_RECONCILIATION else AudioStage.FAILED,
+                    failureStage = job.stage, failureHttpStatus = (error as? YotoHttpFailure)?.status))
                 throw error
             }
         }

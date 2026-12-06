@@ -81,7 +81,7 @@ internal class YotoAudioTransport(
         }
         val (status, body) = get(base.newBuilder().addPathSegments("media/transcode/audio/uploadUrl")
             .addQueryParameter("sha256", checksum).build())
-        check(status in 200..299) { "Upload allocation failed (HTTP $status)" }
+        requireYotoSuccess(status)
         val allocation = JSONObject(body).getJSONObject("upload")
         val id = allocation.getString("uploadId")
         require(id.isNotBlank())
@@ -112,7 +112,7 @@ internal class YotoAudioTransport(
             }
         }
         val (code, _) = execute(Request.Builder().url(url).put(payload).build())
-        check(code in 200..299) { "Audio upload failed (HTTP $code)" }
+        requireYotoSuccess(code)
         return CloudAudioReceipt(id)
     }
 
@@ -129,9 +129,7 @@ internal class YotoAudioTransport(
                     return YotoTranscodedAudio.fromResponse(transcode).receipt()
                 }
             } else {
-                check(status == 404 || status == 429 || status in 500..599) {
-                    "Transcoding status failed (HTTP $status)"
-                }
+                if (status != 404 && status != 429 && status !in 500..599) throw YotoHttpFailure(status)
             }
             delay(5000)
         }

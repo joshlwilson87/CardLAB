@@ -32,11 +32,12 @@ internal fun playlistJobRows(snapshots: Collection<AudioJobSnapshot>, accountKey
             completedTracks = if (complete) job.collection.items.size else job.ready.size,
             totalTracks = job.collection.items.size,
             detail = if (reconcile && !snapshot.running) {
-                if (snapshot.failed) "Could not confirm a unique playlist in Yoto. Check your library before continuing."
-                else "Publication outcome uncertain. Check whether Yoto saved the playlist."
+                (if (snapshot.failed) "Could not confirm a unique playlist in Yoto. Check your library before continuing."
+                else "Publication outcome uncertain. Check whether Yoto saved the playlist.") +
+                    (job.safeFailureDetail()?.let { " $it" } ?: "")
             } else if (snapshot.needsAudioGrant) {
                 "Select the original files again in Create a playlist before resuming."
-            } else snapshot.recordingError,
+            } else snapshot.recordingError ?: job.safeFailureDetail(),
             verifiedPlaylistId = if (complete) job.playlist?.reference else null,
             canRetry = !snapshot.running && !reconcile && stage != AudioStage.COMPLETE,
             canCancel = snapshot.running,

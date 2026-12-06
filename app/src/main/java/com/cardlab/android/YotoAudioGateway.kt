@@ -39,14 +39,14 @@ internal class YotoAudioGateway(
                 override fun onResponse(call: Call, response: Response) {
                     try {
                         val result = response.use {
-                            check(it.isSuccessful) { "Yoto content request failed (HTTP ${it.code})" }
+                            requireYotoSuccess(it.code)
                             val source = requireNotNull(it.body).source()
                             check(!source.request(8L * 1024 * 1024 + 1))
                             JSONObject(source.readUtf8())
                         }
                         if (continuation.isActive) continuation.resume(result)
                     } catch (e: Exception) {
-                        if (continuation.isActive) continuation.resumeWithException(IOException("Yoto content response unsuccessful or invalid"))
+                        if (continuation.isActive) continuation.resumeWithException(if (e is YotoHttpFailure) e else IOException("Yoto content response unsuccessful or invalid"))
                     }
                 }
             })

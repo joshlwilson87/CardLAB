@@ -84,10 +84,13 @@ class AudioProcessingEngineTest {
         f.gateway.failReady = true
         assertTrue(runCatching { f.run() }.isFailure)
         assertEquals(AudioStage.FAILED, f.current().stage)
+        assertEquals(AudioStage.TRANSCODING, f.current().failureStage)
+        assertEquals("Yoto audio processing failed or timed out.", f.current().safeFailureDetail())
         assertEquals(1, f.current().uploaded.size)
         f.gateway.failReady = false
         assertEquals(AudioStage.COMPLETE, f.run().stage)
         assertEquals(1, f.gateway.uploads)
+        assertNull(f.current().failureStage)
     } }
 
     @Test fun ambiguousPublicationDoesNotRepeat() { runBlocking {
@@ -152,7 +155,14 @@ class AudioProcessingEngineTest {
     @Test fun checkpointRoundTrip() {
         val f = Fixture(temp.newFolder())
         val job = f.job.copy(uploaded = mapOf(2 to CloudAudioReceipt("receipt")), ready = setOf(2),
-            publicationPending = true, stage = AudioStage.NEEDS_RECONCILIATION)
+            publicationPending = true, stage = AudioStage.NEEDS_RECONCILIATION,
+            failureStage = AudioStage.PUBLISHING, failureHttpStatus = 403)
         assertEquals(job, AudioJobCodec.decode(AudioJobCodec.encode(job)))
+        assertEquals("Playlist or artwork submission failed. HTTP 403.", job.safeFailureDetail())
+        val legacy = org.json.JSONObject(AudioJobCodec.encode(job)).apply {
+            remove("failureStage")
+            remove("failureHttpStatus")
+        }
+        assertNull(AudioJobCodec.decode(legacy.toString()).safeFailureDetail())
     }
 }

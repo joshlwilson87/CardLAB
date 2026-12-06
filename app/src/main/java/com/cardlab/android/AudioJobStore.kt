@@ -17,7 +17,9 @@ data class AudioJob(
     val playlist: CloudPlaylistReceipt? = null,
     val target: CloudPlaylistReceipt? = null,
     val publicationPending: Boolean = false,
-    val verified: Boolean = false
+    val verified: Boolean = false,
+    val failureStage: AudioStage? = null,
+    val failureHttpStatus: Int? = null
 ) {
     init {
         require(UUID.fromString(id).toString() == id)
@@ -25,6 +27,7 @@ data class AudioJob(
         require(uploaded.keys.all { key -> collection.items.any { it.occurrence == key } })
         require(ready.all { it in uploaded })
         require(!verified || playlist != null)
+        require(failureHttpStatus == null || failureHttpStatus in 100..599)
     }
 }
 
@@ -88,6 +91,8 @@ internal object AudioJobCodec {
         put("target", job.target?.reference)
         put("pending", job.publicationPending)
         put("verified", job.verified)
+        put("failureStage", job.failureStage?.name)
+        put("failureHttpStatus", job.failureHttpStatus)
         put("items", JSONArray().apply {
             job.collection.items.forEach { item ->
                 put(JSONObject().apply {
@@ -136,7 +141,9 @@ internal object AudioJobCodec {
             playlist = (json.opt("playlist") as? String)?.let(::CloudPlaylistReceipt),
             target = (json.opt("target") as? String)?.let(::CloudPlaylistReceipt),
             publicationPending = json.getBoolean("pending"),
-            verified = json.getBoolean("verified")
+            verified = json.getBoolean("verified"),
+            failureStage = (json.opt("failureStage") as? String)?.let { AudioStage.valueOf(it) },
+            failureHttpStatus = (json.opt("failureHttpStatus") as? Number)?.toInt()
         )
     }
 }

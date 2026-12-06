@@ -48,4 +48,38 @@ class PlaylistReviewSessionTest {
         assertFalse(session.review!!.ready)
         assertNull(session.artwork)
     }
+
+    @Test fun localMatchesPreserveApprovalsSkipsAndExistingSelection() {
+        val existing = candidate("existing")
+        val local = candidate("local")
+        val session = PlaylistReviewSession()
+        val draft = PlaylistReview("List", listOf(
+            TrackReview(track, existing).approve(), TrackReview(track).skip(),
+            TrackReview(track), TrackReview(track, existing)))
+        session.restore(draft)
+        assertEquals(1, session.applyLocalMatches(draft, List(4) { listOf(local) }))
+        assertEquals(draft.rows[0], session.review!!.rows[0])
+        assertEquals(draft.rows[1], session.review!!.rows[1])
+        assertEquals(local, session.review!!.rows[2].candidate)
+        assertEquals(ReviewDecision.UNREVIEWED, session.review!!.rows[2].decision)
+        assertEquals(existing, session.review!!.rows[3].candidate)
+        assertEquals(listOf(local, existing), session.alternatives[3])
+        assertEquals(setOf(2), session.pending)
+        assertEquals(0, session.applyLocalMatches(draft, List(4) { listOf(local) }))
+    }
+
+    @Test fun duplicateInsertsIndependentUnapprovedOccurrenceAndRemapsPending() {
+        val audio = candidate("local")
+        val session = PlaylistReviewSession()
+        session.restore(PlaylistReview("List", listOf(TrackReview(track, audio).approve(), TrackReview(track))))
+        session.duplicate(0)
+        assertEquals(3, session.review!!.rows.size)
+        assertEquals(ReviewDecision.APPROVED, session.review!!.rows[0].decision)
+        assertEquals(ReviewDecision.UNREVIEWED, session.review!!.rows[1].decision)
+        assertEquals(audio, session.review!!.rows[1].candidate)
+        assertEquals(listOf(listOf(audio), listOf(audio), emptyList()), session.alternatives)
+        assertEquals(setOf(2), session.pending)
+        session.duplicate(2)
+        assertEquals(3, session.review!!.rows.size)
+    }
 }

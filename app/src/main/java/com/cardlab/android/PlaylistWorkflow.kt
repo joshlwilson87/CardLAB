@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import coil.compose.AsyncImage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,6 +61,40 @@ class PlaylistReviewSession {
         alternatives = alternatives.toMutableList().apply { add(target, removeAt(index)) }
         pending = pending.map { when { it == index -> target; index < target && it in (index + 1)..target -> it - 1; target < index && it in target until index -> it + 1; else -> it } }.toSet()
     }
+    /** Add local suggestions without changing previously selected recordings or decisions.
+     * Pending remote searches remain pending; a local match is not remote search completion. */
+    internal fun applyLocalMatches(expected: PlaylistReview, matches: List<List<AudioCandidate>>): Int {
+        if (review !== expected) return 0
+        require(matches.size == expected.rows.size && alternatives.size == expected.rows.size)
+        var added = 0
+        val rows = expected.rows.mapIndexed { index, row ->
+            if (row.decision != ReviewDecision.UNREVIEWED) row
+            else if (row.candidate == null && matches[index].isNotEmpty()) {
+                added++
+                row.select(matches[index].first())
+            } else row
+        }
+        alternatives = alternatives.mapIndexed { index, existing ->
+            if (expected.rows[index].decision != ReviewDecision.UNREVIEWED) existing
+            else (matches[index] + existing).distinctBy(::reviewRecordingKey)
+        }
+        review = expected.copy(rows = rows)
+        return added
+    }
+
+    fun duplicate(index: Int) {
+        val current = review ?: return
+        val row = current.rows.getOrNull(index) ?: return
+        if (row.candidate == null) return
+        val target = index + 1
+        alternatives = alternatives.toMutableList().apply { add(target, get(index).toList()) }
+        pending = pending.map { if (it >= target) it + 1 else it }.toSet()
+        if (index in pending) pending = pending + target
+        review = current.copy(rows = current.rows.toMutableList().apply {
+            add(target, row.copy(decision = ReviewDecision.UNREVIEWED))
+        })
+    }
+
     fun clear() {
         submittedReview = null
         submissionId = null
@@ -185,6 +220,26 @@ fun PlaylistWorkflowHost(
             else session.pending = session.pending + index
         }
     }
+    suspend fun matchLocalFiles() {
+        val current = requireNotNull(review)
+        val local = service.replacementCandidates().filter { it.origin == AudioOrigin.LOCAL_FILE }
+        if (local.isEmpty()) {
+            error = "Add local recordings using Audio & artwork first."
+            return
+        }
+        progress = "Matching local recordings…"
+        val matches = withContext(Dispatchers.Default) {
+            current.rows.map { row ->
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (row.decision == ReviewDecision.UNREVIEWED)
+                    AudioMatcher.rank(row.track, local).map { it.candidate }
+                else emptyList()
+            }
+        }
+        val added = session.applyLocalMatches(current, matches)
+        error = if (added == 0) "No new unmatched tracks were filled. Check Recordings for alternatives."
+            else null
+    }
     suspend fun load(playlist: ImportedPlaylist) {
         require(playlist.tracks.isNotEmpty()) { "No tracks" }
         session.artwork = playlist.artwork
@@ -308,6 +363,9 @@ fun PlaylistWorkflowHost(
                                     current.rows[it].decision == ReviewDecision.UNREVIEWED &&
                                         (it in session.pending || current.rows[it].candidate == null)
                                 }
+                                DropdownMenuItem(text = { Text("Match local recordings only") },
+                                    enabled = current.rows.any { it.decision == ReviewDecision.UNREVIEWED },
+                                    onClick = { reviewMenu = false; runTask { matchLocalFiles() } })
                                 DropdownMenuItem(text = { Text("Retry unmatched or failed") }, enabled = retryable.isNotEmpty(), onClick = {
                                     reviewMenu = false
                                     runTask { discover(retryable, retry = true) }
@@ -375,6 +433,8 @@ fun PlaylistWorkflowHost(
                                                     onClick = { trackMenu = false; togglePreview(index, candidate) })
                                             }
                                             DropdownMenuItem(text = { Text("Skip") }, onClick = { trackMenu = false; change(index, row.skip()) })
+                                            DropdownMenuItem(text = { Text("Duplicate track") }, enabled = candidate != null,
+                                                onClick = { trackMenu = false; stopPreview(); session.duplicate(index) })
                                             DropdownMenuItem(text = { Text("Move up") }, enabled = index > 0, onClick = { trackMenu = false; move(index, index - 1) })
                                             DropdownMenuItem(text = { Text("Move down") }, enabled = index < current.rows.lastIndex, onClick = { trackMenu = false; move(index, index + 1) })
                                         }

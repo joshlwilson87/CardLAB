@@ -24,7 +24,6 @@ import androidx.lifecycle.lifecycleScope
 import com.sanshiro.sealEx.IDownloadCallback
 import com.sanshiro.sealEx.IExternalDownloadService
 import java.io.File
-import java.net.URI
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
@@ -137,25 +136,15 @@ class SealExProbeActivity : ComponentActivity() {
     }
     private fun start(input: String, confirmed: Boolean) {
         if (!confirmed || busy || !connected || destroyed) return
-        val urls = input.lineSequence().map(String::trim).filter(String::isNotBlank).toList()
-        if (urls.size !in 1..10) {
-            status = "Enter one to ten authorized recording URLs, one per line."
-            return
-        }
-        val parsed = urls.map { value ->
-            runCatching { URI(value) }.getOrNull()?.takeIf {
-                it.scheme == "https" && !it.host.isNullOrBlank() && it.userInfo == null &&
-                    it.fragment == null && value.length <= 2048
-            }?.toASCIIString()
-        }
-        if (parsed.any { it == null }) {
-            status = "Every line must be a valid public HTTPS recording URL."
+        val parsed = parseProbeBatch(input)
+        if (parsed == null) {
+            status = "Enter one to ten public HTTPS recording URLs, one per line."
             return
         }
         if (checkSelfPermission(mediaPermission()) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(mediaPermission()); return
         }
-        batch = parsed.filterNotNull()
+        batch = parsed
         reports.clear()
         index = 0
         stopping = false
@@ -278,7 +267,7 @@ class SealExProbeActivity : ComponentActivity() {
                     Text("CardLAB acquisition probe", style = MaterialTheme.typography.headlineSmall)
                     Text("Test up to ten authorized recordings sequentially. No Yoto or Spotify login. Disable SealEx's external service after testing.")
                     Button(onClick = ::connect, enabled = !connected && !busy) { Text("Connect to SealEx") }
-                    OutlinedTextField(url, { url = it; confirmed = false }, enabled = !busy,
+                    OutlinedTextField(url, { url = it.take(21_000); confirmed = false }, enabled = !busy,
                         label = { Text("Authorized recording URLs (one per line)") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8)
                     Row {
                         Checkbox(confirmed, { confirmed = it }, enabled = !busy)

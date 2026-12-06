@@ -235,8 +235,10 @@ fun PlaylistWorkflowHost(
     }
 
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TextButton(onClick = onExit, enabled = !busy) { Text("Back to CardLAB") }
-        Text("Create a playlist", style = MaterialTheme.typography.headlineMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            TextButton(onClick = onExit, enabled = !busy, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Back") }
+            Text(if (review == null) "Create a playlist" else "Review tracks", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp))
+        }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -264,6 +266,9 @@ fun PlaylistWorkflowHost(
             }
             }
         } else {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             TextButton(onClick = { discard = true }, enabled = !busy) { Text("Start a new playlist") }
             val retryable = current.rows.indices.filter {
                 current.rows[it].decision == ReviewDecision.UNREVIEWED &&
@@ -278,7 +283,8 @@ fun PlaylistWorkflowHost(
                 Checkbox(checked = filter, onCheckedChange = null)
                 Text("Only tracks needing review", modifier = Modifier.padding(top = 12.dp))
             }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    }
+                }
                 itemsIndexed(current.rows) { index, row ->
                     if (!filter || row.decision == ReviewDecision.UNREVIEWED) {
                         Card(Modifier.fillMaxWidth()) {

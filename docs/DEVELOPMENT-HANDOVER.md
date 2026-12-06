@@ -1,5 +1,8 @@
 # Lead developer handover
 
+## Device evidence — NFC follow-up
+Single-recording physical test now extends to CardLAB library refresh and reported successful blank-card write. Preserve current NFC behavior; false failure in processing job remains outstanding. Await physical card playback confirmation.
+
 ## Device evidence — 2026-12-07
 New physical milestone: existing installed CardLAB successfully created Imported playlist in official Yoto library; one track 4:40 and active phone playback shown, despite CardLAB failure UI. Exact failure stage and installed revision not yet known. Integration 04b83815 build #149 passed, signed trial #10 failed. Prioritize verification diagnosis, not duplicate creation. No app code change in this checkpoint.
 

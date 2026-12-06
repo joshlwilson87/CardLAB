@@ -1,5 +1,8 @@
 # Physical validation log
 
+## Device evidence — NFC follow-up
+Follow-up 2026-12-07: user explicitly reports refreshed CardLAB library, found the created playlist, and successfully added it to a blank card. This confirms CardLAB library retrieval and reported NFC write success; not yet physical player playback. No new APK or CI required for this evidence.
+
 ## Device evidence — 2026-12-07
 2026-12-07: single local recording test. CardLAB job Imported playlist: 1/1 processed, Could not finish, Resume processing. Official Yoto library: matching playlist, one track, 4:40 duration, active playback on This phone. User reported good news with screenshot. Cloud creation verified, phone playback initiated; audible confirmation and physical Yoto/NFC playback outstanding. No duplicate submission requested.
 

@@ -1,5 +1,8 @@
 # CardLAB project status — 2026-12-07
 
+## Device evidence — NFC follow-up
+User confirmed CardLAB library refresh retrieved the newly created MYO playlist and successfully wrote it to a blank NFC card. Physical card insertion and audible playback still awaiting confirmation.
+
 ## Device evidence — 2026-12-07
 Physical single-track test on user's existing installed CardLAB (exact installed revision not established): CardLAB reported Could not finish, 1 of 1 tracks processed, Resume processing. Official Yoto app subsequently displayed Imported playlist, correct single track and 4:40 duration, with active phone playback controls. This establishes successful cloud creation and playback initiation; audible output and physical player/NFC remain to be confirmed. Build #149 passed. Do not resubmit this job.
 

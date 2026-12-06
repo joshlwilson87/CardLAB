@@ -1,9 +1,9 @@
-# CardLAB 0.1.7 trial
+# CardLAB 0.1.8 trial
 
-- Verify Yoto accounts using issuer-signed tokens from the authorization code exchange. Check playlist management permission and Yoto API access separately, with sanitized diagnostics.
-- Complete Canva authorization after returning from the browser. Import the encrypted-storage connection profile once, and resume an interrupted artwork export for the linked face.
-- Keep the six primary actions in a permanent two-column grid and keep the Studio canvas above its scrolling controls.
-- Size selection frames to the physical image proportions. Existing layers can be refitted explicitly, and pinch scaling preserves frame proportions.
-- Build signed trial ZIPs in GitHub Actions using the established signing identity and an artifact-only release path.
+- Search Wikimedia Commons, Internet Archive, and your permitted recording catalog automatically after importing a playlist.
+- Review recording source, performer, duration and declared reuse rights. Exact identity requires a matching recording identifier. Alternative recordings remain available for individual approval.
+- Preview a short sample of a remote recording on demand. Search and previews can be cancelled.
+- Review long playlists with a compact summary, a scrolling track list, contextual actions and a fixed completion button.
+- Keep recording references and provenance in account-scoped drafts and processing jobs. Replace a recording if its source is removed or playback permission expires.
 
-Yoto and connected Canva require live account testing. This build is intended for manual trial installation.
+This trial is for manual installation. Test review scrolling and an end-to-end publication on the phone before promoting it to stable.

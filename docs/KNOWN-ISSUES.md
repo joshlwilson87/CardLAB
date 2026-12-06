@@ -1,5 +1,8 @@
 # Open issues and release blockers — 2026-12-07
 
+## Lead pass 4
+CI #148 passed. MYO limit changes at 04b83815 pending build #149. Rejected limit jobs retain fixed safe diagnostics and require a revised submission; no automatic splitting. This does not establish actual Yoto acceptance or playback. Signed trial #10 failed; original signing material/configuration is required. No new SealEx clearance.
+
 ## Lead pass 3
 CI #147 passed. New security changes at f464111 are pending Android CI #148. Account changes may still require user retry or selection after cancellation; runtime race behavior is not physically verified. Network filtering is defense-in-depth, not an exhaustive security audit. Signed trial #9 failed. No end-to-end Yoto publication evidence yet.
 

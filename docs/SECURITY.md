@@ -1,5 +1,8 @@
 # Security handover — external acquisition
 
+## Lead pass 4
+Acquisition account isolation and public-network changes passed CI #148. MYO limits validate before publication to avoid unnecessary/uncertain cloud writes; diagnostic codes remain enumerated, no raw URLs or credentials. SealEx still unapproved. No new permissions or external code added. Android CI #149 pending, real device testing outstanding.
+
 ## Lead pass 3 security checkpoint
 Identified account-scope weakness in prior ApprovedAudioAcquisition: it obtained the account from mutable active state rather than the job identity. At f464111 the engine supplies its saved account; approved provider requires that identity, checks it before/after resolution, during redirect approval and transfer, and rejects unscoped acquisition. DirectAudioAcquisition defaults to guarded public-network client and URL validation; non-public IP literals, trailing-dot local names and more IPv6 special-use ranges are rejected. Regression tests added; CI #148 pending, device behavior unverified. No SealEx production approval, no third-party binary validation, no broader network-security certification.
 

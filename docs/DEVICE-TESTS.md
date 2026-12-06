@@ -1,5 +1,8 @@
 # Physical validation log
 
+## Lead pass 4 (not executed)
+Prioritize the two short authorized local-file test described below. For a signed build containing 04b83815, additionally confirm invalid titles and more than 100 approved tracks cannot be submitted; no need to upload oversized real files merely to test boundaries covered by unit tests. Distinguish official library display, physical player playback, and NFC separately.
+
 ## Lead pass 3 (not executed)
 After signed installation, test an authorized HTTPS audio file and original-account cancellation/resumption; avoid private URLs or secrets in reports. Confirm ordinary local audio publication and playback first. Do not test against unauthorized services or private-network devices. No new physical evidence in this pass.
 

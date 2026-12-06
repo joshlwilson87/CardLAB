@@ -1,5 +1,10 @@
 # CardLAB project status — 2026-12-07
 
+## Lead pass 4
+- Acquisition security commit f464111 passed Android build #148 (repository tests, debug assembly, lint and unit tests).
+- Integration advanced to 04b83815ba4f8518cc95a0bb14dbd5d01c101909 for MYO limit validation before submission, upload and publication. [CI #149](https://github.com/joshlwilson87/CardLAB/actions/runs/47698388842) running at checkpoint; [signed trial #10](https://github.com/joshlwilson87/CardLAB/actions/runs/47698389117) failed.
+- No new physical evidence. The next meaningful milestone is signing recovery and a real local audio publication test, rather than speculative feature growth.
+
 ## Lead pass 3
 - Local matching and duplicate tracks at e4892142 passed Android build #147, including repository tests, debug assembly, lint and unit tests.
 - Integration advanced to f464111460778783ef03b21c76cbb41d114b87ef for original-account acquisition binding and public-network hardening. [CI #148](https://github.com/joshlwilson87/CardLAB/actions/runs/47682987580) running at checkpoint; [signed trial #9](https://github.com/joshlwilson87/CardLAB/actions/runs/47682987562) failed.

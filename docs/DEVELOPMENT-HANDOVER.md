@@ -1,5 +1,8 @@
 # Lead developer handover
 
+## Lead pass 4
+Started at f464111460778783ef03b21c76cbb41d114b87ef; CI #148 success. New integration 04b83815ba4f8518cc95a0bb14dbd5d01c101909 adds MYO limits and persistent safe limit error, before ambiguous-publication checkpoint. New regression tests; CI #149 running and signed trial #10 failed at checkpoint. No merge/release or version/signing/dependency changes. Next verify CI; owner/admin restores four established signing secrets or use existing signed build for local test. Do not generate new key or uninstall existing app.
+
 ## Lead pass 3
 Starting integration e4892142ab593f087ff863704657967d4d54d52d; CI #147 confirmed successful. New integration f464111460778783ef03b21c76cbb41d114b87ef changes acquisition contracts, engine, approved provider and direct-file network defaults, plus regression tests. No dependency, manifest, signing, version, navigation, prototype or main changes. CI #148 running; signed trial #9 failed. Continue with exact CI verification, signing recovery and device test.
 

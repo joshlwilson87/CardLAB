@@ -1,5 +1,8 @@
 # CardLAB roadmap
 
+## Lead pass 4
+MYO validation follows https://yoto.dev/reference/card-content-schema/ and https://support.yotoplay.com/en_gb/how-much-audio-fits-on-a-make-your-own-card-r1ssdFimfl. Title/count validated before submission; per-track duration and prepared bytes checked before upload; transcoded occurrence totals validated before publication. Conservative decimal MB interpretation. No automatic splitting or destructive edits. Prioritize signed install and physical publication before broadening acquisition.
+
 ## Lead pass 3
 Hardened existing authorized direct-file route before expanding acquisition. Job identity is now passed explicitly to providers; approved URL resolution, redirect policy and transfer progress check the original active account. Public-network URL policy rejects additional local/special-purpose literal addresses. Next verify CI #148 and physical local audio-to-Yoto publication; signing remains a blocker. Do not infer SealEx clearance.
 

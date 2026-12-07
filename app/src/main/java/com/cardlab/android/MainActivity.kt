@@ -566,6 +566,7 @@ class MainActivity : ComponentActivity() {
        Text("Appearance: follows system")
        Text("Overwrite protection: scan and confirm each eligible card")
        updates.SettingsPanel(::startActivity) { updateInstaller.launch(it) }
+       CompanionStatusPanel()
        Text("Independent Yoto companion")
        TextButton(onClick={showLicense=true}){Text("NFC license")}
       }

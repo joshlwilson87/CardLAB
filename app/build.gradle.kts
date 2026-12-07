@@ -1,10 +1,16 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
+// Public SHA-256 certificate fingerprints, never signing secrets. Empty means no companion trust.
+val companionPins = providers.gradleProperty("cardlabCompanionSignerSha256").orElse("").get()
+require(companionPins.isEmpty() || companionPins.split(",").all { it.matches(Regex("[0-9a-f]{64}")) }) {
+    "Companion signer pins must be comma-separated lowercase SHA-256 fingerprints."
+}
 android {
  namespace = "com.cardlab.android"
  compileSdk = 35
  buildToolsVersion = "35.0.0"
  defaultConfig { applicationId = "com.cardlab.android"; minSdk = 30; targetSdk = 35; versionCode = 9; versionName = "0.1.8"; manifestPlaceholders["appAuthRedirectScheme"] = "com.cardlab.android" }
- buildFeatures { compose = true; aidl = true }
+ buildFeatures { compose = true; aidl = true; buildConfig = true }
+ defaultConfig { buildConfigField("String", "COMPANION_SIGNER_SHA256", "\"$companionPins\"") }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
 }

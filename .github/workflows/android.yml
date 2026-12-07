@@ -30,3 +30,30 @@ jobs:
           name: CardLAB-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Build unsigned pinned companion pilot
+        if: github.ref == 'refs/heads/secure-audio-companion'
+        run: ./gradlew :app:assembleRelease -PcardlabCompanionSignerSha256=34928fd0f0d241d9502fbc4360e79b195bbd5a5de8367889c7e5aa0fe27df24f
+      - name: Verify and stage unsigned pilot APK
+        if: github.ref == 'refs/heads/secure-audio-companion'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          if "$tools/apksigner" verify "$apk"; then
+            echo "::error::Expected unsigned CardLAB APK"
+            exit 1
+          fi
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/cardlab-pilot-badging.txt"
+          grep -F "name='com.cardlab.android'" "$RUNNER_TEMP/cardlab-pilot-badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/cardlab-pilot-badging.txt"; then exit 1; fi
+          mkdir -p "$RUNNER_TEMP/cardlab-unsigned"
+          cp "$apk" "$RUNNER_TEMP/cardlab-unsigned/CardLAB-unsigned.apk"
+          cd "$RUNNER_TEMP/cardlab-unsigned"
+          sha256sum CardLAB-unsigned.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.ref == 'refs/heads/secure-audio-companion'
+        with:
+          name: CardLAB-unsigned-companion-pilot
+          path: ${{ runner.temp }}/cardlab-unsigned
+          if-no-files-found: error

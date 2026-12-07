@@ -69,15 +69,21 @@ internal class PermittedAudioStore(private val context: Context) {
         return SessionStore(context, "permitted_audio_$account")
     }
 
-    @Synchronized fun register(account: String, urls: List<String>): List<String> {
+    @Synchronized fun register(account: String, urls: List<String>, companion: Boolean = false): List<String> {
         val store = storage(account)
         val entries = JSONObject(store.load() ?: "{}")
         val refs = urls.map { raw ->
             val url = requireNotNull(raw.toHttpUrlOrNull()?.takeIf(::publicDownloadUrl)) { "Use a public HTTPS audio link." }
             require(url.toString().length <= 4_096)
             val id = opaqueAudioId(url.toString())
-            entries.put(id, url.toString())
-            "approved-audio:$id"
+            if (companion) {
+                require(companionSourceFor(url) != null) { "Unsupported Audio Engine source." }
+                entries.put("companion:$id", url.toString())
+                "companion-audio:$id"
+            } else {
+                entries.put(id, url.toString())
+                "approved-audio:$id"
+            }
         }
         check(entries.length() <= 2_048) { "The permitted audio catalog is full." }
         store.save(entries.toString())
@@ -85,8 +91,8 @@ internal class PermittedAudioStore(private val context: Context) {
     }
 
     @Synchronized fun resolve(account: String, reference: String): String? {
-        if (!reference.matches(Regex("approved-audio:[0-9a-f]{64}"))) return null
-        return JSONObject(storage(account).load() ?: "{}").opt(reference.removePrefix("approved-audio:")) as? String
+        val key = permittedAudioStorageKey(reference) ?: return null
+        return JSONObject(storage(account).load() ?: "{}").opt(key) as? String
     }
 }
 

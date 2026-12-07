@@ -54,7 +54,7 @@ internal fun copyCompanionResult(input: InputStream, output: OutputStream, expec
 }
 
 /**
- * Explicitly selected, authorised direct-source client. Not installed as a playlist provider yet.
+ * Explicitly selected, authorised direct-source client.
  * One bounded worker; Binder calls are synchronous and cannot be forcibly interrupted by coroutine timeout.
  */
 internal object CompanionAudioClient {
@@ -67,8 +67,10 @@ internal object CompanionAudioClient {
         source: String,
         approvedUrl: String,
         destination: File,
+        checkActive: () -> Unit = {},
         progress: (Long, Long?) -> Unit,
     ) {
+        checkActive()
         require(source in setOf("commons", "archive"))
         require(approvedUrl.length in 1..4096)
         check(busy.compareAndSet(false, true)) { "Companion is busy." }
@@ -109,6 +111,7 @@ internal object CompanionAudioClient {
                     withContext(worker) {
                         val endpoint = ICompanionStatus.Stub.asInterface(binder)
                         fun trusted() {
+                            checkActive()
                             check(!lost.get() && binder.isBinderAlive &&
                                 CompanionStatusClient.verifiedIntent(app, expectedSigners) != null) {
                                 "Trusted companion disconnected."
@@ -127,6 +130,7 @@ internal object CompanionAudioClient {
                                 var ready: CompanionAudioStatus? = null
                                 while (ready == null) {
                                     currentCoroutineContext().ensureActive()
+                                    checkActive()
                                     check(!lost.get() && binder.isBinderAlive) { "Companion disconnected." }
                                     val status = CompanionAudioStatus.parse(endpoint.audioStatus(id))
                                     when (status.state) {
@@ -145,6 +149,7 @@ internal object CompanionAudioClient {
                                     destination.outputStream().use { output ->
                                         copyCompanionResult(input, output, ready.bytes) {
                                             coroutine.ensureActive()
+                                            checkActive()
                                             check(!lost.get()) { "Companion disconnected." }
                                         }
                                     }
@@ -159,6 +164,7 @@ internal object CompanionAudioClient {
                     if (bound) connection?.let { runCatching { app.unbindService(it) } }
                 }
             }
+            checkActive()
             completed = true
         } finally {
             if (!completed && created) destination.delete()

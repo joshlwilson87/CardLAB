@@ -190,16 +190,27 @@ private fun ConnectedPlaylistScreen(
         var title by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }
         val parsed = url.trim().toHttpUrlOrNull()?.takeIf(::publicDownloadUrl)
+        var companion by remember { mutableStateOf(false) }
+        val configured = configuredCompanionSigners().isNotEmpty()
+        val eligible = parsed?.let(::companionSourceFor) != null
         AlertDialog(onDismissRequest = { addPermitted = false }, title = { Text("Add permitted audio") },
             text = { Column {
                 OutlinedTextField(title, { title = it.take(250) }, label = { Text("Recording title") }, singleLine = true)
                 OutlinedTextField(url, { url = it.take(4_096) }, label = { Text("HTTPS audio file URL") },
                     singleLine = true, visualTransformation = PasswordVisualTransformation())
+                if (configured) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(companion, { companion = it })
+                        Text("Use CardLAB Audio Engine (trial)")
+                    }
+                    if (companion && !eligible) Text("Choose a direct Wikimedia Commons or Internet Archive audio file without credentials or query parameters.")
+                    if (companion && eligible) Text("Requires the trusted Audio Engine. No automatic fallback.")
+                }
                 Text("Confirm you have permission to download and use this recording in Yoto.")
             } }, dismissButton = { TextButton(onClick = { addPermitted = false }) { Text("Cancel") } },
-            confirmButton = { TextButton(enabled = title.isNotBlank() && parsed != null, onClick = {
+            confirmButton = { TextButton(enabled = title.isNotBlank() && parsed != null && (!companion || (configured && eligible)), onClick = {
                 addPermitted = false
-                owner.addPermittedRecording(title.trim(), requireNotNull(parsed).toString(), session.review == null)
+                owner.addPermittedRecording(title.trim(), requireNotNull(parsed).toString(), session.review == null, companion)
             }) { Text("Approve link") } })
     }
     pending?.let { imported ->

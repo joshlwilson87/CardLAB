@@ -17,7 +17,7 @@ internal fun CompanionStatusPanel() {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val pins = remember {
-        BuildConfig.COMPANION_SIGNER_SHA256.split(",").filter { it.isNotEmpty() }.toSet()
+        configuredCompanionSigners()
     }
     var checking by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Not checked.") }
@@ -32,7 +32,7 @@ internal fun CompanionStatusPanel() {
             scope.launch {
                 try {
                     status = when (CompanionStatusProbe.query(context, pins)) {
-                        true -> "Authenticated companion; acquisition is not enabled in this CardLAB build."
+                        true -> "Authenticated companion; trial acquisition available for supported permitted links."
                         false -> "Authenticated companion; status-only mode."
                         null -> "No trusted, compatible companion response. Check installation and try again."
                     }

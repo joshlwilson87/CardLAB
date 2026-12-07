@@ -20,7 +20,8 @@ internal class PlaylistProcessingServices(
     private val engine = AudioProcessingEngine(
         store,
         app.noBackupFilesDir.resolve("audio-working"),
-        listOf(LocalAudioAcquisition(app), ApprovedAudioAcquisition(permittedAudio, account)),
+        listOf(LocalAudioAcquisition(app), ApprovedAudioAcquisition(permittedAudio, account),
+            CompanionApprovedAcquisition(app, permittedAudio, account)),
         preparation,
         { key ->
             check(account.value == key) { "Reconnect the original Yoto account." }

@@ -96,7 +96,7 @@ class PlaylistAccountSession(
         remoteSample = { candidate ->
             val available = withContext(Dispatchers.IO) {
                 check(app.yoto.processingAccount.value == account)
-                if (candidate.reference.startsWith("approved-audio:")) {
+                if (permittedAudioStorageKey(candidate.reference) != null) {
                     app.playlistProcessing.permittedAudio.resolve(account, candidate.reference)
                 } else candidate.reference.takeIf { candidate.provenance != null }
             }
@@ -159,20 +159,22 @@ class PlaylistAccountSession(
         }
     }
 
-    fun addPermittedRecording(title: String, url: String, create: Boolean) {
+    fun addPermittedRecording(title: String, url: String, create: Boolean, companion: Boolean = false) {
         if (importing || title.isBlank() || (create && review.review != null)) return
         importing = true
         scope.launch {
             try {
                 val reference = withContext(Dispatchers.IO) {
-                    app.playlistProcessing.permittedAudio.register(account, listOf(url)).single()
+                    check(app.yoto.processingAccount.value == account)
+                    if (companion) check(configuredCompanionSigners().isNotEmpty())
+                    app.playlistProcessing.permittedAudio.register(account, listOf(url), companion).single()
                 }
                 check(app.yoto.processingAccount.value == account)
                 val candidate = AudioCandidate(title, emptyList(), null, AudioOrigin.AUTHORIZED_DOWNLOAD, reference,
-                    provenance = RecordingProvenance("Permitted link", "Permission confirmed when added"))
+                    provenance = RecordingProvenance(if (companion) "Permitted link · Audio Engine" else "Permitted link", "Permission confirmed when added"))
                 candidates = (candidates + candidate).distinctBy { it.reference }
                 if (create) review.restore(PlaylistReview(title, listOf(TrackReview(ImportedTrack(title, emptyList(), null), candidate))))
-                notice = "Approved download added. Audio will be fetched when processing starts."
+                notice = if (companion) "Audio Engine recording added. The trusted engine must be installed before processing." else "Approved download added. Audio will be fetched when processing starts."
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -184,7 +186,7 @@ class PlaylistAccountSession(
     }
 
     private suspend fun retainRecording(candidate: AudioCandidate): AudioCandidate {
-        if (candidate.origin == AudioOrigin.LOCAL_FILE || candidate.reference.startsWith("approved-audio:")) return candidate
+        if (candidate.origin == AudioOrigin.LOCAL_FILE || permittedAudioStorageKey(candidate.reference) != null) return candidate
         requireNotNull(candidate.provenance)
         val reference = withContext(Dispatchers.IO) {
             check(app.yoto.processingAccount.value == account)

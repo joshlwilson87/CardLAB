@@ -31,7 +31,7 @@ internal object CompanionStatusClient {
         Intent().setComponent(component)
     }.getOrNull()
 
-    fun compatibleProtocol(version: Int): Boolean = version == 1
+    fun compatibleProtocol(version: Int): Boolean = version == 1 || version == 2
 
     /** Invoke off the main thread; caller owns binding lifecycle. */
     fun readStatus(context: Context, expectedSigners: Set<String>, endpoint: ICompanionStatus): Boolean? =

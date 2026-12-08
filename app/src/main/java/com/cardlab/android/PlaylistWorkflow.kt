@@ -594,15 +594,9 @@ fun PlaylistWorkflowHost(
                                         Text(if (row.videoLink == null) "Find on YouTube" else "Open saved video link")
                                     }
                                 }
-                                if (service.supportsIndividualImport && row.decision == ReviewDecision.UNREVIEWED) {
-                                    TextButton(onClick = {
-                                        session.pendingFileAssignment = current to index
-                                        audioPicker.launch(arrayOf("audio/*"))
-                                    }, enabled = !busy) { Text(if (candidate == null) "Choose audio file" else "Replace with audio file") }
-                                }
                                 var trackMenu by remember { mutableStateOf(false) }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    TextButton(onClick = { choosing = index }, enabled = !busy) { Text("Recordings") }
+                                    TextButton(onClick = { choosing = index }, enabled = !busy) { Text(if (candidate == null) "Assign recording" else "Change recording") }
                                     Box {
                                         TextButton(onClick = { trackMenu = true }, enabled = !busy) { Text("More") }
                                         DropdownMenu(expanded = trackMenu, onDismissRequest = { trackMenu = false }) {
@@ -664,10 +658,18 @@ fun PlaylistWorkflowHost(
             service.replacementCandidates(), row?.candidate, alternatives.getOrNull(index).orEmpty()
         )
         fun closeChooser() { stopPreview(); choosing = null }
-        AlertDialog(onDismissRequest = { closeChooser() }, title = { Text("Choose a recording") },
+        AlertDialog(onDismissRequest = { closeChooser() }, title = { Text("Assign recording") },
             text = {
                 LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (choices.isEmpty()) item { Text("No recordings to review. Add a local file or a permitted link from Audio & artwork.") }
+                    if (service.supportsIndividualImport && row?.decision == ReviewDecision.UNREVIEWED) item {
+                        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                            val snapshot = review ?: return@OutlinedButton
+                            closeChooser()
+                            session.pendingFileAssignment = snapshot to index
+                            audioPicker.launch(arrayOf("audio/*"))
+                        }) { Text("Choose audio file for this track") }
+                    }
+                    if (choices.isEmpty()) item { Text("No imported recordings available. Choose a file for this track, or use the playlist import button to match multiple tracks.") }
                     itemsIndexed(choices) { _, candidate ->
                         Column {
                             Text(candidate.title, style = MaterialTheme.typography.titleSmall)

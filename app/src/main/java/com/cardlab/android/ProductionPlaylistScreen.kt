@@ -149,16 +149,40 @@ private fun ConnectedPlaylistScreen(
     Column(Modifier.fillMaxSize()) {
         if (session.page == "review") {
             var sourceOptions by remember { mutableStateOf(false) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                if (session.review != null) OutlinedButton(onClick = { catalogPicker.launch(arrayOf("audio/*")) },
-                    enabled = !owner.importing && !session.busy, modifier = Modifier.padding(end = 4.dp)) { Text("Import audio files") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val hasReview = session.review != null
+                val enabled = !owner.importing && !session.busy && !scanningFolder
+                Button(enabled = enabled, modifier = Modifier.weight(1f), onClick = {
+                    if (!hasReview) playlistPicker.launch(arrayOf("audio/*"))
+                    else if (folderUri == null) catalogPicker.launch(arrayOf("audio/*"))
+                    else {
+                        scanningFolder = true
+                        folderScope.launch {
+                            try {
+                                val files = folder.scan()
+                                if (files.isEmpty()) folderNotice = "No audio files found in the selected folder."
+                                else { folderNotice = null; owner.addRecordings(files, create = false) }
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: Exception) { folderNotice = "Could not scan folder. Choose it again or import individual files." }
+                            finally { scanningFolder = false }
+                        }
+                    }
+                }) {
+                    Text(when {
+                        scanningFolder -> "Scanning…"
+                        !hasReview -> "Create from audio"
+                        folderUri != null -> "Import from folder"
+                        else -> "Import audio"
+                    })
+                }
                 Box {
-                    OutlinedButton(onClick = { sourceOptions = true }, enabled = !owner.importing && !session.busy) { Text("Audio & artwork") }
+                    OutlinedButton(onClick = { sourceOptions = true }, enabled = enabled) { Text("More") }
                     DropdownMenu(expanded = sourceOptions, onDismissRequest = { sourceOptions = false }) {
-                        if (session.review == null) DropdownMenuItem(text = { Text("Create from audio files") }, onClick = {
-                            sourceOptions = false; playlistPicker.launch(arrayOf("audio/*"))
+                        if (session.review != null && folderUri != null) DropdownMenuItem(text = { Text("Choose audio files instead") }, onClick = {
+                            sourceOptions = false; catalogPicker.launch(arrayOf("audio/*"))
                         })
-                        DropdownMenuItem(text = { Text("Import and match local audio files") }, onClick = {
+                        if (session.review == null) DropdownMenuItem(text = { Text("Add files to recording library") }, onClick = {
                             sourceOptions = false; catalogPicker.launch(arrayOf("audio/*"))
                         })
                         DropdownMenuItem(text = { Text(if (folderUri == null) "Choose audio download folder" else "Change audio download folder") }, onClick = {
@@ -197,21 +221,6 @@ private fun ConnectedPlaylistScreen(
                     }
                 }
             }
-            if (folderUri != null && session.review != null) OutlinedButton(
-                enabled = !scanningFolder && !owner.importing && !session.busy,
-                onClick = {
-                    scanningFolder = true
-                    folderScope.launch {
-                        try {
-                            val files = folder.scan()
-                            if (files.isEmpty()) folderNotice = "No audio files found in the selected folder."
-                            else { folderNotice = null; owner.addRecordings(files, create = false) }
-                        } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (_: Exception) { folderNotice = "Could not scan folder. Choose it again or import individual files." }
-                        finally { scanningFolder = false }
-                    }
-                }
-            ) { Text(if (scanningFolder) "Scanning folder…" else "Import from saved folder") }
             folderNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             coverError?.let { Text(it, color = MaterialTheme.colorScheme.error, maxLines = 2) }
             owner.notice?.let { Text(it, maxLines = 2) }

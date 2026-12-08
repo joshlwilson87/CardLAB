@@ -82,6 +82,15 @@ class PlaylistReviewSession {
         return added
     }
 
+    internal fun assignLocalRecording(expected: PlaylistReview, index: Int, candidate: AudioCandidate): Boolean {
+        if (review !== expected || index !in expected.rows.indices || candidate.origin != AudioOrigin.LOCAL_FILE) return false
+        if (expected.rows[index].decision != ReviewDecision.UNREVIEWED) return false
+        val rows = expected.rows.toMutableList().apply { set(index, get(index).select(candidate)) }
+        alternatives = alternatives.toMutableList().apply { set(index, (listOf(candidate) + get(index)).distinctBy(::reviewRecordingKey)) }
+        review = expected.copy(rows = rows)
+        return true
+    }
+
     fun duplicate(index: Int) {
         val current = review ?: return
         val row = current.rows.getOrNull(index) ?: return
@@ -113,6 +122,8 @@ enum class PlaylistTextFormat { TEXT, CSV, M3U }
 interface PlaylistWorkflowService {
     val persistDrafts: Boolean get() = true
     val automaticRemoteDiscovery: Boolean get() = true
+    val supportsIndividualImport: Boolean get() = false
+    suspend fun importLocalRecording(uri: String): AudioCandidate = error("Individual import unavailable")
     suspend fun importText(text: String): ImportedPlaylist
     suspend fun importText(text: String, format: PlaylistTextFormat): ImportedPlaylist = importText(text)
     suspend fun matches(track: ImportedTrack): List<AudioCandidate>
@@ -154,6 +165,7 @@ fun PlaylistWorkflowHost(
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(false) }
+    var missingOnly by rememberSaveable { mutableStateOf(false) }
     var bulkConfirm by remember { mutableStateOf(false) }
     var previewing by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var previewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -284,6 +296,16 @@ fun PlaylistWorkflowHost(
             catch (e: Exception) { error = "Review could not be saved for restart." }
         }
     }
+    var assignment by remember { mutableStateOf<Pair<PlaylistReview, Int>?>(null) }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = assignment
+        assignment = null
+        if (uri != null && target != null && review === target.first) runTask {
+            progress = "Inspecting selected audio…"
+            val candidate = service.importLocalRecording(uri.toString())
+            check(session.assignLocalRecording(target.first, target.second, candidate)) { "Review changed" }
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runTask {
             val text = withContext(Dispatchers.IO) {
@@ -363,6 +385,8 @@ fun PlaylistWorkflowHost(
                             val summary = reviewCounts(current)
                             Text("${summary.matched} matched · ${summary.unmatched} unmatched", style = MaterialTheme.typography.bodySmall)
                             Text("${summary.approved} approved · ${summary.skipped} skipped", style = MaterialTheme.typography.bodySmall)
+                            val missing = current.rows.count { it.decision == ReviewDecision.UNREVIEWED && it.candidate == null }
+                            Text("$missing still need audio", style = MaterialTheme.typography.bodySmall)
                         }
                         Box {
                             TextButton(onClick = { reviewMenu = true }, enabled = !busy) { Text("Options") }
@@ -389,12 +413,16 @@ fun PlaylistWorkflowHost(
                                 DropdownMenuItem(text = { Text("Approve probable and exact matches") },
                                     enabled = current.rows.any(::eligibleForBulkApproval), onClick = { reviewMenu = false; bulkConfirm = true })
                                 DropdownMenuItem(text = { Text(if (filter) "Show all tracks" else "Show tracks needing review") },
-                                    onClick = { filter = !filter; reviewMenu = false })
+                                    onClick = { filter = !filter; missingOnly = false; reviewMenu = false })
                                 DropdownMenuItem(text = { Text("Edit playlist name") }, onClick = { editingName = true; reviewMenu = false })
                                 DropdownMenuItem(text = { Text("Playlist jobs") }, onClick = { reviewMenu = false; onOpenJobs() })
                                 DropdownMenuItem(text = { Text("Start a new playlist") }, onClick = { discard = true; reviewMenu = false })
                             }
                         }
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        FilterChip(selected = missingOnly, onClick = { missingOnly = !missingOnly; filter = false }, label = { Text("Missing audio only") })
+                        if (missingOnly && current.rows.none { it.decision == ReviewDecision.UNREVIEWED && it.candidate == null }) Text("All remaining tracks have audio", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
                     }
                     if (session.unavailableProviders.isNotEmpty()) Text(
                         "Unavailable during search: ${session.unavailableProviders.joinToString(", ")}",
@@ -402,7 +430,8 @@ fun PlaylistWorkflowHost(
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
                 itemsIndexed(current.rows) { index, row ->
-                    if (!filter || row.decision == ReviewDecision.UNREVIEWED) {
+                    if ((!filter || row.decision == ReviewDecision.UNREVIEWED) &&
+                        (!missingOnly || (row.decision == ReviewDecision.UNREVIEWED && row.candidate == null))) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -432,6 +461,12 @@ fun PlaylistWorkflowHost(
                                     TextButton(onClick = { videoRow = index }, enabled = !busy) {
                                         Text(if (row.videoLink == null) "Find on YouTube" else "Open saved video link")
                                     }
+                                }
+                                if (service.supportsIndividualImport && row.decision == ReviewDecision.UNREVIEWED) {
+                                    TextButton(onClick = {
+                                        assignment = current to index
+                                        audioPicker.launch(arrayOf("audio/*"))
+                                    }, enabled = !busy) { Text(if (candidate == null) "Choose audio file" else "Replace with audio file") }
                                 }
                                 var trackMenu by remember { mutableStateOf(false) }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -484,9 +519,16 @@ fun PlaylistWorkflowHost(
                     OutlinedButton(onClick = { openPublicLink(youtubeSearchLink(row.track)) }, modifier = Modifier.fillMaxWidth()) { Text("Search YouTube") }
                     OutlinedTextField(link, { link = it.take(4096) }, label = { Text("Optional video link") }, singleLine = true)
                     if (link.isNotBlank() && parsed == null) Text("Enter a valid YouTube watch or share link.")
-                    if (parsed != null) OutlinedButton(onClick = {
-                        change(index, row.copy(videoLink = parsed)); openPublicLink(parsed)
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Save and open link") }
+                    if (parsed != null) {
+                        OutlinedButton(onClick = {
+                            change(index, row.copy(videoLink = parsed)); openPublicLink(parsed)
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Save and open link") }
+                        OutlinedButton(onClick = {
+                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Public video link", parsed))
+                            change(index, row.copy(videoLink = parsed)); videoRow = null
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Save and copy link") }
+                    }
                 } }, confirmButton = { TextButton(enabled = link.isBlank() || parsed != null, onClick = {
                     change(index, row.copy(videoLink = parsed)); videoRow = null
                 }) { Text("Save") } }, dismissButton = { TextButton(onClick = { videoRow = null }) { Text("Close") } })

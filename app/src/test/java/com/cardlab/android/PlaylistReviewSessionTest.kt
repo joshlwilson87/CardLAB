@@ -68,6 +68,21 @@ class PlaylistReviewSessionTest {
         assertEquals(0, session.applyLocalMatches(draft, List(4) { listOf(local) }))
     }
 
+    @Test fun individualFileAssignmentRequiresCurrentUnreviewedRow() {
+        val audio = candidate("local")
+        val session = PlaylistReviewSession()
+        val draft = PlaylistReview("List", listOf(TrackReview(track), TrackReview(track, audio).approve(), TrackReview(track).skip()))
+        session.restore(draft)
+        assertFalse(session.assignLocalRecording(draft, 1, audio))
+        assertFalse(session.assignLocalRecording(draft, 2, audio))
+        assertFalse(session.assignLocalRecording(draft, 0, audio.copy(origin = AudioOrigin.AUTHORIZED_DOWNLOAD)))
+        assertTrue(session.assignLocalRecording(draft, 0, audio))
+        assertEquals(audio, session.review!!.rows[0].candidate)
+        assertEquals(ReviewDecision.UNREVIEWED, session.review!!.rows[0].decision)
+        assertFalse(session.assignLocalRecording(draft, 0, candidate("other")))
+        assertEquals(draft.rows.drop(1), session.review!!.rows.drop(1))
+    }
+
     @Test fun duplicateInsertsIndependentUnapprovedOccurrenceAndRemapsPending() {
         val audio = candidate("local")
         val session = PlaylistReviewSession()

@@ -16,11 +16,14 @@ class PlaylistWorkflowAdapter(
     private val remoteSample: (suspend (AudioCandidate) -> ByteArray)? = null,
     private val previewDirectory: File? = null,
     private val replacements: () -> List<AudioCandidate> = { emptyList() },
+    private val individualImport: (suspend (String) -> AudioCandidate)? = null,
     private val submitCollection: suspend (AudioCollection, String) -> String
 ) : PlaylistWorkflowService {
     // Until account-scoped draft persistence is wired, do not share drafts between accounts.
     override val persistDrafts = false
     override val automaticRemoteDiscovery = false
+    override val supportsIndividualImport get() = individualImport != null
+    override suspend fun importLocalRecording(uri: String): AudioCandidate = requireNotNull(individualImport)(uri)
     private var previewGeneration = 0L
 
     override suspend fun importText(text: String): ImportedPlaylist =

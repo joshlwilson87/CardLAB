@@ -103,7 +103,8 @@ class PlaylistAccountSession(
             remotePreview.fetch(requireNotNull(available?.toHttpUrlOrNull()), candidate.provenance)
         },
         previewDirectory = app.cacheDir,
-        replacements = { candidates }
+        replacements = { candidates },
+        individualImport = ::importIndividualRecording
     ) { collection, submissionId -> app.playlistProcessing.submission.submit(account, collection, submissionId) }
 
     init {
@@ -129,8 +130,28 @@ class PlaylistAccountSession(
         }
     }
 
+    private suspend fun importIndividualRecording(reference: String): AudioCandidate {
+        val uri = Uri.parse(reference)
+        require(uri.scheme == "content")
+        check(!importing && app.yoto.processingAccount.value == account)
+        importing = true
+        try {
+            withContext(Dispatchers.IO) { AudioPicker.retain(app, uri) }
+            val candidate = LocalAudioCatalog(app).inspect(listOf(uri)).candidates.singleOrNull() ?: throw MissingAudioGrant()
+            check(app.yoto.processingAccount.value == account)
+            val updated = (candidates.filterNot { it.reference == candidate.reference } + candidate)
+            val refs = updated.filter { it.origin == AudioOrigin.LOCAL_FILE }.map(AudioCandidate::reference)
+            withContext(Dispatchers.IO) {
+                check(catalog.edit().putString(account, JSONArray(refs).toString()).commit())
+            }
+            check(app.yoto.processingAccount.value == account)
+            candidates = updated
+            return candidate
+        } finally { importing = false }
+    }
+
     fun addRecordings(uris: List<Uri>, create: Boolean) {
-        if (importing || uris.isEmpty() || (create && review.review != null)) return
+        if (importing || review.busy || uris.isEmpty() || (create && review.review != null)) return
         importing = true
         scope.launch {
             try {

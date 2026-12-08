@@ -64,7 +64,7 @@ class AudioJobManager(
             check(lifetime.isActive)
             if (!permittedAccount(accountKey) || !canStart()) return@synchronized false
             if (running.containsKey(id)) return@synchronized false
-            val job = requireNotNull(store.load(id))
+            val job = store.load(id) ?: return@synchronized false
             check(job.accountKey == accountKey)
             val needsReconciliation = job.stage == AudioStage.NEEDS_RECONCILIATION || job.publicationPending
             if (job.stage == AudioStage.COMPLETE || reconcile != needsReconciliation)
@@ -112,6 +112,21 @@ class AudioJobManager(
             }
             task.start()
             true
+        }
+    }
+
+    /** Conservative cleanup candidates only. No deletion or folder-wide enumeration. */
+    suspend fun cleanupCandidates(id: String, accountKey: String): List<String> = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            if (!permittedAccount(accountKey) || id in running) return@synchronized emptyList()
+            val job = store.load(id) ?: return@synchronized emptyList()
+            if (job.accountKey != accountKey || !job.verified || job.stage != AudioStage.COMPLETE ||
+                job.publicationPending) return@synchronized emptyList()
+            val protected = store.list().filter { it.id != id &&
+                (!it.verified || it.stage != AudioStage.COMPLETE || it.publicationPending || it.id in running) }
+                .flatMap { other -> other.collection.items.map { it.source.reference } }.toSet()
+            job.collection.items.filter { it.occurrence in job.ready && it.source.origin == AudioOrigin.LOCAL_FILE }
+                .map { it.source.reference }.filter { it.startsWith("content://") && it !in protected }.distinct()
         }
     }
 

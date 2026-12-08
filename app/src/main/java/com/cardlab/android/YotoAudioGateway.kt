@@ -101,13 +101,15 @@ internal class YotoAudioGateway(
 
     /** Artwork-only update: retain the existing content and metadata, never rebuild tracks. */
     suspend fun updateArtwork(id: String, localReference: String) {
-        val owned = request(base.newBuilder().addPathSegments("content/mine").build()).getJSONArray("cards")
+        val owned = artworkStage("Checking playlist ownership") {
+            request(base.newBuilder().addPathSegments("content/mine").build()).getJSONArray("cards")
+        }
         check((0 until owned.length()).any {
             owned.getJSONObject(it).optString("cardId") == id &&
                 !owned.getJSONObject(it).optBoolean("deleted")
         }) { "Target is not an owned MYO playlist" }
-        val cover = coverFor(localReference)
-        val previous = request(contentUrl(id)).getJSONObject("card")
+        val cover = artworkStage("Uploading cover image") { coverFor(localReference) }
+        val previous = artworkStage("Reading existing playlist") { request(contentUrl(id)).getJSONObject("card") }
         check(previous.optString("cardId") == id && !previous.optBoolean("deleted"))
         val content = previous.getJSONObject("content")
         val metadata = previous.optJSONObject("metadata") ?: JSONObject()
@@ -116,10 +118,10 @@ internal class YotoAudioGateway(
         metadata.put("cover", oldCover)
         val payload = JSONObject().put("cardId", id).put("title", previous.getString("title"))
             .put("content", content).put("metadata", metadata)
-        val result = request(contentUrl(), payload).getJSONObject("card")
+        val result = artworkStage("Saving playlist artwork") { request(contentUrl(), payload).getJSONObject("card") }
         check(result.optString("cardId") == id) { "Artwork update returned an unexpected playlist." }
         repeat(4) { attempt ->
-            val saved = request(contentUrl(id)).getJSONObject("card")
+            val saved = artworkStage("Verifying saved artwork") { request(contentUrl(id)).getJSONObject("card") }
             if (saved.optString("cardId") == id &&
                 saved.optJSONObject("metadata")?.optJSONObject("cover")?.optString("imageL") == cover &&
                 saved.optJSONObject("content")?.optJSONArray("chapters")?.toString() ==
@@ -127,6 +129,17 @@ internal class YotoAudioGateway(
             if (attempt < 3) delay(1500)
         }
         error("Artwork update could not be verified. Refresh the library before retrying.")
+    }
+
+    private suspend fun <T> artworkStage(stage: String, block: suspend () -> T): T {
+        try { return block() }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (failure: YotoHttpFailure) {
+            throw IllegalStateException("$stage failed (HTTP ${failure.status}).", failure)
+        }
+        catch (failure: Exception) {
+            throw IllegalStateException("$stage failed. Check the selected image and Yoto access.", failure)
+        }
     }
 
     override suspend fun findPublished(title: String, tracks: List<CloudTrack>,

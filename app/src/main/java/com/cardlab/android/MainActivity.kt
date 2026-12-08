@@ -341,7 +341,11 @@ class MainActivity : ComponentActivity() {
    task {
     check(client.resolveProcessingAccount() == expected) { "Yoto account changed." }
     val token = client.managementTokenSupplier(expected)
-    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try {
+     contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } catch (failure: SecurityException) {
+     throw IllegalStateException("Could not retain access to the selected image. Choose an image from local storage.", failure)
+    }
     val gateway = YotoAudioGateway(token, { error("Audio upload is not used for artwork editing") },
      { reference -> uploadSelectedCover(this, reference, token) })
     gateway.updateArtwork(id, uri.toString())

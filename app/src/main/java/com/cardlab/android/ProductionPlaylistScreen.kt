@@ -121,13 +121,15 @@ private fun ConnectedPlaylistScreen(
         if (session.page == "review") {
             var sourceOptions by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (session.review != null) OutlinedButton(onClick = { catalogPicker.launch(arrayOf("audio/*")) },
+                    enabled = !owner.importing && !session.busy, modifier = Modifier.padding(end = 4.dp)) { Text("Import audio files") }
                 Box {
                     OutlinedButton(onClick = { sourceOptions = true }, enabled = !owner.importing && !session.busy) { Text("Audio & artwork") }
                     DropdownMenu(expanded = sourceOptions, onDismissRequest = { sourceOptions = false }) {
                         if (session.review == null) DropdownMenuItem(text = { Text("Create from audio files") }, onClick = {
                             sourceOptions = false; playlistPicker.launch(arrayOf("audio/*"))
                         })
-                        DropdownMenuItem(text = { Text("Add local recordings") }, onClick = {
+                        DropdownMenuItem(text = { Text("Import and match local audio files") }, onClick = {
                             sourceOptions = false; catalogPicker.launch(arrayOf("audio/*"))
                         })
                         DropdownMenuItem(text = { Text("Add a permitted audio link") }, onClick = {

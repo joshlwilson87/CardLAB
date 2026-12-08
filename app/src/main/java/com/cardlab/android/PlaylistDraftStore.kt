@@ -35,6 +35,7 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
                         put("isrc", row.track.isrc)
                         put("composer", row.track.composer)
                         put("skipped", row.decision == ReviewDecision.SKIPPED)
+                        put("videoLink", row.videoLink?.let(::canonicalYoutubeVideo))
                         row.candidate?.takeIf { candidate ->
                             hasAccess(candidate.origin, candidate.reference)
                         }?.let { candidate ->
@@ -76,7 +77,7 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
                 candidate != null && row.optBoolean("approved") -> ReviewDecision.APPROVED
                 else -> ReviewDecision.UNREVIEWED
             }
-            TrackReview(track, candidate, decision)
+            TrackReview(track, candidate, decision, (row.opt("videoLink") as? String)?.let(::canonicalYoutubeVideo))
         })
     }
 

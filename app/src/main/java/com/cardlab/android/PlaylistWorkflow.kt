@@ -112,6 +112,7 @@ enum class PlaylistTextFormat { TEXT, CSV, M3U }
 
 interface PlaylistWorkflowService {
     val persistDrafts: Boolean get() = true
+    val automaticRemoteDiscovery: Boolean get() = true
     suspend fun importText(text: String): ImportedPlaylist
     suspend fun importText(text: String, format: PlaylistTextFormat): ImportedPlaylist = importText(text)
     suspend fun matches(track: ImportedTrack): List<AudioCandidate>
@@ -179,6 +180,7 @@ fun PlaylistWorkflowHost(
     }
     DisposableEffect(service) { onDispose { stopPreview() } }
     var choosing by remember { mutableStateOf<Int?>(null) }
+    var videoRow by remember { mutableStateOf<Int?>(null) }
     var editingName by remember { mutableStateOf(false) }
     var reviewMenu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -233,7 +235,7 @@ fun PlaylistWorkflowHost(
             current.rows.map { row ->
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (row.decision == ReviewDecision.UNREVIEWED)
-                    AudioMatcher.rank(row.track, local).map { it.candidate }
+                    localReviewMatches(row.track, local)
                 else emptyList()
             }
         }
@@ -247,7 +249,12 @@ fun PlaylistWorkflowHost(
         alternatives = List(playlist.tracks.size) { emptyList() }
         session.pending = playlist.tracks.indices.toSet()
         review = PlaylistReview.from(playlist)
-        discover(playlist.tracks.indices.toList())
+        if (service.automaticRemoteDiscovery) discover(playlist.tracks.indices.toList())
+        else {
+            val local = service.replacementCandidates().filter { it.origin == AudioOrigin.LOCAL_FILE }
+            if (local.isNotEmpty()) matchLocalFiles()
+            error = null
+        }
     }
     val context = LocalContext.current
     val draftStore = remember(context.applicationContext, draftAccount) {
@@ -410,7 +417,7 @@ fun PlaylistWorkflowHost(
                                     }
                                 }
                                 val candidate = row.candidate
-                                if (candidate == null) Text(if (index in session.pending) "Search pending or incomplete" else "No recording found")
+                                if (candidate == null) Text(if (!service.automaticRemoteDiscovery && index in session.pending) "Choose a recording or import audio files" else if (index in session.pending) "Search pending or incomplete" else "No recording found")
                                 else {
                                     Text(candidate.title, style = MaterialTheme.typography.bodyMedium)
                                     Text(recordingDetails(candidate), style = MaterialTheme.typography.bodySmall)
@@ -421,6 +428,11 @@ fun PlaylistWorkflowHost(
                                 if (row.decision != ReviewDecision.UNREVIEWED) Text(
                                     if (row.decision == ReviewDecision.APPROVED) "Approved" else "Skipped",
                                     style = MaterialTheme.typography.labelMedium)
+                                if (row.decision == ReviewDecision.UNREVIEWED) {
+                                    TextButton(onClick = { videoRow = index }, enabled = !busy) {
+                                        Text(if (row.videoLink == null) "Find on YouTube" else "Open saved video link")
+                                    }
+                                }
                                 var trackMenu by remember { mutableStateOf(false) }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     TextButton(onClick = { change(index, row.approve()) },
@@ -452,6 +464,34 @@ fun PlaylistWorkflowHost(
         }
     }
     val openUri = androidx.compose.ui.platform.LocalUriHandler.current
+    videoRow?.let { index ->
+        val row = review?.rows?.getOrNull(index)
+        if (row != null) {
+            var link by remember(index, row.videoLink) { mutableStateOf(row.videoLink.orEmpty()) }
+            val parsed = canonicalYoutubeVideo(link)
+            fun openPublicLink(url: String) {
+                stopPreview()
+                val opened = runCatching {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                    context.startActivity(android.content.Intent.createChooser(intent, "Open recording link"))
+                }.isSuccess
+                if (!opened) error = "No app could open this link."
+                videoRow = null
+            }
+            AlertDialog(onDismissRequest = { videoRow = null }, title = { Text(row.track.title) },
+                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Search for the recording in YouTube. You can save a public video link here. CardLAB does not download YouTube audio. Import files you are authorised to use separately.")
+                    OutlinedButton(onClick = { openPublicLink(youtubeSearchLink(row.track)) }, modifier = Modifier.fillMaxWidth()) { Text("Search YouTube") }
+                    OutlinedTextField(link, { link = it.take(4096) }, label = { Text("Optional video link") }, singleLine = true)
+                    if (link.isNotBlank() && parsed == null) Text("Enter a valid YouTube watch or share link.")
+                    if (parsed != null) OutlinedButton(onClick = {
+                        change(index, row.copy(videoLink = parsed)); openPublicLink(parsed)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Save and open link") }
+                } }, confirmButton = { TextButton(enabled = link.isBlank() || parsed != null, onClick = {
+                    change(index, row.copy(videoLink = parsed)); videoRow = null
+                }) { Text("Save") } }, dismissButton = { TextButton(onClick = { videoRow = null }) { Text("Close") } })
+        }
+    }
     choosing?.let { index ->
         val row = review?.rows?.getOrNull(index)
         val choices = (listOfNotNull(row?.candidate) + alternatives.getOrNull(index).orEmpty() +

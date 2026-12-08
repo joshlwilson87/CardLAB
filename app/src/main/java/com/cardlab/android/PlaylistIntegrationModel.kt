@@ -138,6 +138,7 @@ class PlaylistAccountSession(
                     uris.filter { runCatching { AudioPicker.retain(app, it) }.isSuccess }
                 }
                 val found = LocalAudioCatalog(app).inspect(retained).candidates
+                check(app.yoto.processingAccount.value == account)
                 candidates = (candidates + found).distinctBy { it.reference }
                 val refs = candidates.filter { it.origin == AudioOrigin.LOCAL_FILE }.map(AudioCandidate::reference)
                 withContext(Dispatchers.IO) {
@@ -146,9 +147,23 @@ class PlaylistAccountSession(
                 if (create && found.isNotEmpty()) {
                     review.restore(localPlaylistReview(found))
                 }
+                val snapshot = review.review
+                val added = if (!create && snapshot != null && found.isNotEmpty()) {
+                    val matches = withContext(Dispatchers.Default) {
+                        snapshot.rows.map { row ->
+                            if (row.decision == ReviewDecision.UNREVIEWED) localReviewMatches(row.track, found)
+                            else emptyList()
+                        }
+                    }
+                    check(app.yoto.processingAccount.value == account)
+                    review.applyLocalMatches(snapshot, matches)
+                } else 0
                 val omitted = uris.size - found.size
-                notice = if (omitted == 0) "${candidates.size} local recordings available."
-                    else "$omitted selected files could not be opened with persistent access."
+                notice = buildString {
+                    append("${found.size} files imported.")
+                    if (!create && snapshot != null) append(" $added unmatched tracks filled; review before approving.")
+                    if (omitted > 0) append(" $omitted files could not be opened.")
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

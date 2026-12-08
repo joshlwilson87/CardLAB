@@ -20,6 +20,7 @@ class PlaylistWorkflowAdapter(
 ) : PlaylistWorkflowService {
     // Until account-scoped draft persistence is wired, do not share drafts between accounts.
     override val persistDrafts = false
+    override val automaticRemoteDiscovery = false
     private var previewGeneration = 0L
 
     override suspend fun importText(text: String): ImportedPlaylist =

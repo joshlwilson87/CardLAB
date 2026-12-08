@@ -177,6 +177,7 @@ fun PlaylistWorkflowHost(
     var error by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(false) }
     var missingOnly by rememberSaveable { mutableStateOf(false) }
+    var focusReview by rememberSaveable { mutableStateOf(false) }
     var bulkConfirm by remember { mutableStateOf(false) }
     var previewing by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var previewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -434,6 +435,7 @@ fun PlaylistWorkflowHost(
             }
             }
         } else {
+            val focusedIndex = current.rows.indexOfFirst { it.decision == ReviewDecision.UNREVIEWED }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -470,15 +472,26 @@ fun PlaylistWorkflowHost(
                                 DropdownMenuItem(text = { Text("Approve probable and exact matches") },
                                     enabled = current.rows.any(::eligibleForBulkApproval), onClick = { reviewMenu = false; bulkConfirm = true })
                                 DropdownMenuItem(text = { Text(if (filter) "Show all tracks" else "Show tracks needing review") },
-                                    onClick = { filter = !filter; missingOnly = false; reviewMenu = false })
+                                    onClick = { filter = !filter; missingOnly = false; focusReview = false; reviewMenu = false })
                                 DropdownMenuItem(text = { Text("Edit playlist name") }, onClick = { editingName = true; reviewMenu = false })
                                 DropdownMenuItem(text = { Text("Playlist jobs") }, onClick = { reviewMenu = false; onOpenJobs() })
                                 DropdownMenuItem(text = { Text("Start a new playlist") }, onClick = { discard = true; reviewMenu = false })
                             }
                         }
                     }
+                    FilterChip(selected = focusReview, enabled = !busy, onClick = {
+                        focusReview = !focusReview
+                        filter = false
+                        missingOnly = false
+                    }, label = { Text(if (focusReview) "Focus review on" else "Focus review") })
+                    if (focusReview) {
+                        val remaining = current.rows.count { it.decision == ReviewDecision.UNREVIEWED }
+                        Text(if (remaining == 0) "Review complete. Turn off Focus review to revisit tracks."
+                            else "$remaining tracks left to review. Approve or skip to advance.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        FilterChip(selected = missingOnly, onClick = { missingOnly = !missingOnly; filter = false }, label = { Text("Missing audio only") })
+                        FilterChip(selected = missingOnly, onClick = { missingOnly = !missingOnly; filter = false; focusReview = false }, label = { Text("Missing audio only") })
                         if (missingOnly && current.rows.none { it.decision == ReviewDecision.UNREVIEWED && it.candidate == null }) Text("All remaining tracks have audio", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
                     }
                     if (session.unavailableProviders.isNotEmpty()) Text(
@@ -487,7 +500,7 @@ fun PlaylistWorkflowHost(
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
                 itemsIndexed(current.rows) { index, row ->
-                    if ((!filter || row.decision == ReviewDecision.UNREVIEWED) &&
+                    if ((!focusReview || index == focusedIndex) && (!filter || row.decision == ReviewDecision.UNREVIEWED) &&
                         (!missingOnly || (row.decision == ReviewDecision.UNREVIEWED && row.candidate == null))) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

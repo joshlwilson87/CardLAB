@@ -34,4 +34,23 @@ class AudioMatcherTest {
         val exact = candidate()
         assertEquals(exact, AudioMatcher.rank(track, listOf(candidate("Cafe Song - Acoustic"), exact)).first().candidate)
     }
+    @Test fun localFilenamePresentationLabelsAndReversedOrder() {
+        val target = ImportedTrack("Wonderful Song", listOf("Example Artist"), 180000)
+        val forward = candidate("Example Artist - Wonderful Song (Official Video)", "", 180000)
+        val reverse = candidate("Wonderful Song - Example Artist (Lyrics)", "", 180000)
+        assertEquals(listOf(forward), localReviewMatches(target, listOf(forward)))
+        assertEquals(listOf(reverse), localReviewMatches(target, listOf(reverse)))
+        assertEquals(RecordingMatch.UNCERTAIN, AudioMatcher.score(target, forward).match)
+    }
+
+    @Test fun presentationCleanupPreservesRecordingVersionLabels() {
+        assertEquals("Wonderful Song (Live)", stripPresentationLabels("Wonderful Song (Live) (Official Video)"))
+        assertEquals("Wonderful Song (Clean Version)", stripPresentationLabels("Wonderful Song (Clean Version)"))
+    }
+
+    @Test fun filenameSuggestionRejectsLargeDurationDifference() {
+        val target = ImportedTrack("Wonderful Song", listOf("Example Artist"), 180000)
+        val file = candidate("Example Artist - Wonderful Song (Lyrics)", "", 240000)
+        assertTrue(localReviewMatches(target, listOf(file)).isEmpty())
+    }
 }

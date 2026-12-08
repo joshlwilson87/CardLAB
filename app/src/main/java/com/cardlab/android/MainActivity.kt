@@ -330,6 +330,30 @@ class MainActivity : ComponentActivity() {
   }
  }
 
+ private var artworkTarget by mutableStateOf<String?>(null)
+ private var artworkAccount: String? = null
+ private val artworkPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+  val id = artworkTarget
+  val expected = artworkAccount
+  artworkTarget = null
+  artworkAccount = null
+  if (uri != null && id != null && expected != null && selected?.id == id && page == "Library") {
+   task {
+    check(client.resolveProcessingAccount() == expected) { "Yoto account changed." }
+    val token = client.managementTokenSupplier(expected)
+    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val gateway = YotoAudioGateway(token, { error("Audio upload is not used for artwork editing") },
+     { reference -> uploadSelectedCover(this, reference, token) })
+    gateway.updateArtwork(id, uri.toString())
+    client.refreshLibrary()
+    if (page == "Library" && selected?.id == id) {
+     selected = client.library.value.playlists.firstOrNull { it.id == id } ?: selected
+    }
+    message = "Playlist artwork updated."
+   }
+  }
+ }
+ 
  private val updateInstaller = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
   updates.installationFinished(it.resultCode)
  }
@@ -535,6 +559,14 @@ class MainActivity : ComponentActivity() {
       } else selected?.let { p -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
        TextButton(onClick={closeDetail()}){Text(if(detailFromCreation) "Back to playlist jobs" else "Back to library")}
        PlaylistRow(p){}
+       OutlinedButton(onClick={task {
+        val key = client.resolveProcessingAccount()
+        if (page == "Library" && selected?.id == p.id) {
+         artworkTarget = p.id
+         artworkAccount = key
+         artworkPicker.launch(arrayOf("image/jpeg", "image/png"))
+        }
+       }},enabled=connected && !busy,modifier=Modifier.fillMaxWidth()){Text("Change playlist artwork")}
        OutlinedButton(onClick={startStudio(p)},modifier=Modifier.fillMaxWidth()){Text("Design card sticker")}
        Text("Write to card",style=MaterialTheme.typography.headlineMedium)
        if (detailFromCreation) {

@@ -104,9 +104,20 @@ private fun ConnectedPlaylistScreen(
     var folderUri by remember(folder) { mutableStateOf(folder.selected()) }
     var folderNotice by remember { mutableStateOf<String?>(null) }
     var scanningFolder by remember { mutableStateOf(false) }
+    var cleanupEnabled by remember(folder) { mutableStateOf(folder.cleanupEnabled()) }
+    var requestCleanupAccess by remember { mutableStateOf(false) }
+    val cleanupFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            try {
+                folder.enableCleanup(uri)
+                cleanupEnabled = true
+                folderNotice = "Cleanup access enabled for the selected folder."
+            } catch (_: Exception) { folderNotice = "Select the same saved folder and allow access to enable cleanup." }
+        }
+    }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            try { folder.select(uri); folderUri = uri; folderNotice = "Audio folder saved." }
+            try { folder.select(uri); folderUri = uri; cleanupEnabled = folder.cleanupEnabled(); folderNotice = "Audio folder saved." }
             catch (_: Exception) { folderNotice = "Could not retain access to this folder." }
         }
     }
@@ -153,8 +164,17 @@ private fun ConnectedPlaylistScreen(
                         DropdownMenuItem(text = { Text(if (folderUri == null) "Choose audio download folder" else "Change audio download folder") }, onClick = {
                             sourceOptions = false; folderPicker.launch(folderUri)
                         })
+                        if (folderUri != null) DropdownMenuItem(text = { Text(if (cleanupEnabled) "Disable folder cleanup access" else "Enable folder cleanup access") }, onClick = {
+                            sourceOptions = false
+                            if (cleanupEnabled) {
+                                try { folder.disableCleanup(); cleanupEnabled = false }
+                                catch (_: Exception) { folderNotice = "Could not revoke cleanup access." }
+                            } else requestCleanupAccess = true
+                        })
                         if (folderUri != null) DropdownMenuItem(text = { Text("Forget audio folder") }, onClick = {
-                            sourceOptions = false; folder.forget(); folderUri = null
+                            sourceOptions = false
+                            try { folder.forget(); folderUri = null; cleanupEnabled = false }
+                            catch (_: Exception) { folderNotice = "Could not forget the folder." }
                         })
                         DropdownMenuItem(text = { Text("Add a permitted audio link") }, onClick = {
                             sourceOptions = false; addPermitted = true
@@ -201,6 +221,11 @@ private fun ConnectedPlaylistScreen(
         PlaylistFlowScreen(owner.workflow, spotify, app.playlistProcessing.jobs, session,
             onExit, onWriteCard, onDesignCard, Modifier.weight(1f), draftAccount = owner.account)
     }
+    if (requestCleanupAccess) AlertDialog(onDismissRequest = { requestCleanupAccess = false },
+        title = { Text("Allow source audio cleanup?") },
+        text = { Text("Select the same download folder to grant write access. CardLAB only deletes individually confirmed source files from verified jobs. You can disable cleanup access later.") },
+        confirmButton = { TextButton(onClick = { requestCleanupAccess = false; cleanupFolderPicker.launch(folderUri) }) { Text("Choose folder") } },
+        dismissButton = { TextButton(onClick = { requestCleanupAccess = false }) { Text("Cancel") } })
     if (discoveryOptions) AlertDialog(onDismissRequest = { discoveryOptions = false },
         title = { Text("Recording discovery sources") },
         text = {

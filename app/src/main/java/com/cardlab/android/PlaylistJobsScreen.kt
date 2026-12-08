@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 enum class PlaylistJobPhase { QUEUED, PREPARING, UPLOADING, TRANSCODING, CREATING, VERIFYING, COMPLETE, PARTIAL, FAILED, CANCELLED }
 
@@ -45,6 +46,7 @@ interface PlaylistJobsUiSource {
     fun reconcile(id: String) {}
     fun removeHistory(id: String) {}
     suspend fun cleanupCount(id: String, activeReferences: Set<String>): Int? = null
+    suspend fun confirmCleanup(id: String, activeReferences: Set<String>): String = "Cleanup unavailable."
 }
 
 @Composable
@@ -65,10 +67,15 @@ fun PlaylistJobsScreen(
     val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { canNotify = it }
     var cleanup by remember { mutableStateOf<String?>(null) }
     var cleanupMessage by remember { mutableStateOf<String?>(null) }
+    var cleanupCount by remember { mutableStateOf(0) }
+    var deleting by remember { mutableStateOf(false) }
+    val cleanupScope = rememberCoroutineScope()
     LaunchedEffect(cleanup) {
         val id = cleanup ?: return@LaunchedEffect
+        cleanupCount = 0
         cleanupMessage = try {
             val count = source.cleanupCount(id, requireNotNull(activeReferences).invoke())
+            cleanupCount = count ?: 0
             if (count == null) "Cleanup unavailable." else "$count source audio files eligible for cleanup. No files have been deleted."
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { "Could not safely check source files." }
@@ -131,10 +138,25 @@ fun PlaylistJobsScreen(
             }
         }
     }
-    cleanup?.let {
-        AlertDialog(onDismissRequest = { cleanup = null }, title = { Text("Source audio cleanup") },
-            text = { Text(cleanupMessage ?: "Checking saved jobs and drafts…") },
-            confirmButton = { TextButton(onClick = { cleanup = null }) { Text("Close") } })
+    cleanup?.let { id ->
+        AlertDialog(onDismissRequest = { if (!deleting) cleanup = null }, title = { Text("Source audio cleanup") },
+            text = { Text(if (deleting) "Deleting confirmed source files…" else
+                (cleanupMessage ?: "Checking saved jobs and drafts…") +
+                    if (cleanupCount > 0) "\n\nDelete these original audio files permanently? Your Yoto playlist will remain." else "") },
+            confirmButton = {
+                if (cleanupCount > 0) TextButton(enabled = !deleting, onClick = {
+                    deleting = true
+                    cleanupScope.launch {
+                        try {
+                            cleanupMessage = source.confirmCleanup(id, requireNotNull(activeReferences).invoke())
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { cleanupMessage = "Cleanup stopped. Some files may have been deleted; check your folder." }
+                        finally { deleting = false; cleanupCount = 0 }
+                    }
+                }) { Text("Delete $cleanupCount files") }
+                else TextButton(enabled = !deleting, onClick = { cleanup = null }) { Text("Close") }
+            },
+            dismissButton = { if (cleanupCount > 0) TextButton(enabled = !deleting, onClick = { cleanup = null }) { Text("Keep files") } })
     }
     removal?.let { id ->
         AlertDialog(onDismissRequest = { removal = null }, title = { Text("Remove job from history?") },

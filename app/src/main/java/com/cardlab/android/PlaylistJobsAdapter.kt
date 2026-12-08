@@ -38,13 +38,30 @@ class PlaylistJobsAdapter(
         mutableError.value = message
     }
 
+    private data class CleanupSelection(val id: String, val accountKey: String, val references: Set<String>)
+    private var cleanupSelection: CleanupSelection? = null
+
     override suspend fun cleanupCount(id: String, activeReferences: Set<String>): Int {
+        cleanupSelection = null
         val key = account.value ?: return 0
         val candidates = manager.cleanupCandidates(id, key) {
             savedDraftAudioReferences(context) + activeReferences
         }
         check(account.value == key) { "Yoto account changed." }
+        cleanupSelection = CleanupSelection(id, key, candidates.toSet())
         return candidates.size
+    }
+
+    override suspend fun confirmCleanup(id: String, activeReferences: Set<String>): String {
+        val selected = cleanupSelection
+        cleanupSelection = null
+        check(selected != null && selected.id == id && selected.accountKey == account.value) {
+            "Cleanup selection expired."
+        }
+        val result = manager.deleteConfirmedSources(id, selected.accountKey, selected.references, {
+            savedDraftAudioReferences(context) + activeReferences
+        }) { reference -> deleteSourceDocument(context, reference) }
+        return "${result.deleted} files deleted. ${result.retained} files retained (protected or deletion unavailable). Your Yoto playlist is unchanged."
     }
 
     override fun removeHistory(id: String) {

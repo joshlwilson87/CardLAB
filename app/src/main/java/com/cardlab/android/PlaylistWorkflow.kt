@@ -505,7 +505,7 @@ fun PlaylistWorkflowHost(
         if (row != null) {
             var link by remember(index, row.videoLink) { mutableStateOf(row.videoLink.orEmpty()) }
             val parsed = canonicalYoutubeVideo(link)
-            fun openPublicLink(url: String) {
+            fun openPublicLink(url: String, share: Boolean = false) {
                 stopPreview()
                 // Persist the review before leaving CardLAB, including a newly saved video reference.
                 videoRow = null
@@ -515,13 +515,17 @@ fun PlaylistWorkflowHost(
                         val cover = session.artwork
                         withContext(Dispatchers.IO) { draftStore.save(snapshot, cover) }
                     }
-                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                    val opened = runCatching { context.startActivity(android.content.Intent.createChooser(intent, "Open recording link")) }.isSuccess
-                    if (!opened) error = "No app could open this link."
+                    val intent = if (share) android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, url)
+                    } else android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                    val chooser = if (share) "Share public video link" else "Open recording link"
+                    val opened = runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
+                    if (!opened) error = "No app could handle this link."
                 }
             }
             AlertDialog(onDismissRequest = { videoRow = null }, title = { Text(row.track.title) },
-                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Search for the recording in YouTube. You can save a public video link here. CardLAB does not download YouTube audio. Import files you are authorised to use separately.")
                     OutlinedButton(onClick = { openPublicLink(youtubeSearchLink(row.track)) }, modifier = Modifier.fillMaxWidth()) { Text("Search YouTube") }
                     OutlinedTextField(link, { link = it.take(4096) }, label = { Text("Optional video link") }, singleLine = true)
@@ -530,6 +534,9 @@ fun PlaylistWorkflowHost(
                         OutlinedButton(onClick = {
                             change(index, row.copy(videoLink = parsed)); openPublicLink(parsed)
                         }, modifier = Modifier.fillMaxWidth()) { Text("Save and open link") }
+                        OutlinedButton(onClick = {
+                            change(index, row.copy(videoLink = parsed)); openPublicLink(parsed, share = true)
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Save and share link") }
                         OutlinedButton(onClick = {
                             val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Public video link", parsed))

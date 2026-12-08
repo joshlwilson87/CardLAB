@@ -1,0 +1,23 @@
+name: Upload verified CardLAB 0.1.10 APK
+on:
+  push:
+    branches: [cardlab-v0110-release-upload]
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the staged draft and APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s  CardLAB-0.1.10.apk\n' 7bb5e06cfd1bcea40e5935841d465a5e57d419e9417a1875cf176ce85875f6ac | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/releases/473114476" |
+            jq -e 'select(.draft and (.prerelease | not) and .tag_name == "v0.1.10" and .target_commitish == "3814da7f81f6bac815ac08005d5a31316376646f" and (.assets | length == 0)) | .id'
+          gh release upload v0.1.10 CardLAB-0.1.10.apk --repo "$GITHUB_REPOSITORY"

@@ -14,10 +14,10 @@ import kotlinx.coroutines.CancellationException
 @Composable
 internal fun rememberLocalTrackArtwork(context: Context, candidate: AudioCandidate?): Bitmap? {
     val reference = candidate?.takeIf { it.origin == AudioOrigin.LOCAL_FILE }?.reference
-    val bitmap by produceState<Bitmap?>(null, reference) {
-        value = null
-        if (reference == null) return@produceState
-        value = withContext(Dispatchers.IO) {
+    var bitmap by remember(reference) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(reference) {
+        if (reference == null) return@LaunchedEffect
+        bitmap = withContext(Dispatchers.IO) {
             val uri = Uri.parse(reference)
             if (uri.scheme != "content") return@withContext null
             try {

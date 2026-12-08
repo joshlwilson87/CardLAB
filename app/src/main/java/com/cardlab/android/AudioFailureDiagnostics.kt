@@ -35,5 +35,8 @@ internal fun AudioJob.safeFailureDetail(): String? {
         else -> return null
     }
     val http = failureHttpStatus ?: return operation
+    if (failureStage == AudioStage.VERIFYING && http == 403 && playlist != null) {
+        return "Yoto saved the playlist but denied the verification request (HTTP 403). Reauthorize playlist access in Settings, then resume this job. Existing uploaded tracks and the saved playlist will be reused."
+    }
     return "$operation HTTP $http."
 }

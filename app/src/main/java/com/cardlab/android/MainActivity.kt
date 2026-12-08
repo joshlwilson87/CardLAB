@@ -563,7 +563,8 @@ class MainActivity : ComponentActivity() {
        Text("Settings",style=MaterialTheme.typography.headlineMedium)
        Text(if(connected) "Yoto connected" else "Yoto not connected")
        if(connected) OutlinedButton(onClick={task{client.logout();selected=null}},enabled=!busy){Text("Sign out")} else Button(onClick={startLogin()},enabled=!busy){Text("Connect Yoto")}
-       Text("Appearance: follows system")
+       if(connected) OutlinedButton(onClick={startLogin(true)},enabled=!busy){Text("Reauthorize Yoto playlist access")}
+        Text("Appearance: follows system")
        Text("Overwrite protection: scan and confirm each eligible card")
        updates.SettingsPanel(::startActivity) { updateInstaller.launch(it) }
        CompanionStatusPanel()

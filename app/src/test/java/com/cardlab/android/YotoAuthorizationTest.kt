@@ -18,6 +18,7 @@ class YotoAuthorizationTest {
     @Test fun requestsUseSeparateReadAndManagementPermissions() {
         assertTrue(YotoAuthorization.canManage(YotoAuthorization.MANAGE_REQUEST))
         assertTrue(YotoAuthorization.MANAGE_REQUEST.split(" ").contains("openid"))
+        assertTrue(YotoAuthorization.MANAGE_REQUEST.split(" ").contains(YotoAuthorization.VIEW))
         assertFalse(YotoAuthorization.canManage(YotoAuthorization.LIBRARY_REQUEST))
     }
 }

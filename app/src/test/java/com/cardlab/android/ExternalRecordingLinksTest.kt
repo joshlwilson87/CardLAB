@@ -23,6 +23,14 @@ class ExternalRecordingLinksTest {
         assertNull(row.candidate)
         assertFalse(PlaylistReview("List", listOf(row)).ready)
     }
+    @Test fun returnPrefillsOnlyNewValidPublicVideoIntoEmptyField() {
+        val url = "https://www.youtube.com/watch?v=abcdefghijk"
+        assertEquals(url, returnedVideoLink("", 100, 101, "https://youtu.be/abcdefghijk?si=discard"))
+        assertEquals("", returnedVideoLink("", 100, 99, url))
+        assertEquals("", returnedVideoLink("", 100, 101, "unrelated private text"))
+        assertEquals("", returnedVideoLink("", 100, 101, null))
+        assertEquals("existing edit", returnedVideoLink("existing edit", 100, 101, url))
+    }
     @Test fun strongFilenameSuggestionBeatsWeakTitleOnlyMatch() {
         val track = ImportedTrack("Song", listOf("Artist"), 180000)
         val weak = AudioCandidate("Song", listOf("Other"), null, AudioOrigin.LOCAL_FILE, "content://test/weak")

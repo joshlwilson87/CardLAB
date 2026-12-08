@@ -18,6 +18,10 @@ import coil.compose.AsyncImage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,6 +31,9 @@ import androidx.compose.ui.draw.clip
 /** Session draft; the owner may retain it in a ViewModel across screen recreation.
  * Do not persist candidate references containing credentials or expiring URLs.
  */
+internal data class PendingVideoSearch(val expected: PlaylistReview, val index: Int, val original: String,
+    val startedAt: Long, var leftApp: Boolean = false)
+
 class PlaylistReviewSession {
     var page by mutableStateOf("review")
     private var submittedReview: Pair<PlaylistReview, String?>? = null
@@ -45,6 +52,7 @@ class PlaylistReviewSession {
     var pending by mutableStateOf<Set<Int>>(emptySet())
     var unavailableProviders by mutableStateOf<Set<String>>(emptySet())
     internal var pendingFileAssignment: Pair<PlaylistReview, Int>? = null
+    internal var pendingVideoSearch: PendingVideoSearch? = null
     var artwork by mutableStateOf<String?>(null)
     fun restore(draft: PlaylistReview) {
         clear()
@@ -113,6 +121,7 @@ class PlaylistReviewSession {
         pending = emptySet()
         unavailableProviders = emptySet()
         pendingFileAssignment = null
+        pendingVideoSearch = null
         importedSpotify = null
         artwork = null
     }
@@ -195,6 +204,8 @@ fun PlaylistWorkflowHost(
     DisposableEffect(service) { onDispose { stopPreview() } }
     var choosing by remember { mutableStateOf<Int?>(null) }
     var videoRow by remember { mutableStateOf<Int?>(null) }
+    var videoPrefill by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var videoFromClipboard by remember { mutableStateOf(false) }
     var editingName by remember { mutableStateOf(false) }
     var reviewMenu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -271,6 +282,49 @@ fun PlaylistWorkflowHost(
         }
     }
     val context = LocalContext.current
+    val hostView = LocalView.current
+    DisposableEffect(hostView, session) {
+        val owner = hostView.findViewTreeLifecycleOwner()
+        fun resumeVideoSearch() {
+            val pending = session.pendingVideoSearch ?: return
+            if (!pending.leftApp || !hostView.hasWindowFocus() ||
+                owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) return
+            session.pendingVideoSearch = null
+            if (session.review !== pending.expected || session.review?.rows?.getOrNull(pending.index)?.decision != ReviewDecision.UNREVIEWED) return
+            val value = if (pending.original.isNotBlank()) pending.original else runCatching {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val description = clipboard.primaryClipDescription
+                val copiedAt = description?.timestamp ?: 0L
+                if (copiedAt < pending.startedAt || description?.hasMimeType("text/plain") != true) pending.original
+                else {
+                    val clip = clipboard.primaryClip
+                    val raw = clip?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.text?.let { if (it.length <= 4096) it.toString() else null }
+                    returnedVideoLink(pending.original, pending.startedAt, copiedAt, raw)
+                }
+            }.getOrDefault(pending.original)
+            videoPrefill = pending.index to value
+            videoFromClipboard = pending.original.isBlank() && value.isNotBlank()
+            videoRow = pending.index
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> session.pendingVideoSearch?.leftApp = true
+                Lifecycle.Event.ON_RESUME -> resumeVideoSearch()
+                else -> Unit
+            }
+        }
+        val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (focused) resumeVideoSearch()
+        }
+        val tree = hostView.viewTreeObserver
+        tree.addOnWindowFocusChangeListener(focus)
+        owner?.lifecycle?.addObserver(observer)
+        resumeVideoSearch()
+        onDispose {
+            owner?.lifecycle?.removeObserver(observer)
+            if (tree.isAlive) tree.removeOnWindowFocusChangeListener(focus)
+        }
+    }
     val draftStore = remember(context.applicationContext, draftAccount) {
         PlaylistDraftStore(context.applicationContext, draftAccount)
     }
@@ -459,7 +513,7 @@ fun PlaylistWorkflowHost(
                                     if (row.decision == ReviewDecision.APPROVED) "Approved" else "Skipped",
                                     style = MaterialTheme.typography.labelMedium)
                                 if (row.decision == ReviewDecision.UNREVIEWED) {
-                                    TextButton(onClick = { videoRow = index }, enabled = !busy) {
+                                    TextButton(onClick = { videoPrefill = null; videoFromClipboard = false; videoRow = index }, enabled = !busy) {
                                         Text(if (row.videoLink == null) "Find on YouTube" else "Open saved video link")
                                     }
                                 }
@@ -503,9 +557,9 @@ fun PlaylistWorkflowHost(
     videoRow?.let { index ->
         val row = review?.rows?.getOrNull(index)
         if (row != null) {
-            var link by remember(index, row.videoLink) { mutableStateOf(row.videoLink.orEmpty()) }
+            var link by remember(index, row.videoLink, videoPrefill) { mutableStateOf(videoPrefill?.takeIf { it.first == index }?.second ?: row.videoLink.orEmpty()) }
             val parsed = canonicalYoutubeVideo(link)
-            fun openPublicLink(url: String, share: Boolean = false) {
+            fun openPublicLink(url: String, share: Boolean = false, returningFromSearch: Boolean = false) {
                 stopPreview()
                 // Persist the review before leaving CardLAB, including a newly saved video reference.
                 videoRow = null
@@ -520,15 +574,23 @@ fun PlaylistWorkflowHost(
                         putExtra(android.content.Intent.EXTRA_TEXT, url)
                     } else android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
                     val chooser = if (share) "Share public video link" else "Open recording link"
+                    if (returningFromSearch && snapshot != null) {
+                        session.pendingVideoSearch = PendingVideoSearch(snapshot, index, link, System.currentTimeMillis())
+                    }
                     val opened = runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
-                    if (!opened) error = "No app could handle this link."
+                    if (!opened) {
+                        session.pendingVideoSearch = null
+                        error = "No app could handle this link."
+                        if (returningFromSearch) { videoPrefill = index to link; videoRow = index }
+                    }
                 }
             }
             AlertDialog(onDismissRequest = { videoRow = null }, title = { Text(row.track.title) },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Search for the recording in YouTube. You can save a public video link here. CardLAB does not download YouTube audio. Import files you are authorised to use separately.")
-                    OutlinedButton(onClick = { openPublicLink(youtubeSearchLink(row.track)) }, modifier = Modifier.fillMaxWidth()) { Text("Search YouTube") }
-                    OutlinedTextField(link, { link = it.take(4096) }, label = { Text("Optional video link") }, singleLine = true)
+                    OutlinedButton(onClick = { openPublicLink(youtubeSearchLink(row.track), returningFromSearch = true) }, modifier = Modifier.fillMaxWidth()) { Text("Search YouTube") }
+                    OutlinedTextField(link, { link = it.take(4096); videoFromClipboard = false }, label = { Text("Optional video link") }, singleLine = true)
+                    if (videoFromClipboard) Text("Copied video link filled in. Check it before saving.", style = MaterialTheme.typography.bodySmall)
                     if (link.isNotBlank() && parsed == null) Text("Enter a valid YouTube watch or share link.")
                     if (parsed != null) {
                         OutlinedButton(onClick = {

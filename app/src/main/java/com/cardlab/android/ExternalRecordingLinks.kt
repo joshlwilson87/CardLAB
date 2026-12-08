@@ -24,6 +24,12 @@ internal fun canonicalYoutubeVideo(raw: String): String? {
     return "https://www.youtube.com/watch".toHttpUrl().newBuilder().addQueryParameter("v", id).build().toString()
 }
 
+/** Only a newly copied public video URL can fill an empty field after a deliberate search.
+ * Clipboard contents are never stored automatically or used as audio sources. */
+internal fun returnedVideoLink(original: String, searchStartedAt: Long, copiedAt: Long, text: String?): String =
+    if (original.isNotBlank() || copiedAt < searchStartedAt || text == null) original
+    else canonicalYoutubeVideo(text) ?: original
+
 /** Local file suggestions only. A filename can suggest a recording but never approves it. */
 internal fun localReviewMatches(track: ImportedTrack, candidates: List<AudioCandidate>): List<AudioCandidate> {
     val local = candidates.filter { it.origin == AudioOrigin.LOCAL_FILE }

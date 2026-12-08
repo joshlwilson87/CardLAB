@@ -115,22 +115,48 @@ class AudioJobManager(
         }
     }
 
-    /** Conservative cleanup candidates only. No deletion or folder-wide enumeration. */
+    /** Conservative cleanup candidates only. No folder-wide enumeration. */
     suspend fun cleanupCandidates(id: String, accountKey: String,
                                   protectedDraftReferences: () -> Set<String>): List<String> = withContext(Dispatchers.IO) {
-        synchronized(lock) {
-            if (!permittedAccount(accountKey) || id in running) return@synchronized emptyList()
-            val job = store.load(id) ?: return@synchronized emptyList()
-            if (job.accountKey != accountKey || !job.verified || job.stage != AudioStage.COMPLETE ||
-                job.publicationPending) return@synchronized emptyList()
-            val protected = store.list().filter { it.id != id &&
-                (!it.verified || it.stage != AudioStage.COMPLETE || it.publicationPending || it.id in running) }
-                .flatMap { other -> other.collection.items.map { it.source.reference } }.toSet() +
-                protectedDraftReferences()
-            job.collection.items.filter { it.occurrence in job.ready && it.source.origin == AudioOrigin.LOCAL_FILE }
-                .map { it.source.reference }.filter { it.startsWith("content://") && it !in protected }.distinct()
-        }
+        synchronized(lock) { eligibleCleanup(id, accountKey, protectedDraftReferences) }
     }
+
+    private fun eligibleCleanup(id: String, accountKey: String,
+                                protectedDraftReferences: () -> Set<String>): List<String> {
+        if (!permittedAccount(accountKey) || id in running) return emptyList()
+        val job = store.load(id) ?: return emptyList()
+        if (job.accountKey != accountKey || !job.verified || job.stage != AudioStage.COMPLETE ||
+            job.publicationPending) return emptyList()
+        val protected = store.list().filter { it.id != id &&
+            (!it.verified || it.stage != AudioStage.COMPLETE || it.publicationPending || it.id in running) }
+            .flatMap { other -> other.collection.items.map { it.source.reference } }.toSet() +
+            protectedDraftReferences()
+        val protectedKeys = protected.map(::cleanupDocumentKey).toSet()
+        return job.collection.items.filter { it.occurrence in job.ready && it.source.origin == AudioOrigin.LOCAL_FILE }
+            .map { it.source.reference }.filter {
+                it.startsWith("content://") && cleanupDocumentKey(it) !in protectedKeys
+            }.distinctBy(::cleanupDocumentKey)
+    }
+
+    /** Recheck eligibility while excluding job enqueue/start. Never delete newly eligible files
+     * that were not included in the user's confirmed selection. */
+    internal suspend fun deleteConfirmedSources(id: String, accountKey: String, confirmed: Set<String>,
+        protectedDraftReferences: () -> Set<String>, delete: (String) -> Boolean): SourceCleanupResult =
+        withContext(Dispatchers.IO) {
+            synchronized(lock) {
+                val eligible = eligibleCleanup(id, accountKey, protectedDraftReferences).toSet()
+                var deleted = 0
+                var retained = 0
+                for (reference in confirmed) {
+                    if (reference !in eligible || !permittedAccount(accountKey)) {
+                        retained++
+                        continue
+                    }
+                    if (delete(reference)) deleted++ else retained++
+                }
+                SourceCleanupResult(deleted, retained)
+            }
+        }
 
     suspend fun removeHistory(id: String, accountKey: String): Boolean = withContext(Dispatchers.IO) {
         synchronized(lock) {

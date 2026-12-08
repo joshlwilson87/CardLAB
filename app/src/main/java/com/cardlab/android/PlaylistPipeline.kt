@@ -9,7 +9,8 @@ data class ImportedPlaylist(val title:String,val tracks:List<ImportedTrack>,val 
 enum class AudioOrigin { LOCAL_FILE, AUTHORIZED_DOWNLOAD }
 data class RecordingProvenance(val source: String, val permission: String, val page: String? = null, val licenseUrl: String? = null)
 data class AudioCandidate(val title:String,val artists:List<String>,val durationMs:Long?,val origin:AudioOrigin,val reference:String,
-    val album:String?=null,val isrc:String?=null,val composer:String?=null,val provenance:RecordingProvenance?=null)
+    val album:String?=null,val isrc:String?=null,val composer:String?=null,val provenance:RecordingProvenance?=null,
+    val fileTitle:String?=null)
 enum class ReviewDecision { UNREVIEWED, APPROVED, SKIPPED }
 data class TrackReview(val track:ImportedTrack,val candidate:AudioCandidate?=null,val decision:ReviewDecision=ReviewDecision.UNREVIEWED, val videoLink:String?=null){
     init {require(decision!=ReviewDecision.APPROVED || candidate!=null)}

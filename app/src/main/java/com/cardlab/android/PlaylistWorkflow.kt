@@ -767,7 +767,8 @@ internal fun recordingChoices(
     (recordingsInImportOrder.asReversed() + listOfNotNull(selected) + alternatives).distinctBy(::reviewRecordingKey)
 
 private fun reviewRecordingKey(candidate: AudioCandidate): String =
-    if (candidate.origin == AudioOrigin.AUTHORIZED_DOWNLOAD && permittedAudioStorageKey(candidate.reference) == null)
+    if (candidate.origin == AudioOrigin.LOCAL_FILE) audioDocumentKey(candidate.reference)
+    else if (permittedAudioStorageKey(candidate.reference) == null)
         "approved-audio:" + opaqueAudioId(candidate.reference)
     else candidate.reference
 

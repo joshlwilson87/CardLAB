@@ -25,14 +25,17 @@ class LocalAudioCatalog(private val context: Context) {
                         try {
                             retriever.setDataSource(context, uri)
                             fun metadata(key: Int) = retriever.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }
-                            val title = metadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                                ?: context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                            val fileTitle = runCatching {
+                                context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                                     if (it.moveToFirst()) it.getString(0)?.substringBeforeLast('.') else null
                                 }
+                            }.getOrNull()
+                            val title = metadata(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: fileTitle
                             val artist = metadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                             val duration = metadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it >= 0 }
                             if (title.isNullOrBlank() || metadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) != "yes") null
-                            else AudioCandidate(title, listOfNotNull(artist), duration, AudioOrigin.LOCAL_FILE, uri.toString())
+                            else AudioCandidate(title, listOfNotNull(artist), duration, AudioOrigin.LOCAL_FILE, uri.toString(),
+                                fileTitle = fileTitle)
                         } finally { retriever.release() }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (_: Exception) { null }

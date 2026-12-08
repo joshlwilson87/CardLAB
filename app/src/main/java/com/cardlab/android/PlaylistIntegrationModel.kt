@@ -116,7 +116,7 @@ class PlaylistAccountSession(
                         AudioPicker.hasReadGrant(app, it)
                     }
                 }
-                candidates = LocalAudioCatalog(app).inspect(uris).candidates
+                candidates = LocalAudioCatalog(app).inspect(uris).candidates.distinctBy { audioDocumentKey(it.reference) }
                 userCatalog = withContext(Dispatchers.IO) {
                     userCatalogStore.load()?.let { AuthorizedAudioCatalog.parse(it, permissionConfirmed = true) }
                 }
@@ -139,7 +139,8 @@ class PlaylistAccountSession(
             withContext(Dispatchers.IO) { AudioPicker.retain(app, uri) }
             val candidate = LocalAudioCatalog(app).inspect(listOf(uri)).candidates.singleOrNull() ?: throw MissingAudioGrant()
             check(app.yoto.processingAccount.value == account)
-            val updated = (candidates.filterNot { it.reference == candidate.reference } + candidate)
+            val document = audioDocumentKey(candidate.reference)
+            val updated = candidates.filterNot { audioDocumentKey(it.reference) == document } + candidate
             val refs = updated.filter { it.origin == AudioOrigin.LOCAL_FILE }.map(AudioCandidate::reference)
             withContext(Dispatchers.IO) {
                 check(catalog.edit().putString(account, JSONArray(refs).toString()).commit())
@@ -160,7 +161,9 @@ class PlaylistAccountSession(
                 }
                 val found = LocalAudioCatalog(app).inspect(retained).candidates
                 check(app.yoto.processingAccount.value == account)
-                val catalogSnapshot = (candidates + found).distinctBy { it.reference }
+                val newDocuments = found.map { audioDocumentKey(it.reference) }.toSet()
+                val catalogSnapshot = candidates.filterNot { audioDocumentKey(it.reference) in newDocuments } +
+                    found.distinctBy { audioDocumentKey(it.reference) }
                 candidates = catalogSnapshot
                 val refs = catalogSnapshot.filter { it.origin == AudioOrigin.LOCAL_FILE }.map(AudioCandidate::reference)
                 withContext(Dispatchers.IO) {
@@ -169,21 +172,45 @@ class PlaylistAccountSession(
                 if (create && found.isNotEmpty()) {
                     review.restore(localPlaylistReview(found))
                 }
-                val snapshot = review.review
-                val added = if (!create && snapshot != null && found.isNotEmpty()) {
-                    val matches = withContext(Dispatchers.Default) {
-                        snapshot.rows.map { row ->
-                            if (row.decision == ReviewDecision.UNREVIEWED) localReviewMatches(row.track, catalogSnapshot)
-                            else emptyList()
+                var snapshot = review.review
+                var added = 0
+                var withAlternatives = 0
+                var applied = false
+                if (!create && catalogSnapshot.isNotEmpty()) {
+                    for (attempt in 0..1) {
+                        val expected = review.review ?: break
+                        snapshot = expected
+                        val matches = withContext(Dispatchers.Default) {
+                            expected.rows.map { row ->
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                if (row.decision == ReviewDecision.UNREVIEWED) localReviewMatches(row.track, catalogSnapshot)
+                                else emptyList()
+                            }
                         }
+                        check(app.yoto.processingAccount.value == account)
+                        if (review.review !== expected) continue
+                        added = review.applyLocalMatches(expected, matches)
+                        withAlternatives = expected.rows.indices.count { index ->
+                            expected.rows[index].candidate == null && matches[index].isNotEmpty() &&
+                                review.review?.rows?.get(index)?.candidate == null
+                        }
+                        applied = true
+                        break
                     }
-                    check(app.yoto.processingAccount.value == account)
-                    review.applyLocalMatches(snapshot, matches)
-                } else 0
+                }
+                val missing = snapshot?.rows?.count { it.decision == ReviewDecision.UNREVIEWED && it.candidate == null }
                 val omitted = uris.size - found.size
                 notice = buildString {
                     append("${found.size} files imported.")
-                    if (!create && snapshot != null) append(" $added unmatched tracks filled; review before approving.")
+                    if (!create && missing != null) {
+                        when {
+                            missing == 0 -> append(" No tracks waiting for audio.")
+                            !applied && catalogSnapshot.isNotEmpty() -> append(" Review changed during matching. Try Match local recordings.")
+                            added > 0 -> append(" $added tracks filled. Review before approving.")
+                            withAlternatives == 0 -> append(" No confident matches for tracks still missing audio.")
+                        }
+                        if (withAlternatives > 0) append(" Check Recordings for $withAlternatives tracks with possible matches.")
+                    }
                     if (omitted > 0) append(" $omitted files could not be opened.")
                 }
             } catch (error: CancellationException) {

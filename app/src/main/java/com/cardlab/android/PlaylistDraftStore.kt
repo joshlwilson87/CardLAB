@@ -45,6 +45,7 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
                                 put("duration", candidate.durationMs)
                                 put("reference", candidate.reference)
                                 put("origin", candidate.origin.name)
+                                put("fileTitle", candidate.fileTitle)
                                 putRecordingDetails(candidate)
                             })
                             put("approved", row.decision == ReviewDecision.APPROVED)
@@ -69,7 +70,7 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
                 val origin = AudioOrigin.valueOf(it.optString("origin", AudioOrigin.LOCAL_FILE.name))
                 if (hasAccess(origin, reference)) {
                     AudioCandidate(it.getString("title"), it.artists(), it.duration(), origin, reference,
-                        it.recordingText("album"), it.recordingText("isrc"), it.recordingText("composer"), it.recordingProvenance())
+                        it.recordingText("album"), it.recordingText("isrc"), it.recordingText("composer"), it.recordingProvenance(), it.recordingText("fileTitle"))
                 } else null
             }
             val decision = when {

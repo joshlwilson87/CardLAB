@@ -69,6 +69,32 @@ class ExternalRecordingLinksTest {
         assertNull(automaticLocalRecording(track, localReviewMatches(track, listOf(clean, unrelated))))
     }
 
+    @Test fun folderAndPickerUrisForOneDocumentDoNotCreateAnAmbiguousTie() {
+        val track = ImportedTrack("Praise", listOf("Elevation Worship"), 304000)
+        val file = AudioCandidate("Praise", track.artists, 304000, AudioOrigin.LOCAL_FILE,
+            "content://com.android.externalstorage.documents/document/primary%3ADownload%2FPraise.m4a")
+        val folderFile = file.copy(reference =
+            "content://com.android.externalstorage.documents/tree/primary%3ADownload/document/primary%3ADownload%2FPraise.m4a")
+        assertEquals(listOf(file), localReviewMatches(track, listOf(file, folderFile)))
+        assertEquals(file, automaticLocalRecording(track, listOf(file, folderFile)))
+        assertNull(automaticLocalRecording(track, listOf(file, file.copy(reference = file.reference.replace("Praise", "Praise2")))))
+    }
+
+    @Test fun folderMatchUsesFilenameWithFeaturedCreditsAndShortVideoIntro() {
+        val track = ImportedTrack("Praise (feat. Brandon Lake)", listOf("Elevation Worship", "Brandon Lake"), 304000)
+        val file = AudioCandidate("Audio download", emptyList(), 319000, AudioOrigin.LOCAL_FILE,
+            "content://test/praise", fileTitle = "Praise|Elevation Worship (Official Video)")
+        val matches = localReviewMatches(track, listOf(file))
+        val session = PlaylistReviewSession()
+        val review = PlaylistReview("List", listOf(TrackReview(track)))
+        session.restore(review)
+        assertEquals(1, session.applyLocalMatches(review, listOf(matches)))
+        assertEquals(file, session.review!!.rows.single().candidate)
+        assertEquals(ReviewDecision.UNREVIEWED, session.review!!.rows.single().decision)
+        val live = file.copy(fileTitle = "Praise (Live)|Elevation Worship")
+        assertNull(automaticLocalRecording(track, localReviewMatches(track, listOf(live))))
+    }
+
     @Test fun musicBrainzOffersOnlyOneCanonicalLinkForMatchingRecordings() {
         val track = ImportedTrack("Song", listOf("Artist"), 180000)
         fun relation(type: String, resource: String) =

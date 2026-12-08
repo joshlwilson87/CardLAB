@@ -131,11 +131,11 @@ class AudioJobManager(
             (!it.verified || it.stage != AudioStage.COMPLETE || it.publicationPending || it.id in running) }
             .flatMap { other -> other.collection.items.map { it.source.reference } + listOfNotNull(other.collection.artwork) }.toSet() +
             protectedDraftReferences()
-        val protectedKeys = protected.map(::cleanupDocumentKey).toSet()
+        val protectedKeys = protected.map(::audioDocumentKey).toSet()
         return job.collection.items.filter { it.occurrence in job.ready && it.source.origin == AudioOrigin.LOCAL_FILE }
             .map { it.source.reference }.filter {
-                it.startsWith("content://") && cleanupDocumentKey(it) !in protectedKeys
-            }.distinctBy(::cleanupDocumentKey)
+                it.startsWith("content://") && audioDocumentKey(it) !in protectedKeys
+            }.distinctBy(::audioDocumentKey)
     }
 
     /** Recheck eligibility while excluding job enqueue/start. Never delete newly eligible files

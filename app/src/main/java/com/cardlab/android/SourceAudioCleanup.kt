@@ -7,7 +7,7 @@ import android.provider.DocumentsContract
 internal data class SourceCleanupResult(val deleted: Int, val retained: Int)
 
 /** Tree and individually selected document URIs may refer to the same provider document. */
-internal fun cleanupDocumentKey(reference: String): String {
+internal fun audioDocumentKey(reference: String): String {
     // Parse only the two SAF document URI shapes; this pure identity check also
     // works in JVM tests and avoids conflating documents from different authorities.
     return runCatching {

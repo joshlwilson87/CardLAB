@@ -99,6 +99,17 @@ private fun ConnectedPlaylistScreen(
         onDispose { owner.launchSpotify = null }
     }
     val audioLocation = remember(app) { AudioImportLocation(app) }
+    val folder = remember(app, owner.account) { AudioImportFolder(app, owner.account) }
+    val folderScope = rememberCoroutineScope()
+    var folderUri by remember(folder) { mutableStateOf(folder.selected()) }
+    var folderNotice by remember { mutableStateOf<String?>(null) }
+    var scanningFolder by remember { mutableStateOf(false) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            try { folder.select(uri); folderUri = uri; folderNotice = "Audio folder saved." }
+            catch (_: Exception) { folderNotice = "Could not retain access to this folder." }
+        }
+    }
     val catalogPicker = rememberLauncherForActivityResult(RememberedAudioDocuments(audioLocation)) {
         audioLocation.remember(it.firstOrNull())
         owner.addRecordings(it, create = false)
@@ -139,6 +150,12 @@ private fun ConnectedPlaylistScreen(
                         DropdownMenuItem(text = { Text("Import and match local audio files") }, onClick = {
                             sourceOptions = false; catalogPicker.launch(arrayOf("audio/*"))
                         })
+                        DropdownMenuItem(text = { Text(if (folderUri == null) "Choose audio download folder" else "Change audio download folder") }, onClick = {
+                            sourceOptions = false; folderPicker.launch(folderUri)
+                        })
+                        if (folderUri != null) DropdownMenuItem(text = { Text("Forget audio folder") }, onClick = {
+                            sourceOptions = false; folder.forget(); folderUri = null
+                        })
                         DropdownMenuItem(text = { Text("Add a permitted audio link") }, onClick = {
                             sourceOptions = false; addPermitted = true
                         })
@@ -160,6 +177,22 @@ private fun ConnectedPlaylistScreen(
                     }
                 }
             }
+            if (folderUri != null && session.review != null) OutlinedButton(
+                enabled = !scanningFolder && !owner.importing && !session.busy,
+                onClick = {
+                    scanningFolder = true
+                    folderScope.launch {
+                        try {
+                            val files = folder.scan()
+                            if (files.isEmpty()) folderNotice = "No audio files found in the selected folder."
+                            else { folderNotice = null; owner.addRecordings(files, create = false) }
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { folderNotice = "Could not scan folder. Choose it again or import individual files." }
+                        finally { scanningFolder = false }
+                    }
+                }
+            ) { Text(if (scanningFolder) "Scanning folder…" else "Import from saved folder") }
+            folderNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             coverError?.let { Text(it, color = MaterialTheme.colorScheme.error, maxLines = 2) }
             owner.notice?.let { Text(it, maxLines = 2) }
         }

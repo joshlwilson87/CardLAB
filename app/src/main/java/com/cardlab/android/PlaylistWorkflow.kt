@@ -512,9 +512,25 @@ fun PlaylistWorkflowHost(
                                         service.confidence(row.track, candidate)?.let { "$it/100" }).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall)
                                 }
-                                if (row.decision != ReviewDecision.UNREVIEWED) Text(
-                                    if (row.decision == ReviewDecision.APPROVED) "Approved" else "Skipped",
-                                    style = MaterialTheme.typography.labelMedium)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Row(Modifier.weight(1f).toggleable(
+                                        value = row.decision == ReviewDecision.APPROVED,
+                                        enabled = !busy && candidate != null, role = Role.Checkbox,
+                                        onValueChange = { checked -> change(index, if (checked) row.approve() else row.copy(decision = ReviewDecision.UNREVIEWED)) }
+                                    ).heightIn(min = 48.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Checkbox(checked = row.decision == ReviewDecision.APPROVED, onCheckedChange = null,
+                                            enabled = !busy && candidate != null)
+                                        Text("Approve", Modifier.padding(start = 8.dp))
+                                    }
+                                    Row(Modifier.weight(1f).toggleable(
+                                        value = row.decision == ReviewDecision.SKIPPED,
+                                        enabled = !busy, role = Role.Checkbox,
+                                        onValueChange = { checked -> change(index, if (checked) row.skip() else row.copy(decision = ReviewDecision.UNREVIEWED)) }
+                                    ).heightIn(min = 48.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Checkbox(checked = row.decision == ReviewDecision.SKIPPED, onCheckedChange = null, enabled = !busy)
+                                        Text("Skip", Modifier.padding(start = 8.dp))
+                                    }
+                                }
                                 if (row.decision == ReviewDecision.UNREVIEWED) {
                                     TextButton(onClick = { videoPrefill = null; videoFromClipboard = false; videoRow = index }, enabled = !busy) {
                                         Text(if (row.videoLink == null) "Find on YouTube" else "Open saved video link")
@@ -528,8 +544,6 @@ fun PlaylistWorkflowHost(
                                 }
                                 var trackMenu by remember { mutableStateOf(false) }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    TextButton(onClick = { change(index, row.approve()) },
-                                        enabled = !busy && candidate != null && row.decision != ReviewDecision.APPROVED) { Text("Approve") }
                                     TextButton(onClick = { choosing = index }, enabled = !busy) { Text("Recordings") }
                                     Box {
                                         TextButton(onClick = { trackMenu = true }, enabled = !busy) { Text("More") }
@@ -538,7 +552,6 @@ fun PlaylistWorkflowHost(
                                                 DropdownMenuItem(text = { Text(if (previewing == (index to candidate.reference)) "Stop preview" else "Preview") },
                                                     onClick = { trackMenu = false; togglePreview(index, candidate) })
                                             }
-                                            DropdownMenuItem(text = { Text("Skip") }, onClick = { trackMenu = false; change(index, row.skip()) })
                                             DropdownMenuItem(text = { Text("Duplicate track") }, enabled = candidate != null,
                                                 onClick = { trackMenu = false; stopPreview(); session.duplicate(index) })
                                             DropdownMenuItem(text = { Text("Move up") }, enabled = index > 0, onClick = { trackMenu = false; move(index, index - 1) })

@@ -134,3 +134,20 @@ internal fun playlistSubmissionFingerprint(review: PlaylistReview, accountKey: S
         .digest(org.json.JSONObject(AudioJobCodec.encode(snapshot)).apply { remove("createdAt") }.toString().toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it.toInt() and 255) }
 }
+
+/** Inspect all saved drafts, including other accounts. Fail closed on unreadable drafts. */
+internal fun savedDraftAudioReferences(context: Context): Set<String> {
+    val names = requireNotNull(context.noBackupFilesDir.list()).map {
+        it.removeSuffix(".bak").removeSuffix(".new")
+    }.filter { it.matches(Regex("playlist-review-draft(-[a-f0-9]{64})?\\.json")) }.distinct()
+    return names.flatMap { name ->
+        val bytes = AtomicFile(File(context.noBackupFilesDir, name)).readFully()
+        require(bytes.size <= 5_000_000)
+        val draft = JSONObject(bytes.toString(Charsets.UTF_8))
+        require(draft.getInt("version") in 1..2)
+        val tracks = draft.getJSONArray("tracks")
+        (0 until tracks.length()).mapNotNull { index ->
+            tracks.getJSONObject(index).optJSONObject("candidate")?.getString("reference")
+        } + listOfNotNull(draft.opt("cover") as? String)
+    }.toSet()
+}

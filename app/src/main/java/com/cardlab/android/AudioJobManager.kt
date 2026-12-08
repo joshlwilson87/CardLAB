@@ -116,7 +116,8 @@ class AudioJobManager(
     }
 
     /** Conservative cleanup candidates only. No deletion or folder-wide enumeration. */
-    suspend fun cleanupCandidates(id: String, accountKey: String): List<String> = withContext(Dispatchers.IO) {
+    suspend fun cleanupCandidates(id: String, accountKey: String,
+                                  protectedDraftReferences: () -> Set<String>): List<String> = withContext(Dispatchers.IO) {
         synchronized(lock) {
             if (!permittedAccount(accountKey) || id in running) return@synchronized emptyList()
             val job = store.load(id) ?: return@synchronized emptyList()
@@ -124,7 +125,8 @@ class AudioJobManager(
                 job.publicationPending) return@synchronized emptyList()
             val protected = store.list().filter { it.id != id &&
                 (!it.verified || it.stage != AudioStage.COMPLETE || it.publicationPending || it.id in running) }
-                .flatMap { other -> other.collection.items.map { it.source.reference } }.toSet()
+                .flatMap { other -> other.collection.items.map { it.source.reference } }.toSet() +
+                protectedDraftReferences()
             job.collection.items.filter { it.occurrence in job.ready && it.source.origin == AudioOrigin.LOCAL_FILE }
                 .map { it.source.reference }.filter { it.startsWith("content://") && it !in protected }.distinct()
         }

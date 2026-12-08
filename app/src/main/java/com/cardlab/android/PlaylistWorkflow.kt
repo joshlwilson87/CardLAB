@@ -504,8 +504,8 @@ fun PlaylistWorkflowHost(
                         (!missingOnly || (row.decision == ReviewDecision.UNREVIEWED && row.candidate == null))) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val localArtwork = rememberLocalTrackArtwork(context, row.candidate)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    val localArtwork = rememberLocalTrackArtwork(context, row.candidate)
                                     val artwork = service.artwork(row.track)
                                     if (localArtwork != null || artwork != null) AsyncImage(model = localArtwork ?: artwork, contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
                                     else Surface(color = Butter, contentColor = Ink, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(56.dp)) {
@@ -521,6 +521,12 @@ fun PlaylistWorkflowHost(
                                 else {
                                     Text(candidate.title, style = MaterialTheme.typography.bodyMedium)
                                     Text(recordingDetails(candidate), style = MaterialTheme.typography.bodySmall)
+                                    if (localArtwork != null && candidate.origin == AudioOrigin.LOCAL_FILE) {
+                                        TextButton(enabled = !busy && session.artwork != candidate.reference,
+                                            onClick = { session.artwork = candidate.reference }) {
+                                            Text(if (session.artwork == candidate.reference) "Selected as playlist cover" else "Use track artwork as cover")
+                                        }
+                                    }
                                     if (row.decision != ReviewDecision.APPROVED) Text(listOfNotNull(service.matchLabel(row.track, candidate),
                                         service.confidence(row.track, candidate)?.let { "$it/100" }).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall)

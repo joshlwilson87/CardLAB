@@ -129,7 +129,7 @@ class AudioJobManager(
             job.publicationPending) return emptyList()
         val protected = store.list().filter { it.id != id &&
             (!it.verified || it.stage != AudioStage.COMPLETE || it.publicationPending || it.id in running) }
-            .flatMap { other -> other.collection.items.map { it.source.reference } }.toSet() +
+            .flatMap { other -> other.collection.items.map { it.source.reference } + listOfNotNull(other.collection.artwork) }.toSet() +
             protectedDraftReferences()
         val protectedKeys = protected.map(::cleanupDocumentKey).toSet()
         return job.collection.items.filter { it.occurrence in job.ready && it.source.origin == AudioOrigin.LOCAL_FILE }

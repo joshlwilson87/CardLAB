@@ -62,8 +62,20 @@ internal suspend fun uploadSelectedCover(context: android.content.Context, refer
         val directory = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "yoto-cover-").toFile()
         try {
             val image = directory.resolve("image")
+            // A selected audio document can also supply its embedded cover.
+            val mime = context.contentResolver.getType(uri).orEmpty()
+            if (mime.startsWith("audio/")) {
+                val retriever = android.media.MediaMetadataRetriever()
+                val bytes = try {
+                    retriever.setDataSource(context, uri)
+                    requireNotNull(retriever.embeddedPicture) { "The selected recording has no embedded artwork." }
+                } finally { retriever.release() }
+                require(bytes.size in 1..(5 * 1024 * 1024))
+                image.writeBytes(bytes)
+            } else {
             requireNotNull(context.contentResolver.openInputStream(uri)).use {
                 copyBounded(it, image, 10L * 1024 * 1024, null) { _, _ -> }
+            }
             }
             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeFile(image.absolutePath, bounds)

@@ -36,7 +36,7 @@ internal class YotoCoverUpload(private val token: suspend () -> String) {
                 override fun onResponse(call: Call, response: Response) {
                     try {
                         val result = response.use {
-                            check(it.isSuccessful)
+                            requireYotoSuccess(it.code)
                             val source = requireNotNull(it.body).source()
                             check(!source.request(1024L * 1024 + 1))
                             val media = JSONObject(source.readUtf8()).getJSONObject("coverImage")
@@ -46,7 +46,7 @@ internal class YotoCoverUpload(private val token: suspend () -> String) {
                         }
                         if (continuation.isActive) continuation.resume(result)
                     } catch (e: Exception) {
-                        if (continuation.isActive) continuation.resumeWithException(IOException("Cover upload response invalid or unsuccessful"))
+                        if (continuation.isActive) continuation.resumeWithException(if (e is YotoHttpFailure) e else IOException("Cover upload response invalid or unsuccessful"))
                     }
                 }
             })

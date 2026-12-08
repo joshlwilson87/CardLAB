@@ -65,6 +65,8 @@ internal class CompanionApprovedAcquisition(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (failure: CompanionSourceFailure) {
+            throw failure
         } catch (unavailable: RecordingUnavailable) {
             throw unavailable
         } catch (_: Exception) {

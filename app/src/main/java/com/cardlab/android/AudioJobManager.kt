@@ -87,6 +87,7 @@ class AudioJobManager(
                     needsAudioGrant = error is MissingAudioGrant
                     recordingError = when (error) {
                         is RecordingUnavailable -> "An approved recording is gone or access expired. Choose a replacement in a new review. This job stopped before publication."
+                        is CompanionSourceFailure -> error.safeDetail()
                         is RecordingDownloadFailed -> "An approved download could not finish. Check connectivity and retry. Choose a replacement if it remains unavailable."
                         else -> null
                     }

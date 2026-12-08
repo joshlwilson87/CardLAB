@@ -136,6 +136,7 @@ internal object CompanionAudioClient {
                                     when (status.state) {
                                         1L -> { progress(status.bytes, status.total); delay(350) }
                                         2L -> ready = status
+                                        3L -> throw CompanionSourceFailure(runCatching { endpoint.audioFailureCode(id) }.getOrDefault(0))
                                         else -> error("Companion acquisition failed.")
                                     }
                                 }

@@ -4,6 +4,18 @@ import java.io.IOException
 
 /** Only the numeric status may cross into persistent/UI diagnostics. No response body,
  * signed URL, headers, source URI or exception message is retained here. */
+internal class CompanionSourceFailure(val code: Int) : IOException("Companion acquisition failed") {
+    fun safeDetail(): String = when (code) {
+        in 100..599 -> "Audio source returned HTTP $code."
+        2 -> "Audio source DNS lookup failed or was rejected."
+        3 -> "Audio source connection timed out."
+        4 -> "Audio source TLS verification failed."
+        5 -> "Audio source or temporary file I/O failed."
+        1 -> "Audio source validation failed."
+        else -> "Audio Engine acquisition failed without a diagnostic code."
+    }
+}
+
 internal class YotoHttpFailure(val status: Int) : IOException("Yoto HTTP $status")
 
 internal fun requireYotoSuccess(status: Int) {

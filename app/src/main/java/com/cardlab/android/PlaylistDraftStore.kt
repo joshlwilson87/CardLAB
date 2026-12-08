@@ -131,6 +131,6 @@ internal fun playlistSubmissionFingerprint(review: PlaylistReview, accountKey: S
     val snapshot = AudioJob(id = "00000000-0000-0000-0000-000000000000",
         collection = AudioCollection.from(review, cover), accountKey = accountKey)
     return MessageDigest.getInstance("SHA-256")
-        .digest(AudioJobCodec.encode(snapshot).toByteArray(Charsets.UTF_8))
+        .digest(org.json.JSONObject(AudioJobCodec.encode(snapshot)).apply { remove("createdAt") }.toString().toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it.toInt() and 255) }
 }

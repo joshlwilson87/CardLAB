@@ -490,8 +490,9 @@ fun PlaylistWorkflowHost(
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    val localArtwork = rememberLocalTrackArtwork(context, row.candidate)
                                     val artwork = service.artwork(row.track)
-                                    if (artwork != null) AsyncImage(model = artwork, contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
+                                    if (localArtwork != null || artwork != null) AsyncImage(model = localArtwork ?: artwork, contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
                                     else Surface(color = Butter, contentColor = Ink, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(56.dp)) {
                                         Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text("♫") }
                                     }
@@ -505,7 +506,7 @@ fun PlaylistWorkflowHost(
                                 else {
                                     Text(candidate.title, style = MaterialTheme.typography.bodyMedium)
                                     Text(recordingDetails(candidate), style = MaterialTheme.typography.bodySmall)
-                                    Text(listOfNotNull(service.matchLabel(row.track, candidate),
+                                    if (row.decision != ReviewDecision.APPROVED) Text(listOfNotNull(service.matchLabel(row.track, candidate),
                                         service.confidence(row.track, candidate)?.let { "$it/100" }).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall)
                                 }

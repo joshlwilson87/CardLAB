@@ -99,6 +99,36 @@ internal class YotoAudioGateway(
         return CloudPlaylistReceipt(result)
     }
 
+    /** Artwork-only update: retain the existing content and metadata, never rebuild tracks. */
+    suspend fun updateArtwork(id: String, localReference: String) {
+        val owned = request(base.newBuilder().addPathSegments("content/mine").build()).getJSONArray("cards")
+        check((0 until owned.length()).any {
+            owned.getJSONObject(it).optString("cardId") == id &&
+                !owned.getJSONObject(it).optBoolean("deleted")
+        }) { "Target is not an owned MYO playlist" }
+        val cover = coverFor(localReference)
+        val previous = request(contentUrl(id)).getJSONObject("card")
+        check(previous.optString("cardId") == id && !previous.optBoolean("deleted"))
+        val content = previous.getJSONObject("content")
+        val metadata = previous.optJSONObject("metadata") ?: JSONObject()
+        val oldCover = metadata.optJSONObject("cover") ?: JSONObject()
+        oldCover.put("imageL", cover)
+        metadata.put("cover", oldCover)
+        val payload = JSONObject().put("cardId", id).put("title", previous.getString("title"))
+            .put("content", content).put("metadata", metadata)
+        val result = request(contentUrl(), payload).getJSONObject("card")
+        check(result.optString("cardId") == id) { "Artwork update returned an unexpected playlist." }
+        repeat(4) { attempt ->
+            val saved = request(contentUrl(id)).getJSONObject("card")
+            if (saved.optString("cardId") == id &&
+                saved.optJSONObject("metadata")?.optJSONObject("cover")?.optString("imageL") == cover &&
+                saved.optJSONObject("content")?.optJSONArray("chapters")?.toString() ==
+                    content.optJSONArray("chapters")?.toString()) return
+            if (attempt < 3) delay(1500)
+        }
+        error("Artwork update could not be verified. Refresh the library before retrying.")
+    }
+
     override suspend fun findPublished(title: String, tracks: List<CloudTrack>,
                                        target: CloudPlaylistReceipt?): CloudPlaylistReceipt? {
         if (target != null) return target.takeIf { verify(it, title, tracks) }

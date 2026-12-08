@@ -67,7 +67,11 @@ fun ProductionPlaylistScreen(
             Column(Modifier.fillMaxSize()) {
                 jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 PlaylistJobsScreen(app.playlistProcessing.jobs, onExit, onWriteCard, onDesignCard,
-                    Modifier.weight(1f))
+                    Modifier.weight(1f), activeReferences = {
+                        check(!owner.importing && !owner.review.busy)
+                        owner.review.review?.rows.orEmpty().mapNotNull { it.candidate?.reference }.toSet() +
+                            listOfNotNull(owner.review.artwork)
+                    })
             }
         } else if (podcastsOnly) {
             PodcastsScreen(app, owner.account, onExit, onPodcastJobs)

@@ -53,7 +53,8 @@ fun PlaylistJobsScreen(
     onBack: () -> Unit,
     onWriteCard: (String) -> Unit,
     onDesignCard: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeReferences: (() -> Set<String>)? = null
 ) {
     val jobs by source.jobs.collectAsState()
     val context = LocalContext.current
@@ -62,6 +63,16 @@ fun PlaylistJobsScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
     val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { canNotify = it }
+    var cleanup by remember { mutableStateOf<String?>(null) }
+    var cleanupMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(cleanup) {
+        val id = cleanup ?: return@LaunchedEffect
+        cleanupMessage = try {
+            val count = source.cleanupCount(id, requireNotNull(activeReferences).invoke())
+            if (count == null) "Cleanup unavailable." else "$count source audio files eligible for cleanup. No files have been deleted."
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { "Could not safely check source files." }
+    }
     var removal by remember { mutableStateOf<String?>(null) }
     var cancellation by remember { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -109,6 +120,7 @@ fun PlaylistJobsScreen(
                         if (job.canCancel) OutlinedButton(onClick = { cancellation = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Cancel job") }
                         if (!job.canCancel && !job.canReconcile) OutlinedButton(onClick = { removal = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Remove from history") }
                         if (job.canOpenPlaylist) {
+                            if (activeReferences != null && job.phase == PlaylistJobPhase.COMPLETE) OutlinedButton(onClick = { cleanupMessage = null; cleanup = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Check source audio cleanup") }
                             val id = requireNotNull(job.verifiedPlaylistId)
                             Button(onClick = { onWriteCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Write an NFC card") }
                             OutlinedButton(onClick = { onDesignCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Design a card label") }
@@ -118,6 +130,11 @@ fun PlaylistJobsScreen(
                 }
             }
         }
+    }
+    cleanup?.let {
+        AlertDialog(onDismissRequest = { cleanup = null }, title = { Text("Source audio cleanup") },
+            text = { Text(cleanupMessage ?: "Checking saved jobs and drafts…") },
+            confirmButton = { TextButton(onClick = { cleanup = null }) { Text("Close") } })
     }
     removal?.let { id ->
         AlertDialog(onDismissRequest = { removal = null }, title = { Text("Remove job from history?") },

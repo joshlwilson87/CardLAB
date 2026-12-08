@@ -24,8 +24,8 @@ class LocalAudioDiscovery(private val catalog: List<AudioCandidate>) : AudioDisc
 }
 
 object AudioMatcher {
-    private val versions = listOf("live", "acoustic", "remix", "instrumental", "karaoke", "demo", "radio edit", "remaster", "cover", "vocal", "vocalist", "bagpipe", "piano", "organ", "arrangement", "alternate take")
-    private fun normalized(value: String) = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFKD)
+    private val versions = listOf("live", "acoustic", "remix", "instrumental", "karaoke", "demo", "radio edit", "clean", "explicit", "remaster", "cover", "vocal", "vocalist", "bagpipe", "piano", "organ", "arrangement", "alternate take")
+    internal fun normalized(value: String) = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFKD)
         .replace(Regex("\\p{M}+"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     private fun tags(value: String): Set<String> {
         val suffix = value.substringAfter(" - ", "") + " " +
@@ -101,7 +101,7 @@ object AudioMatcher {
     private fun sameKnown(a: String?, b: String?) = a != null && b != null &&
         normalized(a).let { it.isNotBlank() && it == normalized(b) }
 
-    private fun comparableIsrc(value: String?): String? = value?.uppercase(Locale.ROOT)?.replace("-", "")
+    internal fun comparableIsrc(value: String?): String? = value?.uppercase(Locale.ROOT)?.replace("-", "")
         ?.takeIf { it.matches(Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")) }
 
     /** Scores are heuristics, not probabilities. Never automatically approves a recording. */

@@ -160,8 +160,9 @@ class PlaylistAccountSession(
                 }
                 val found = LocalAudioCatalog(app).inspect(retained).candidates
                 check(app.yoto.processingAccount.value == account)
-                candidates = (candidates + found).distinctBy { it.reference }
-                val refs = candidates.filter { it.origin == AudioOrigin.LOCAL_FILE }.map(AudioCandidate::reference)
+                val catalogSnapshot = (candidates + found).distinctBy { it.reference }
+                candidates = catalogSnapshot
+                val refs = catalogSnapshot.filter { it.origin == AudioOrigin.LOCAL_FILE }.map(AudioCandidate::reference)
                 withContext(Dispatchers.IO) {
                     check(catalog.edit().putString(account, JSONArray(refs).toString()).commit())
                 }
@@ -172,7 +173,7 @@ class PlaylistAccountSession(
                 val added = if (!create && snapshot != null && found.isNotEmpty()) {
                     val matches = withContext(Dispatchers.Default) {
                         snapshot.rows.map { row ->
-                            if (row.decision == ReviewDecision.UNREVIEWED) localReviewMatches(row.track, found)
+                            if (row.decision == ReviewDecision.UNREVIEWED) localReviewMatches(row.track, catalogSnapshot)
                             else emptyList()
                         }
                     }

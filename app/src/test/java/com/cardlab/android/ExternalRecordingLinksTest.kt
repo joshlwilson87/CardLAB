@@ -2,6 +2,8 @@ package com.cardlab.android
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONArray
+import org.json.JSONObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 class ExternalRecordingLinksTest {
@@ -45,4 +47,49 @@ class ExternalRecordingLinksTest {
         assertTrue(localReviewMatches(track, listOf(file.copy(durationMs = 250000))).isEmpty())
         assertTrue(localReviewMatches(track, listOf(file.copy(origin = AudioOrigin.AUTHORIZED_DOWNLOAD))).isEmpty())
     }
+    @Test fun folderImportCanMatchTaggedArtistAfterPipeSuffix() {
+        val title = "Praise (feat. Brandon Lake, Chris Brown & Chandler Moore)"
+        val track = ImportedTrack(title, listOf("Elevation Worship", "Brandon Lake"), 304000)
+        val file = AudioCandidate("$title | Elevation Worship", listOf("Elevation Worship"), 304000,
+            AudioOrigin.LOCAL_FILE, "content://test/praise")
+        assertEquals(0, AudioMatcher.score(track, file).confidence)
+        val matches = localReviewMatches(track, listOf(file))
+        assertEquals(listOf(file), matches)
+        assertEquals(file, automaticLocalRecording(track, matches))
+        assertEquals(95, localReviewScore(track, file).confidence)
+        assertEquals(RecordingMatch.UNCERTAIN, localReviewScore(track, file).match)
+        assertNull(automaticLocalRecording(track, matches + file.copy(reference = "content://test/duplicate")))
+    }
+
+    @Test fun localMatchingDoesNotSelectAnotherEditionOrAnUnrelatedChannel() {
+        val track = ImportedTrack("Payphone (Explicit)", listOf("Maroon 5"), 223000)
+        val clean = AudioCandidate("Payphone (Clean Version) | Maroon 5", listOf("Maroon 5"), 223000,
+            AudioOrigin.LOCAL_FILE, "content://test/clean")
+        val unrelated = clean.copy(title = "Payphone (Explicit) | Music Vibes", artists = listOf("Music Vibes"))
+        assertNull(automaticLocalRecording(track, localReviewMatches(track, listOf(clean, unrelated))))
+    }
+
+    @Test fun musicBrainzOffersOnlyOneCanonicalLinkForMatchingRecordings() {
+        val track = ImportedTrack("Song", listOf("Artist"), 180000)
+        fun relation(type: String, resource: String) =
+            JSONObject().put("type", type).put("url", JSONObject().put("resource", resource))
+        fun response(vararg rows: JSONObject) = JSONObject().put("recordings", JSONArray(rows.toList()))
+        fun recording(vararg links: JSONObject) = JSONObject().put("title", "Song").put("length", 180000)
+            .put("relations", JSONArray(links.toList()))
+
+        val link = relation("free streaming", "https://youtu.be/abcdefghijk?si=discard")
+        val duplicate = relation("video", "https://www.youtube.com/watch?v=abcdefghijk")
+        val other = relation("video", "https://www.youtube.com/watch?v=ABCDEFGHIJK")
+        val music = relation("free streaming", "https://music.youtube.com/watch?v=ABCDEFGHIJK")
+        val unsafe = relation("video", "https://youtube.com.evil.example/watch?v=abcdefghijk")
+        val unrelated = relation("covers and versions", "https://youtu.be/ABCDEFGHIJK")
+        assertEquals("https://www.youtube.com/watch?v=abcdefghijk",
+            uniqueMusicBrainzVideo(track, response(recording(link, duplicate, unsafe, unrelated, music))))
+        assertNull(uniqueMusicBrainzVideo(track, response(recording(link, other))))
+        assertEquals("https://www.youtube.com/watch?v=abcdefghijk",
+            uniqueMusicBrainzVideo(track, response(recording(link), recording(music))))
+        assertNull(uniqueMusicBrainzVideo(track, response(recording(link).put("length", 240000))))
+        assertNull(uniqueMusicBrainzVideo(track, response(recording(unsafe, unrelated))))
+    }
+
 }

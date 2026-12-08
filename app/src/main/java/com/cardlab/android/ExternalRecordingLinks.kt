@@ -30,32 +30,44 @@ internal fun returnedVideoLink(original: String, searchStartedAt: Long, copiedAt
     if (original.isNotBlank() || copiedAt < searchStartedAt || text == null) original
     else canonicalYoutubeVideo(text) ?: original
 
-/** Local file suggestions only. A filename can suggest a recording but never approves it. */
-internal fun localReviewMatches(track: ImportedTrack, candidates: List<AudioCandidate>): List<AudioCandidate> {
-    val local = candidates.filter { it.origin == AudioOrigin.LOCAL_FILE }
-    val ranked = AudioMatcher.rank(track, local)
-    // Infer only from explicit artist/title combinations; never upgrade the original
-    // candidate's verified metadata or automatically approve filename guesses.
-    val filename = local.mapNotNull { candidate ->
-        if (candidate.durationMs?.let { duration -> track.durationMs?.let { kotlin.math.abs(it - duration) <= 15_000 } } == false) return@mapNotNull null
-        val clean = stripPresentationLabels(candidate.title)
-        val pieces = clean.split(Regex(" +[-–—] +"), limit = 2)
-        val variants = buildList {
-            add(candidate.copy(title = clean))
-            if (pieces.size == 2) {
-                add(candidate.copy(title = stripPresentationLabels(pieces[1]), artists = listOf(stripPresentationLabels(pieces[0]))))
-                add(candidate.copy(title = stripPresentationLabels(pieces[0]), artists = listOf(stripPresentationLabels(pieces[1]))))
-            }
+/** Rank local files without replacing the original metadata or approving an inference. */
+internal fun localReviewMatches(track: ImportedTrack, candidates: List<AudioCandidate>): List<AudioCandidate> =
+    candidates.asSequence().filter { it.origin == AudioOrigin.LOCAL_FILE }
+        .map { localReviewScore(track, it) }.filter { it.confidence >= 50 }
+        .sortedWith(compareByDescending<RankedAudio> { it.match == RecordingMatch.EXACT }
+            .thenByDescending { it.confidence }.thenBy { it.match.ordinal })
+        .distinctBy { it.candidate.reference }.map { it.candidate }.toList()
+
+internal fun localReviewScore(track: ImportedTrack, candidate: AudioCandidate): RankedAudio {
+    val direct = AudioMatcher.score(track, candidate)
+    if (direct.match == RecordingMatch.EXACT || direct.versionConflict) return direct
+    val clean = stripPresentationLabels(candidate.title)
+    val artists = (candidate.artists + track.artists).map(AudioMatcher::normalized).filter(String::isNotEmpty).toSet()
+    val pieces = clean.split(Regex(" +[-–—|] +"), limit = 2)
+    val variants = buildList {
+        if (clean != candidate.title) add(candidate.copy(title = clean))
+        if (pieces.size == 2) {
+            val first = stripPresentationLabels(pieces[0])
+            val last = stripPresentationLabels(pieces[1])
+            if (AudioMatcher.normalized(first) in artists)
+                add(candidate.copy(title = last, artists = listOf(first)))
+            if (AudioMatcher.normalized(last) in artists)
+                add(candidate.copy(title = first, artists = listOf(last)))
         }
-        val score = variants.map { AudioMatcher.score(track, it) }.filter { !it.versionConflict }.maxByOrNull { it.confidence }
-            ?: return@mapNotNull null
-        if (score.confidence >= 70 && score.match == RecordingMatch.PROBABLE)
-            RankedAudio(candidate, score.confidence.coerceAtMost(95), false, RecordingMatch.UNCERTAIN)
-        else null
     }
-    return (ranked + filename).sortedWith(compareByDescending<RankedAudio> { it.match == RecordingMatch.EXACT }
-        .thenByDescending { it.confidence }.thenBy { it.match.ordinal })
-        .distinctBy { it.candidate.reference }.map { it.candidate }
+    val inferred = variants.map { AudioMatcher.score(track, it) }
+        .filter { !it.versionConflict && it.match == RecordingMatch.PROBABLE }
+        .maxByOrNull { it.confidence } ?: return direct
+    val confidence = inferred.confidence.coerceAtMost(95)
+    return if (confidence > direct.confidence) RankedAudio(candidate, confidence, false) else direct
+}
+
+internal fun automaticLocalRecording(track: ImportedTrack, candidates: List<AudioCandidate>): AudioCandidate? {
+    val best = candidates.firstOrNull() ?: return null
+    val score = localReviewScore(track, best)
+    if (score.versionConflict || score.confidence < 80) return null
+    val second = candidates.getOrNull(1)
+    return best.takeUnless { second != null && localReviewScore(track, second).confidence == score.confidence }
 }
 
 /** Remove presentation-only labels, not recording variants such as live, remix or clean. */

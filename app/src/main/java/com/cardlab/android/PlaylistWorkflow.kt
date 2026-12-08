@@ -77,11 +77,14 @@ class PlaylistReviewSession {
         require(matches.size == expected.rows.size && alternatives.size == expected.rows.size)
         var added = 0
         val rows = expected.rows.mapIndexed { index, row ->
-            if (row.decision != ReviewDecision.UNREVIEWED) row
-            else if (row.candidate == null && matches[index].isNotEmpty()) {
-                added++
-                row.select(matches[index].first())
-            } else row
+            if (row.decision != ReviewDecision.UNREVIEWED || row.candidate != null) row
+            else {
+                val candidate = automaticLocalRecording(row.track, matches[index])
+                if (candidate == null) row else {
+                    added++
+                    row.select(candidate)
+                }
+            }
         }
         alternatives = alternatives.mapIndexed { index, existing ->
             if (expected.rows[index].decision != ReviewDecision.UNREVIEWED) existing
@@ -142,6 +145,7 @@ interface PlaylistWorkflowService {
         TrackMatches(0, track, matches(track).map { RankedAudio(it, confidence(track, it) ?: 0, false) }, emptyList())
     suspend fun select(candidate: AudioCandidate): AudioCandidate = candidate
     fun replacementCandidates(): List<AudioCandidate> = emptyList()
+    suspend fun findPublicVideo(track: ImportedTrack): String? = null
     fun matchLabel(track: ImportedTrack, candidate: AudioCandidate): String? = null
     /** Optional provider metadata; unknown confidence is not inferred by the UI. */
     fun confidence(track: ImportedTrack, candidate: AudioCandidate): Int? = null
@@ -353,6 +357,32 @@ fun PlaylistWorkflowHost(
             catch (e: Exception) { error = "Review could not be saved for restart." }
         }
     }
+    fun openPublicLink(url: String, share: Boolean = false, search: Pair<Int, String>? = null) {
+        stopPreview()
+        // Persist the review before leaving CardLAB, including a newly saved video reference.
+        videoRow = null
+        runTask {
+            val snapshot = review
+            if (persistDrafts && snapshot != null) {
+                val cover = session.artwork
+                withContext(Dispatchers.IO) { draftStore.save(snapshot, cover) }
+            }
+            val intent = if (share) android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, url)
+            } else android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            val chooser = if (share) "Share public video link" else "Open recording link"
+            if (search != null && snapshot != null) {
+                session.pendingVideoSearch = PendingVideoSearch(snapshot, search.first, search.second, System.currentTimeMillis())
+            }
+            val opened = runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
+            if (!opened) {
+                session.pendingVideoSearch = null
+                error = "No app could handle this link."
+                if (search != null) { videoPrefill = search; videoRow = search.first }
+            }
+        }
+    }
     val audioLocation = remember(context) { AudioImportLocation(context) }
     val audioPicker = rememberLauncherForActivityResult(RememberedAudioDocument(audioLocation)) { uri ->
         audioLocation.remember(uri)
@@ -551,6 +581,15 @@ fun PlaylistWorkflowHost(
                                     }
                                 }
                                 if (row.decision == ReviewDecision.UNREVIEWED) {
+                                    if (candidate == null && row.videoLink == null && row.track.isrc != null) {
+                                        var suggestedVideo by remember(service, row.track) { mutableStateOf<String?>(null) }
+                                        LaunchedEffect(service, row.track) { suggestedVideo = service.findPublicVideo(row.track) }
+                                        suggestedVideo?.let { link ->
+                                            TextButton(onClick = { openPublicLink(link) }, enabled = !busy) {
+                                                Text("Open matched YouTube video")
+                                            }
+                                        }
+                                    }
                                     TextButton(onClick = { videoPrefill = null; videoFromClipboard = false; videoRow = index }, enabled = !busy) {
                                         Text(if (row.videoLink == null) "Find on YouTube" else "Open saved video link")
                                     }
@@ -594,36 +633,10 @@ fun PlaylistWorkflowHost(
         if (row != null) {
             var link by remember(index, row.videoLink, videoPrefill) { mutableStateOf(videoPrefill?.takeIf { it.first == index }?.second ?: row.videoLink.orEmpty()) }
             val parsed = canonicalYoutubeVideo(link)
-            fun openPublicLink(url: String, share: Boolean = false, returningFromSearch: Boolean = false) {
-                stopPreview()
-                // Persist the review before leaving CardLAB, including a newly saved video reference.
-                videoRow = null
-                runTask {
-                    val snapshot = review
-                    if (persistDrafts && snapshot != null) {
-                        val cover = session.artwork
-                        withContext(Dispatchers.IO) { draftStore.save(snapshot, cover) }
-                    }
-                    val intent = if (share) android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(android.content.Intent.EXTRA_TEXT, url)
-                    } else android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                    val chooser = if (share) "Share public video link" else "Open recording link"
-                    if (returningFromSearch && snapshot != null) {
-                        session.pendingVideoSearch = PendingVideoSearch(snapshot, index, link, System.currentTimeMillis())
-                    }
-                    val opened = runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
-                    if (!opened) {
-                        session.pendingVideoSearch = null
-                        error = "No app could handle this link."
-                        if (returningFromSearch) { videoPrefill = index to link; videoRow = index }
-                    }
-                }
-            }
             AlertDialog(onDismissRequest = { videoRow = null }, title = { Text(row.track.title) },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Search for the recording in YouTube. You can save a public video link here. CardLAB does not download YouTube audio. Import files you are authorised to use separately.")
-                    OutlinedButton(onClick = { openPublicLink(youtubeSearchLink(row.track), returningFromSearch = true) }, modifier = Modifier.fillMaxWidth()) { Text("Search YouTube") }
+                    OutlinedButton(onClick = { openPublicLink(youtubeSearchLink(row.track), search = index to link) }, modifier = Modifier.fillMaxWidth()) { Text("Search YouTube") }
                     OutlinedTextField(link, { link = it.take(4096); videoFromClipboard = false }, label = { Text("Optional video link") }, singleLine = true)
                     if (videoFromClipboard) Text("Copied video link filled in. Check it before saving.", style = MaterialTheme.typography.bodySmall)
                     if (link.isNotBlank() && parsed == null) Text("Enter a valid YouTube watch or share link.")

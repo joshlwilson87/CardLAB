@@ -45,10 +45,20 @@ class PlaylistWorkflowAdapter(
 
     override suspend fun select(candidate: AudioCandidate) = register(candidate)
     override fun replacementCandidates() = replacements()
+    override suspend fun findPublicVideo(track: ImportedTrack) = MusicBrainzVideoLinks.find(track)
+    private fun matchScore(track: ImportedTrack, candidate: AudioCandidate): RankedAudio =
+        if (candidate.origin == AudioOrigin.LOCAL_FILE) localReviewScore(track, candidate)
+        else AudioMatcher.score(track, candidate)
+
     override fun confidence(track: ImportedTrack, candidate: AudioCandidate): Int =
-        AudioMatcher.score(track, candidate).confidence
-    override fun matchLabel(track: ImportedTrack, candidate: AudioCandidate): String =
-        AudioMatcher.score(track, candidate).match.label
+        matchScore(track, candidate).confidence
+
+    override fun matchLabel(track: ImportedTrack, candidate: AudioCandidate): String {
+        val score = matchScore(track, candidate)
+        return if (candidate.origin == AudioOrigin.LOCAL_FILE &&
+            score.match == RecordingMatch.UNCERTAIN && score.confidence > AudioMatcher.score(track, candidate).confidence
+        ) "Suggested local match" else score.match.label
+    }
 
     override fun canPreview(candidate: AudioCandidate): Boolean = when (candidate.origin) {
         AudioOrigin.LOCAL_FILE -> Uri.parse(candidate.reference).scheme == "content"

@@ -10,3 +10,6 @@ Device acceptance: import Spotify playlist, open public search and saved video l
 
 ## Follow-up usability
 Review now shows a missing-audio count and a one-tap Missing audio only filter. Each unreviewed row can directly choose or replace an audio file through Android's document picker, even if file metadata cannot identify the song. The chosen file is inspected, retained and assigned to that row without approving it. Stale review snapshots and approved/skipped rows cannot be overwritten. Saved public video references can be copied with an explicit user tap, and no download-app-specific command is generated. Batch import remains available.
+
+## Device trial 0.1.9
+Before opening a public recording link, save the current account-bound review to disk. Retain an outstanding individual-file assignment in the existing ViewModel-owned review session across activity recreation; still reject a changed review snapshot. Strong filename-derived suggestions now rank ahead of weak title-only matches, without upgrading filename guesses into verified matches or approving them. Version code 10 allows a normal signed update over the tested 0.1.8 (9) installation. The separate companion is not required for this workflow. No change to its signing or package identity.

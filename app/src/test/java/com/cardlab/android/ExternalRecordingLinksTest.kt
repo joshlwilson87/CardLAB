@@ -23,6 +23,12 @@ class ExternalRecordingLinksTest {
         assertNull(row.candidate)
         assertFalse(PlaylistReview("List", listOf(row)).ready)
     }
+    @Test fun strongFilenameSuggestionBeatsWeakTitleOnlyMatch() {
+        val track = ImportedTrack("Song", listOf("Artist"), 180000)
+        val weak = AudioCandidate("Song", listOf("Other"), null, AudioOrigin.LOCAL_FILE, "content://test/weak")
+        val strong = AudioCandidate("Artist - Song", emptyList(), 180000, AudioOrigin.LOCAL_FILE, "content://test/strong")
+        assertEquals(listOf(strong, weak), localReviewMatches(track, listOf(weak, strong)))
+    }
     @Test fun filenameFallbackSuggestsButDoesNotChangeMetadata() {
         val track = ImportedTrack("Song", listOf("Artist"), 180000)
         val file = AudioCandidate("Artist - Song", emptyList(), 180000, AudioOrigin.LOCAL_FILE, "content://test/1")

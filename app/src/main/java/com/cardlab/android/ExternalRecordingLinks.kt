@@ -27,15 +27,20 @@ internal fun canonicalYoutubeVideo(raw: String): String? {
 /** Local file suggestions only. A filename can suggest a recording but never approves it. */
 internal fun localReviewMatches(track: ImportedTrack, candidates: List<AudioCandidate>): List<AudioCandidate> {
     val local = candidates.filter { it.origin == AudioOrigin.LOCAL_FILE }
-    val ranked = AudioMatcher.rank(track, local).map { it.candidate }
-    // Untagged files commonly use Artist - Title. Preserve original candidate metadata.
-    val filename = local.filter { candidate ->
-        candidate.artists.isEmpty() && candidate.title.contains(" - ") &&
-            candidate.durationMs?.let { duration -> track.durationMs?.let { kotlin.math.abs(it - duration) <= 15_000 } } != false
-    }.filter { candidate ->
+    val ranked = AudioMatcher.rank(track, local)
+    // Rank filename-derived suggestions together with tagged files, rather than appending them behind weak title-only matches.
+    val filename = local.mapNotNull { candidate ->
+        if (candidate.artists.isNotEmpty() || !candidate.title.contains(" - ")) return@mapNotNull null
+        if (candidate.durationMs?.let { duration -> track.durationMs?.let { kotlin.math.abs(it - duration) <= 15_000 } } == false) return@mapNotNull null
         val artist = candidate.title.substringBefore(" - ").trim()
         val title = candidate.title.substringAfter(" - ").trim()
-        AudioMatcher.score(track, candidate.copy(title = title, artists = listOf(artist))).confidence >= 80
+        val score = AudioMatcher.score(track, candidate.copy(title = title, artists = listOf(artist)))
+        // Filename inference is a suggestion, not a verified metadata or ISRC match.
+        if (score.confidence >= 80 && !score.versionConflict)
+            RankedAudio(candidate, score.confidence.coerceAtMost(95), false, RecordingMatch.UNCERTAIN)
+        else null
     }
-    return (ranked + filename).distinctBy { it.reference }
+    return (ranked + filename).sortedWith(compareByDescending<RankedAudio> { it.match == RecordingMatch.EXACT }
+        .thenByDescending { it.confidence }.thenBy { it.match.ordinal })
+        .distinctBy { it.candidate.reference }.map { it.candidate }
 }

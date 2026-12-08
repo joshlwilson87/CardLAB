@@ -44,6 +44,7 @@ class PlaylistReviewSession {
     var alternatives by mutableStateOf<List<List<AudioCandidate>>>(emptyList())
     var pending by mutableStateOf<Set<Int>>(emptySet())
     var unavailableProviders by mutableStateOf<Set<String>>(emptySet())
+    internal var pendingFileAssignment: Pair<PlaylistReview, Int>? = null
     var artwork by mutableStateOf<String?>(null)
     fun restore(draft: PlaylistReview) {
         clear()
@@ -111,6 +112,7 @@ class PlaylistReviewSession {
         alternatives = emptyList()
         pending = emptySet()
         unavailableProviders = emptySet()
+        pendingFileAssignment = null
         importedSpotify = null
         artwork = null
     }
@@ -296,10 +298,9 @@ fun PlaylistWorkflowHost(
             catch (e: Exception) { error = "Review could not be saved for restart." }
         }
     }
-    var assignment by remember { mutableStateOf<Pair<PlaylistReview, Int>?>(null) }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val target = assignment
-        assignment = null
+        val target = session.pendingFileAssignment
+        session.pendingFileAssignment = null
         if (uri != null && target != null && review === target.first) runTask {
             progress = "Inspecting selected audio…"
             val candidate = service.importLocalRecording(uri.toString())
@@ -464,7 +465,7 @@ fun PlaylistWorkflowHost(
                                 }
                                 if (service.supportsIndividualImport && row.decision == ReviewDecision.UNREVIEWED) {
                                     TextButton(onClick = {
-                                        assignment = current to index
+                                        session.pendingFileAssignment = current to index
                                         audioPicker.launch(arrayOf("audio/*"))
                                     }, enabled = !busy) { Text(if (candidate == null) "Choose audio file" else "Replace with audio file") }
                                 }
@@ -506,12 +507,18 @@ fun PlaylistWorkflowHost(
             val parsed = canonicalYoutubeVideo(link)
             fun openPublicLink(url: String) {
                 stopPreview()
-                val opened = runCatching {
-                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                    context.startActivity(android.content.Intent.createChooser(intent, "Open recording link"))
-                }.isSuccess
-                if (!opened) error = "No app could open this link."
+                // Persist the review before leaving CardLAB, including a newly saved video reference.
                 videoRow = null
+                runTask {
+                    val snapshot = review
+                    if (persistDrafts && snapshot != null) {
+                        val cover = session.artwork
+                        withContext(Dispatchers.IO) { draftStore.save(snapshot, cover) }
+                    }
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                    val opened = runCatching { context.startActivity(android.content.Intent.createChooser(intent, "Open recording link")) }.isSuccess
+                    if (!opened) error = "No app could open this link."
+                }
             }
             AlertDialog(onDismissRequest = { videoRow = null }, title = { Text(row.track.title) },
                 text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

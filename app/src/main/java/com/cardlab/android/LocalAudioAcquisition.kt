@@ -21,13 +21,25 @@ object AudioPicker {
     /** Persist access before queueing work. Shared transient URIs must instead be copied immediately. */
     fun retain(context: Context, uri: Uri) {
         require(uri.scheme == "content")
-        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (!hasReadGrant(context, uri)) {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         check(hasReadGrant(context, uri)) { "The audio provider did not keep read access." }
     }
 
     fun hasReadGrant(context: Context, uri: Uri): Boolean =
         uri.scheme == "content" && context.contentResolver.persistedUriPermissions.any {
-            it.uri == uri && it.isReadPermission
+            it.isReadPermission && (it.uri == uri || (
+                it.uri.authority == uri.authority &&
+                    android.provider.DocumentsContract.isTreeUri(it.uri) &&
+                    android.provider.DocumentsContract.isTreeUri(uri) &&
+                    runCatching {
+                        android.provider.DocumentsContract.getTreeDocumentId(it.uri) ==
+                            android.provider.DocumentsContract.getTreeDocumentId(uri) &&
+                            context.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    }.getOrDefault(false)
+                ))
         }
 
     fun selectedUris(result: Intent): List<Uri> {

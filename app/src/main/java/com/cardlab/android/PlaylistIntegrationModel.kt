@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -182,7 +183,7 @@ class PlaylistAccountSession(
                         snapshot = expected
                         val matches = withContext(Dispatchers.Default) {
                             expected.rows.map { row ->
-                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                ensureActive()
                                 if (row.decision == ReviewDecision.UNREVIEWED) localReviewMatches(row.track, catalogSnapshot)
                                 else emptyList()
                             }

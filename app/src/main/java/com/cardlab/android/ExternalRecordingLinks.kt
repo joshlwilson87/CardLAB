@@ -34,19 +34,34 @@ internal fun returnedVideoLink(original: String, searchStartedAt: Long, copiedAt
 internal fun localReviewMatches(track: ImportedTrack, candidates: List<AudioCandidate>): List<AudioCandidate> {
     val local = candidates.filter { it.origin == AudioOrigin.LOCAL_FILE }
     val ranked = AudioMatcher.rank(track, local)
-    // Rank filename-derived suggestions together with tagged files, rather than appending them behind weak title-only matches.
+    // Infer only from explicit artist/title combinations; never upgrade the original
+    // candidate's verified metadata or automatically approve filename guesses.
     val filename = local.mapNotNull { candidate ->
-        if (candidate.artists.isNotEmpty() || !candidate.title.contains(" - ")) return@mapNotNull null
         if (candidate.durationMs?.let { duration -> track.durationMs?.let { kotlin.math.abs(it - duration) <= 15_000 } } == false) return@mapNotNull null
-        val artist = candidate.title.substringBefore(" - ").trim()
-        val title = candidate.title.substringAfter(" - ").trim()
-        val score = AudioMatcher.score(track, candidate.copy(title = title, artists = listOf(artist)))
-        // Filename inference is a suggestion, not a verified metadata or ISRC match.
-        if (score.confidence >= 80 && !score.versionConflict)
+        val clean = stripPresentationLabels(candidate.title)
+        val pieces = clean.split(Regex(" +[-–—] +"), limit = 2)
+        val variants = buildList {
+            add(candidate.copy(title = clean))
+            if (pieces.size == 2) {
+                add(candidate.copy(title = stripPresentationLabels(pieces[1]), artists = listOf(stripPresentationLabels(pieces[0]))))
+                add(candidate.copy(title = stripPresentationLabels(pieces[0]), artists = listOf(stripPresentationLabels(pieces[1]))))
+            }
+        }
+        val score = variants.map { AudioMatcher.score(track, it) }.filter { !it.versionConflict }.maxByOrNull { it.confidence }
+            ?: return@mapNotNull null
+        if (score.confidence >= 70)
             RankedAudio(candidate, score.confidence.coerceAtMost(95), false, RecordingMatch.UNCERTAIN)
         else null
     }
     return (ranked + filename).sortedWith(compareByDescending<RankedAudio> { it.match == RecordingMatch.EXACT }
         .thenByDescending { it.confidence }.thenBy { it.match.ordinal })
         .distinctBy { it.candidate.reference }.map { it.candidate }
+}
+
+/** Remove presentation-only labels, not recording variants such as live, remix or clean. */
+internal fun stripPresentationLabels(value: String): String {
+    val labels = "official music video|official video|official audio|lyric video|lyrics|visualizer"
+    return value.replace(Regex("(?i)\\s*[\\(\\[]\\s*(?:$labels)\\s*[\\)\\]]"), " ")
+        .replace(Regex("(?i)\\s+(?:[-–—]\\s*)?(?:$labels)\\s*$"), "")
+        .trim()
 }

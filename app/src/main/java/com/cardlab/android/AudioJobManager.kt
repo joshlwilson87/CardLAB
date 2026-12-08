@@ -115,6 +115,18 @@ class AudioJobManager(
         }
     }
 
+    suspend fun removeHistory(id: String, accountKey: String): Boolean = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            if (!permittedAccount(accountKey) || id in running) return@synchronized false
+            val job = store.load(id) ?: return@synchronized false
+            if (job.accountKey != accountKey || job.publicationPending ||
+                job.stage == AudioStage.NEEDS_RECONCILIATION) return@synchronized false
+            if (!store.remove(id)) return@synchronized false
+            mutable.value = mutable.value - id
+            true
+        }
+    }
+
     fun cancelOtherAccounts(account: String?) {
         val tasks = synchronized(lock) {
             running.filterKeys { id -> account == null || mutable.value[id]?.job?.accountKey != account }.values.toList()

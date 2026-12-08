@@ -43,6 +43,7 @@ interface PlaylistJobsUiSource {
     fun retry(id: String)
     fun cancel(id: String)
     fun reconcile(id: String) {}
+    fun removeHistory(id: String) {}
 }
 
 @Composable
@@ -60,6 +61,7 @@ fun PlaylistJobsScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
     val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { canNotify = it }
+    var removal by remember { mutableStateOf<String?>(null) }
     var cancellation by remember { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onBack) { Text("Back") }
@@ -104,6 +106,7 @@ fun PlaylistJobsScreen(
                         if (job.canReconcile) OutlinedButton(onClick = { source.reconcile(job.id) },
                             modifier = Modifier.fillMaxWidth()) { Text("Check for saved playlist") }
                         if (job.canCancel) OutlinedButton(onClick = { cancellation = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Cancel job") }
+                        if (!job.canCancel && !job.canReconcile) OutlinedButton(onClick = { removal = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Remove from history") }
                         if (job.canOpenPlaylist) {
                             val id = requireNotNull(job.verifiedPlaylistId)
                             Button(onClick = { onWriteCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Write an NFC card") }
@@ -114,6 +117,12 @@ fun PlaylistJobsScreen(
                 }
             }
         }
+    }
+    removal?.let { id ->
+        AlertDialog(onDismissRequest = { removal = null }, title = { Text("Remove job from history?") },
+            text = { Text("This removes the local processing record and its retry information. It does not delete your Yoto playlist, cards or original audio files.") },
+            confirmButton = { TextButton(onClick = { removal = null; source.removeHistory(id) }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { removal = null }) { Text("Keep job") } })
     }
     cancellation?.let { id ->
         AlertDialog(onDismissRequest = { cancellation = null }, title = { Text("Cancel this job?") },

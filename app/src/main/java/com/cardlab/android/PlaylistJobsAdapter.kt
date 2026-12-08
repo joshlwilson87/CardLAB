@@ -2,6 +2,7 @@ package com.cardlab.android
 
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.*
 
 /** The account flow must represent the currently authenticated Yoto identity. */
@@ -9,7 +10,7 @@ class PlaylistJobsAdapter(
     private val context: Context,
     private val manager: AudioJobManager,
     private val account: StateFlow<String?>,
-    scope: CoroutineScope
+    private val scope: CoroutineScope
 ) : PlaylistJobsUiSource {
     override val jobs: StateFlow<List<PlaylistJobUi>> = combine(manager.snapshots, account) { snapshots, key ->
         playlistJobRows(snapshots.values, key)
@@ -35,6 +36,14 @@ class PlaylistJobsAdapter(
 
     internal fun report(message: String) {
         mutableError.value = message
+    }
+
+    override fun removeHistory(id: String) {
+        val key = account.value ?: return
+        scope.launch {
+            val removed = runCatching { manager.removeHistory(id, key) }.getOrDefault(false)
+            if (!removed) report("Could not remove this job. Finish or reconcile any pending publication first.")
+        }
     }
 
     override fun cancel(id: String) {

@@ -37,6 +37,7 @@ interface AudioJobStore {
     fun save(job: AudioJob)
     fun load(id: String): AudioJob?
     fun list(): List<AudioJob>
+    fun remove(id: String): Boolean = false
 }
 
 /** Private, non-backed-up storage. Source references must never be logged.
@@ -71,6 +72,12 @@ class PrivateAudioJobStore(context: Context) : AudioJobStore {
         } catch (error: java.io.FileNotFoundException) {
             null
         }
+    }
+    @Synchronized override fun remove(id: String): Boolean {
+        val target = file(id)
+        target.delete()
+        return !target.baseFile.exists() && !File(target.baseFile.path + ".bak").exists() &&
+            !File(target.baseFile.path + ".new").exists()
     }
     @Synchronized override fun list(): List<AudioJob> {
         val ids = root.listFiles().orEmpty().mapNotNull {

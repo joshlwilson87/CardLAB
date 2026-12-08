@@ -38,6 +38,15 @@ class PlaylistJobsAdapter(
         mutableError.value = message
     }
 
+    override suspend fun cleanupCount(id: String, activeReferences: Set<String>): Int {
+        val key = account.value ?: return 0
+        val candidates = manager.cleanupCandidates(id, key) {
+            savedDraftAudioReferences(context) + activeReferences
+        }
+        check(account.value == key) { "Yoto account changed." }
+        return candidates.size
+    }
+
     override fun removeHistory(id: String) {
         val key = account.value ?: return
         scope.launch {

@@ -44,6 +44,7 @@ interface PlaylistJobsUiSource {
     fun cancel(id: String)
     fun reconcile(id: String) {}
     fun removeHistory(id: String) {}
+    suspend fun cleanupCount(id: String, activeReferences: Set<String>): Int? = null
 }
 
 @Composable

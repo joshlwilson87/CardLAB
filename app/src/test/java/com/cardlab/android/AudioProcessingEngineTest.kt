@@ -187,4 +187,44 @@ class AudioProcessingEngineTest {
         }
         assertNull(AudioJobCodec.decode(legacy.toString()).safeFailureDetail())
     }
+
+    @Test fun sourceCleanupProtectsDraftsAndUnfinishedJobs() { runBlocking {
+        val f = Fixture(temp.newFolder())
+        val first = "content://provider/document/audio%3A1"
+        val alias = "content://provider/tree/audio%3Aroot/document/audio%3A1"
+        val second = "content://provider/document/audio%3A2"
+        val items = listOf(AudioWorkItem(0, "First", f.source.copy(reference = first)),
+            AudioWorkItem(1, "Second", f.source.copy(reference = second)))
+        val complete = f.job.copy(collection = AudioCollection("Mix", items),
+            stage = AudioStage.COMPLETE, verified = true, playlist = CloudPlaylistReceipt("playlist"),
+            uploaded = mapOf(0 to CloudAudioReceipt("a"), 1 to CloudAudioReceipt("b")), ready = setOf(0, 1))
+        f.store.save(complete)
+        val manager = AudioJobManager(f.store, f.engine, this)
+        try {
+            assertEquals(listOf(second), manager.cleanupCandidates(complete.id, "account") { setOf(alias) })
+            val pending = AudioJob(collection = AudioCollection("Other", listOf(items[1])), accountKey = "other")
+            f.store.save(pending)
+            assertEquals(emptyList<String>(), manager.cleanupCandidates(complete.id, "account") { setOf(alias) })
+            val deleted = mutableListOf<String>()
+            val result = manager.deleteConfirmedSources(complete.id, "account", setOf(first, second), { setOf(alias) }) {
+                deleted.add(it); true
+            }
+            assertEquals(SourceCleanupResult(0, 2), result)
+            assertTrue(deleted.isEmpty())
+            assertTrue(manager.cleanupCandidates(complete.id, "other") { emptySet() }.isEmpty())
+            val result2 = manager.deleteConfirmedSources(complete.id, "account", setOf(first), { emptySet() }) {
+                deleted.add(it); true
+            }
+            assertEquals(SourceCleanupResult(1, 0), result2)
+            assertEquals(listOf(first), deleted)
+        } finally { manager.close() }
+    } }
+
+    @Test fun cleanupRequiresVerifiedCompletion() { runBlocking {
+        val f = Fixture(temp.newFolder())
+        val manager = AudioJobManager(f.store, f.engine, this)
+        try {
+            assertTrue(manager.cleanupCandidates(f.job.id, "account") { emptySet() }.isEmpty())
+        } finally { manager.close() }
+    } }
 }

@@ -8,12 +8,20 @@ internal data class SourceCleanupResult(val deleted: Int, val retained: Int)
 
 /** Tree and individually selected document URIs may refer to the same provider document. */
 internal fun cleanupDocumentKey(reference: String): String {
-    val uri = Uri.parse(reference)
-    return try {
-        if (uri.scheme == "content" && uri.authority != null)
-            "${uri.authority}:${DocumentsContract.getDocumentId(uri)}"
-        else reference
-    } catch (_: Exception) { reference }
+    // Parse only the two SAF document URI shapes; this pure identity check also
+    // works in JVM tests and avoids conflating documents from different authorities.
+    return runCatching {
+        val uri = java.net.URI(reference)
+        if (uri.scheme != "content" || uri.rawAuthority.isNullOrBlank()) return reference
+        val parts = uri.rawPath.orEmpty().split('/').filter { it.isNotEmpty() }
+        val id = when {
+            parts.size == 2 && parts[0] == "document" -> parts[1]
+            parts.size == 4 && parts[0] == "tree" && parts[2] == "document" -> parts[3]
+            else -> return reference
+        }
+        val decoded = java.net.URLDecoder.decode(id.replace("+", "%2B"), "UTF-8")
+        "${uri.rawAuthority}:$decoded"
+    }.getOrDefault(reference)
 }
 
 /** Delete one explicitly confirmed document only; providers may refuse write access. */

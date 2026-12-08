@@ -352,7 +352,9 @@ fun PlaylistWorkflowHost(
             catch (e: Exception) { error = "Review could not be saved for restart." }
         }
     }
-    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val audioLocation = remember(context) { AudioImportLocation(context) }
+    val audioPicker = rememberLauncherForActivityResult(RememberedAudioDocument(audioLocation)) { uri ->
+        audioLocation.remember(uri)
         val target = session.pendingFileAssignment
         session.pendingFileAssignment = null
         if (uri != null && target != null && review === target.first) runTask {

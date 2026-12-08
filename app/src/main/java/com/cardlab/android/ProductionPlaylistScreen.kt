@@ -94,7 +94,9 @@ private fun ConnectedPlaylistScreen(
         owner.launchSpotify = { spotifyLauncher.launch(it) }
         onDispose { owner.launchSpotify = null }
     }
-    val catalogPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+    val audioLocation = remember(app) { AudioImportLocation(app) }
+    val catalogPicker = rememberLauncherForActivityResult(RememberedAudioDocuments(audioLocation)) {
+        audioLocation.remember(it.firstOrNull())
         owner.addRecordings(it, create = false)
     }
     val externalCatalogPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
@@ -102,7 +104,8 @@ private fun ConnectedPlaylistScreen(
     }
     var discoveryOptions by remember { mutableStateOf(false) }
     var catalogConfirmation by remember { mutableStateOf(false) }
-    val playlistPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+    val playlistPicker = rememberLauncherForActivityResult(RememberedAudioDocuments(audioLocation)) {
+        audioLocation.remember(it.firstOrNull())
         owner.addRecordings(it, create = true)
     }
     var coverError by remember { mutableStateOf<String?>(null) }

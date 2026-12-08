@@ -7,6 +7,17 @@ class PlaylistReviewSessionTest {
     private val track = ImportedTrack("Song", listOf("Artist"), 1000L)
     private fun candidate(id: String) = AudioCandidate("Song", track.artists, track.durationMs, AudioOrigin.LOCAL_FILE, id)
 
+    @Test fun recordingChoicesShowNewestImportsFirstEvenWithAnOlderSelection() {
+        val oldest = candidate("oldest")
+        val previous = candidate("previous")
+        val newest = candidate("newest")
+        val other = candidate("other")
+        assertEquals(
+            listOf(newest, previous, oldest, other),
+            recordingChoices(listOf(oldest, previous, newest), oldest, listOf(previous, other, newest))
+        )
+    }
+
     @Test fun duplicateTracksRetainIndependentDecisionsAndAlternatives() {
         val first = candidate("first")
         val second = candidate("second")

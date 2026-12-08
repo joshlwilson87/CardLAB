@@ -615,8 +615,9 @@ fun PlaylistWorkflowHost(
     }
     choosing?.let { index ->
         val row = review?.rows?.getOrNull(index)
-        val choices = (listOfNotNull(row?.candidate) + alternatives.getOrNull(index).orEmpty() +
-            service.replacementCandidates()).distinctBy(::reviewRecordingKey)
+        val choices = recordingChoices(
+            service.replacementCandidates(), row?.candidate, alternatives.getOrNull(index).orEmpty()
+        )
         fun closeChooser() { stopPreview(); choosing = null }
         AlertDialog(onDismissRequest = { closeChooser() }, title = { Text("Choose a recording") },
             text = {
@@ -712,6 +713,13 @@ internal fun eligibleForBulkApproval(row: TrackReview): Boolean =
     row.decision == ReviewDecision.UNREVIEWED && row.candidate?.let {
         AudioMatcher.score(row.track, it).match in setOf(RecordingMatch.EXACT, RecordingMatch.PROBABLE)
     } == true
+
+internal fun recordingChoices(
+    recordingsInImportOrder: List<AudioCandidate>,
+    selected: AudioCandidate?,
+    alternatives: List<AudioCandidate>
+): List<AudioCandidate> =
+    (recordingsInImportOrder.asReversed() + listOfNotNull(selected) + alternatives).distinctBy(::reviewRecordingKey)
 
 private fun reviewRecordingKey(candidate: AudioCandidate): String =
     if (candidate.origin == AudioOrigin.AUTHORIZED_DOWNLOAD && permittedAudioStorageKey(candidate.reference) == null)

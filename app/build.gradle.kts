@@ -8,7 +8,7 @@ android {
  namespace = "com.cardlab.android"
  compileSdk = 35
  buildToolsVersion = "35.0.0"
- defaultConfig { applicationId = "com.cardlab.android"; minSdk = 30; targetSdk = 35; versionCode = 12; versionName = "0.1.11"; manifestPlaceholders["appAuthRedirectScheme"] = "com.cardlab.android" }
+ defaultConfig { applicationId = "com.cardlab.android"; minSdk = 30; targetSdk = 35; versionCode = 13; versionName = "0.1.12"; manifestPlaceholders["appAuthRedirectScheme"] = "com.cardlab.android" }
  buildFeatures { compose = true; aidl = true; buildConfig = true }
  defaultConfig { buildConfigField("String", "COMPANION_SIGNER_SHA256", "\"$companionPins\"") }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

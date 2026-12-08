@@ -3,7 +3,7 @@ package com.cardlab.android
 /** Pure mapping; never expose source references or cloud IDs before verification. */
 internal fun playlistJobRows(snapshots: Collection<AudioJobSnapshot>, accountKey: String?): List<PlaylistJobUi> {
     if (accountKey.isNullOrBlank()) return emptyList()
-    return snapshots.filter { it.job.accountKey == accountKey }.map { snapshot ->
+    return snapshots.filter { it.job.accountKey == accountKey }.sortedWith(compareByDescending<AudioJobSnapshot> { it.job.createdAt }.thenBy { it.job.id }).map { snapshot ->
         val job = snapshot.job
         val stage = job.stage
         val reconcile = stage == AudioStage.NEEDS_RECONCILIATION || job.publicationPending

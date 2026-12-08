@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.StateFlow
@@ -70,9 +72,14 @@ fun PlaylistJobsScreen(
         if (jobs.isEmpty()) Text("No playlist jobs yet. Your submitted playlists will appear here.")
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(jobs, key = { it.id }) { job ->
+                var expandedOverride by rememberSaveable(job.id) { mutableStateOf<Boolean?>(null) }
+                val expanded = expandedOverride ?: (job.id == jobs.firstOrNull()?.id || job.canCancel)
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(job.title, style = MaterialTheme.typography.titleLarge)
+                        Row(Modifier.fillMaxWidth().clickable { expandedOverride = !expanded }, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(job.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            Text(if (expanded) "Collapse" else "Expand", color = MaterialTheme.colorScheme.primary)
+                        }
                         if (job.simulated) Text("Demo only — no cloud changes", color = MaterialTheme.colorScheme.error)
                         Text(when (job.phase) {
                             PlaylistJobPhase.QUEUED -> "Waiting to start"
@@ -88,9 +95,10 @@ fun PlaylistJobsScreen(
                         })
                         if (job.totalTracks > 0) {
                             val done = job.completedTracks.coerceIn(0, job.totalTracks)
-                            LinearProgressIndicator(progress = { done.toFloat() / job.totalTracks }, modifier = Modifier.fillMaxWidth())
+                            if (expanded) LinearProgressIndicator(progress = { done.toFloat() / job.totalTracks }, modifier = Modifier.fillMaxWidth())
                             Text("$done of ${job.totalTracks} tracks processed")
                         }
+                        if (expanded) {
                         job.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                         if (job.canRetry) OutlinedButton(onClick = { source.retry(job.id) }, modifier = Modifier.fillMaxWidth()) { Text(if (job.phase == PlaylistJobPhase.QUEUED) "Start processing" else "Resume processing") }
                         if (job.canReconcile) OutlinedButton(onClick = { source.reconcile(job.id) },
@@ -100,6 +108,7 @@ fun PlaylistJobsScreen(
                             val id = requireNotNull(job.verifiedPlaylistId)
                             Button(onClick = { onWriteCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Write an NFC card") }
                             OutlinedButton(onClick = { onDesignCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Design a card label") }
+                        }
                         }
                     }
                 }

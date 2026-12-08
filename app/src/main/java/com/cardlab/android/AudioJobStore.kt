@@ -20,7 +20,8 @@ data class AudioJob(
     val verified: Boolean = false,
     val failureStage: AudioStage? = null,
     val failureHttpStatus: Int? = null,
-    val failureLimit: MyoLimit? = null
+    val failureLimit: MyoLimit? = null,
+    val createdAt: Long = System.currentTimeMillis()
 ) {
     init {
         require(UUID.fromString(id).toString() == id)
@@ -83,6 +84,7 @@ class PrivateAudioJobStore(context: Context) : AudioJobStore {
 internal object AudioJobCodec {
     fun encode(job: AudioJob): String = JSONObject().apply {
         put("version", 1)
+        put("createdAt", job.createdAt)
         put("id", job.id)
         put("account", job.accountKey)
         put("title", job.collection.title)
@@ -146,7 +148,8 @@ internal object AudioJobCodec {
             verified = json.getBoolean("verified"),
             failureStage = (json.opt("failureStage") as? String)?.let { AudioStage.valueOf(it) },
             failureHttpStatus = (json.opt("failureHttpStatus") as? Number)?.toInt(),
-            failureLimit = (json.opt("failureLimit") as? String)?.let { MyoLimit.valueOf(it) }
+            failureLimit = (json.opt("failureLimit") as? String)?.let { MyoLimit.valueOf(it) },
+            createdAt = json.optLong("createdAt", 0L)
         )
     }
 }

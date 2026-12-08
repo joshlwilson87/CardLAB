@@ -49,7 +49,7 @@ internal fun localReviewMatches(track: ImportedTrack, candidates: List<AudioCand
         }
         val score = variants.map { AudioMatcher.score(track, it) }.filter { !it.versionConflict }.maxByOrNull { it.confidence }
             ?: return@mapNotNull null
-        if (score.confidence >= 70)
+        if (score.confidence >= 70 && score.match == RecordingMatch.PROBABLE)
             RankedAudio(candidate, score.confidence.coerceAtMost(95), false, RecordingMatch.UNCERTAIN)
         else null
     }

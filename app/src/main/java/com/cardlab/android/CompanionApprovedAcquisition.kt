@@ -25,9 +25,21 @@ internal fun companionSourceFor(url: HttpUrl): String? {
         url.host == "upload.wikimedia.org" && url.encodedPath.startsWith("/wikipedia/") -> "commons"
         (url.host == "archive.org" || url.host.endsWith(".archive.org")) &&
             (url.encodedPath.startsWith("/download/") || url.encodedPath.startsWith("/items/")) -> "archive"
+        url.host == "upload.wikimedia.org" || url.host == "archive.org" || url.host.endsWith(".archive.org") -> null
+        isDirectCompanionFile(url) -> "direct"
         else -> null
     }
 }
+
+private fun isDirectCompanionFile(url: HttpUrl): Boolean {
+    val host = url.host
+    if (!host.contains('.') || host.endsWith('.') || host.contains(':') ||
+        host.all { it.isDigit() || it == '.' } ||
+        listOf(".local", ".localhost", ".internal", ".home.arpa").any(host::endsWith)) return false
+    return url.encodedPath.substringAfterLast('/').substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in
+        setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac")
+}
+
 internal fun configuredCompanionSigners(): Set<String> =
     BuildConfig.COMPANION_SIGNER_SHA256.split(",").filter { it.isNotEmpty() }.toSet()
 

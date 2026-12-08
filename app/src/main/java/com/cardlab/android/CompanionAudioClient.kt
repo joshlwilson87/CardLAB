@@ -71,7 +71,7 @@ internal object CompanionAudioClient {
         progress: (Long, Long?) -> Unit,
     ) {
         checkActive()
-        require(source in setOf("commons", "archive"))
+        require(source in setOf("commons", "archive", "direct"))
         require(approvedUrl.length in 1..4096)
         check(busy.compareAndSet(false, true)) { "Companion is busy." }
         var created = false
@@ -123,6 +123,11 @@ internal object CompanionAudioClient {
                                 trusted()
                                 check(endpoint.protocolVersion() == 2 && endpoint.supportsAudioImport()) {
                                     "Companion acquisition unavailable."
+                                }
+                                if (source == "direct") {
+                                    check(runCatching { endpoint.supportsDirectAudio() }.getOrDefault(false)) {
+                                        "Update the trusted Audio Engine to use this direct file source."
+                                    }
                                 }
                                 val id = endpoint.startAuthorizedAudio(source, approvedUrl)
                                 jobId = id

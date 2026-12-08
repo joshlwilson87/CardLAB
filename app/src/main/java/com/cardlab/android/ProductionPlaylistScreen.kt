@@ -203,8 +203,8 @@ private fun ConnectedPlaylistScreen(
                         Checkbox(companion, { companion = it })
                         Text("Use CardLAB Audio Engine (trial)")
                     }
-                    if (companion && !eligible) Text("Choose a direct Wikimedia Commons or Internet Archive audio file without credentials or query parameters.")
-                    if (companion && eligible) Text("Requires the trusted Audio Engine. No automatic fallback.")
+                    if (companion && !eligible) Text("Choose a supported direct audio file URL without credentials or query parameters (such as MP3, M4A, OGG, WAV or FLAC). Webpages are not supported.")
+                    if (companion && eligible) Text("Requires the trusted Audio Engine. No automatic fallback. Only use files you are authorised to download and copy into Yoto.")
                 }
                 Text("Confirm you have permission to download and use this recording in Yoto.")
             } }, dismissButton = { TextButton(onClick = { addPermitted = false }) { Text("Cancel") } },

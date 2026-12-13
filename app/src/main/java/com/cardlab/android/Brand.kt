@@ -20,10 +20,12 @@ import androidx.compose.ui.unit.dp
 val Butter = Color(0xFFFFDF70)
 val Coral = Color(0xFFF47B67)
 val Mint = Color(0xFFC5E4D9)
+val Sky = Color(0xFFBCE5FA)
+val Lavender = Color(0xFFDFD6F6)
 val Ink = Color(0xFF25252D)
 val Cream = Color(0xFFFFF8E9)
-private val Light = lightColorScheme(primary=Ink,onPrimary=Cream,primaryContainer=Butter,onPrimaryContainer=Ink,secondaryContainer=Color(0xFFF6B5A8),onSecondaryContainer=Ink,tertiaryContainer=Mint,onTertiaryContainer=Ink,background=Cream,onBackground=Ink,surface=Cream,onSurface=Ink,surfaceVariant=Color(0xFFF0E8D8),onSurfaceVariant=Color(0xFF514B43))
-private val Dark = darkColorScheme(primary=Butter,onPrimary=Ink,primaryContainer=Butter,onPrimaryContainer=Ink,secondaryContainer=Color(0xFFF6B5A8),onSecondaryContainer=Ink,tertiaryContainer=Mint,onTertiaryContainer=Ink,background=Ink,onBackground=Cream,surface=Ink,onSurface=Cream,surfaceVariant=Color(0xFF36363F),onSurfaceVariant=Color(0xFFE4DCCD))
+private val Light = lightColorScheme(primary=Ink,onPrimary=Cream,primaryContainer=Butter,onPrimaryContainer=Ink,secondaryContainer=Color(0xFFF6B5A8),onSecondaryContainer=Ink,tertiaryContainer=Mint,onTertiaryContainer=Ink,background=Cream,onBackground=Ink,surface=Color.White,onSurface=Ink,surfaceContainer=Color(0xFFF9F3E7),surfaceContainerHighest=Color(0xFFF4ECDE),surfaceVariant=Color(0xFFF0E8D8),onSurfaceVariant=Color(0xFF514B43))
+private val Dark = darkColorScheme(primary=Butter,onPrimary=Ink,primaryContainer=Butter,onPrimaryContainer=Ink,secondaryContainer=Color(0xFFF6B5A8),onSecondaryContainer=Ink,tertiaryContainer=Mint,onTertiaryContainer=Ink,background=Ink,onBackground=Cream,surface=Ink,onSurface=Cream,surfaceContainer=Color(0xFF2B2B34),surfaceContainerHighest=Color(0xFF36363F),surfaceVariant=Color(0xFF36363F),onSurfaceVariant=Color(0xFFE4DCCD))
 enum class CardLabAppearance(val label: String) {
  System("System"), Light("Light"), Dark("Dark"), Playful("Playful");
  companion object {
@@ -37,7 +39,8 @@ private val Playful = lightColorScheme(
  secondaryContainer=Mint,onSecondaryContainer=Ink,
  tertiary=Color(0xFF67508D),onTertiary=Color.White,
  tertiaryContainer=Color(0xFFDFD6F6),onTertiaryContainer=Ink,
- background=Cream,onBackground=Ink,surface=Color(0xFFFFFCF6),onSurface=Ink,
+ background=Cream,onBackground=Ink,surface=Color.White,onSurface=Ink,
+ surfaceContainer=Color(0xFFF8F2E8),surfaceContainerHighest=Color(0xFFF0EAF8),
  surfaceVariant=Color(0xFFF0E8D8),onSurfaceVariant=Color(0xFF514B43),
  error=Color(0xFFB3261E),onError=Color.White
 )
@@ -54,11 +57,11 @@ private val LocalCardLabDark = androidx.compose.runtime.compositionLocalOf { fal
  MaterialTheme(colorScheme=scheme, typography=base.copy(headlineLarge=base.headlineLarge.copy(fontWeight=FontWeight.ExtraBold),headlineMedium=base.headlineMedium.copy(fontWeight=FontWeight.Bold),titleLarge=base.titleLarge.copy(fontWeight=FontWeight.Bold)),shapes=Shapes(medium=RoundedCornerShape(16.dp),large=RoundedCornerShape(24.dp)),content=content)
  }
 }
-@Composable fun BrandHeader() {
- Row(verticalAlignment=Alignment.CenterVertically) {
-  Image(painterResource(R.drawable.cardlab_mark),contentDescription=null,modifier=Modifier.size(64.dp))
-  Column {
-   Text(buildAnnotatedString { append("Card"); withStyle(SpanStyle(color=if(LocalCardLabDark.current) Coral else Color(0xFFB84432))) { append("LAB") } },style=MaterialTheme.typography.headlineLarge)
+@Composable fun BrandHeader(modifier: Modifier = Modifier) {
+ Row(modifier, verticalAlignment=Alignment.CenterVertically) {
+  Image(painterResource(R.drawable.cardlab_mark),contentDescription=null,modifier=Modifier.size(40.dp))
+  Column(Modifier.padding(start=8.dp)) {
+   Text(buildAnnotatedString { append("Card"); withStyle(SpanStyle(color=if(LocalCardLabDark.current) Coral else Color(0xFFB84432))) { append("LAB") } },style=MaterialTheme.typography.titleLarge)
    Text("Little cards. Big possibilities.",style=MaterialTheme.typography.bodySmall)
   }
  }

@@ -56,6 +56,7 @@ fun PlaylistJobsScreen(
     onWriteCard: (String) -> Unit,
     onDesignCard: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onSettings: (() -> Unit)? = null,
     activeReferences: (() -> Set<String>)? = null
 ) {
     val jobs by source.jobs.collectAsState()
@@ -82,9 +83,9 @@ fun PlaylistJobsScreen(
     }
     var removal by remember { mutableStateOf<String?>(null) }
     var cancellation by remember { mutableStateOf<String?>(null) }
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onClick = onBack) { Text("Back") }
-        Text("My playlist jobs", style = MaterialTheme.typography.headlineMedium)
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HubHeader("Playlist jobs", onBack, onSettings)
+        if (jobs.any { it.canRetry || it.canCancel || it.canReconcile }) CreationStage(3)
         if (Build.VERSION.SDK_INT >= 33 && !canNotify && jobs.any { it.canRetry || it.canCancel }) {
             TextButton(onClick = { requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
                 Text("Allow processing notifications")

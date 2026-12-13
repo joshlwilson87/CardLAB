@@ -66,8 +66,10 @@ class PlaylistDemoSource : PlaylistWorkflowService, PlaylistFlowSpotifySource, P
 fun PlaylistDemoScreen(onExit: () -> Unit) {
     val source = remember { PlaylistDemoSource() }
     val session = remember { PlaylistReviewSession() }
+    var showJobs by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Text("DEMO — synthetic data, no cloud changes")
-        PlaylistFlowScreen(source, source, source, session, onExit, {}, {}, Modifier.weight(1f))
+        if (showJobs) PlaylistJobsScreen(source, { showJobs = false }, {}, {}, Modifier.weight(1f))
+        else PlaylistFlowScreen(source, source, session, onExit, { showJobs = true }, Modifier.weight(1f))
     }
 }

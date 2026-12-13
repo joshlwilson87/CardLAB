@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
-internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit, onJobs: () -> Unit) {
+internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit, onJobs: () -> Unit, onSettings: (() -> Unit)? = null) {
     val store = remember(account) { PodcastStore(app, account) }
     val feeds = remember { PodcastFeeds() }
     val snapshots by app.playlistProcessing.manager.snapshots.collectAsState()
@@ -91,8 +91,7 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
     fun back() { if (recipe != null) selectedId = null else onExit() }
     BackHandler { back() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TextButton(onClick = ::back) { Text("Back") }
-        Text("Podcasts", style = MaterialTheme.typography.headlineMedium)
+        HubHeader("Podcasts", ::back, onSettings)
         if (busy.isNotEmpty()) { Text(busy); LinearProgressIndicator(Modifier.fillMaxWidth()) }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (recipe == null) {

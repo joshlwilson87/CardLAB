@@ -211,6 +211,9 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         }
     }
 
+    internal val hasRememberedPlaylistAccount: Boolean
+        get() = verifiedAccount != null && canManageContent()
+
     private fun canManageContent() = YotoAuthorization.canManage(state.scope)
 
     private fun requireManagementGrant() {

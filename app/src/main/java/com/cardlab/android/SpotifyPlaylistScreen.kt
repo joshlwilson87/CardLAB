@@ -30,12 +30,11 @@ interface SpotifyBrowserSource {
 }
 
 @Composable
-fun SpotifyPlaylistScreen(source: SpotifyBrowserSource, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun SpotifyPlaylistScreen(source: SpotifyBrowserSource, onBack: () -> Unit, modifier: Modifier = Modifier, onSettings: (() -> Unit)? = null) {
     val state by source.state.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onClick = onBack) { Text("Back") }
-        Text("Import from Spotify", style = MaterialTheme.typography.headlineMedium)
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        HubHeader("Import from Spotify", onBack, onSettings)
         Text("Import playlist names and track details. Audio recordings are matched separately.")
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -21,7 +21,8 @@ fun ProductionPlaylistScreen(
     model: PlaylistIntegrationModel,
     jobsOnly: Boolean,
     podcastsOnly: Boolean = false,
-    onPodcastJobs: () -> Unit = {},
+    onOpenJobs: () -> Unit,
+    onSettings: () -> Unit,
     onAuthorize: () -> Unit,
     signInError: String? = null,
     onExit: () -> Unit,
@@ -52,8 +53,7 @@ fun ProductionPlaylistScreen(
     if (owner == null || preparing) {
         BackHandler(onBack = onExit)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onExit) { Text("Back to CardLAB") }
-            Text(when { jobsOnly -> "Playlist jobs"; podcastsOnly -> "Podcasts"; else -> "Create a playlist" }, style = MaterialTheme.typography.headlineMedium)
+            HubHeader(when { jobsOnly -> "Playlist jobs"; podcastsOnly -> "Podcasts"; else -> "Create a playlist" }, onExit, onSettings)
             Text("Connect Yoto with permission to create personal playlists.")
             (signInError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -67,16 +67,16 @@ fun ProductionPlaylistScreen(
             Column(Modifier.fillMaxSize()) {
                 jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 PlaylistJobsScreen(app.playlistProcessing.jobs, onExit, onWriteCard, onDesignCard,
-                    Modifier.weight(1f), activeReferences = {
+                    Modifier.weight(1f), onSettings = onSettings, activeReferences = {
                         check(!owner.importing && !owner.review.busy)
                         owner.review.review?.rows.orEmpty().mapNotNull { it.candidate?.reference }.toSet() +
                             listOfNotNull(owner.review.artwork)
                     })
             }
         } else if (podcastsOnly) {
-            PodcastsScreen(app, owner.account, onExit, onPodcastJobs)
+            PodcastsScreen(app, owner.account, onExit, onOpenJobs, onSettings)
         } else {
-            ConnectedPlaylistScreen(app, owner, onExit, onWriteCard, onDesignCard)
+            ConnectedPlaylistScreen(app, owner, onExit, onOpenJobs, onSettings)
         }
     }
 }
@@ -86,8 +86,8 @@ private fun ConnectedPlaylistScreen(
     app: CardLabApp,
     owner: PlaylistAccountSession,
     onExit: () -> Unit,
-    onWriteCard: (String) -> Unit,
-    onDesignCard: (String) -> Unit
+    onOpenJobs: () -> Unit,
+    onSettings: () -> Unit
 ) {
     val session = owner.review
     val spotify = owner.spotify
@@ -227,8 +227,8 @@ private fun ConnectedPlaylistScreen(
         }
         jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (owner.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
-        PlaylistFlowScreen(owner.workflow, spotify, app.playlistProcessing.jobs, session,
-            onExit, onWriteCard, onDesignCard, Modifier.weight(1f), draftAccount = owner.account)
+        PlaylistFlowScreen(owner.workflow, spotify, session, onExit, onOpenJobs, Modifier.weight(1f),
+            draftAccount = owner.account, onSettings = onSettings)
     }
     if (requestCleanupAccess) AlertDialog(onDismissRequest = { requestCleanupAccess = false },
         title = { Text("Allow source audio cleanup?") },

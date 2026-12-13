@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -61,18 +62,31 @@ fun StudioDimensionsDialog(initial:CardDimensions,onDismiss:()->Unit,onApply:(Ca
 
 @Composable
 fun StudioProjectLibrary(projects:List<StudioDesign>,onNew:()->Unit,onOpen:(StudioDesign)->Unit,
-    onDuplicate:(StudioDesign)->Unit,onDelete:(StudioDesign)->Unit,onPrint:()->Unit,onClose:()->Unit,images:Map<String,android.graphics.Bitmap>,onRename:(StudioDesign,String)->Unit) {
-    var query by remember{mutableStateOf("")}
+    onDuplicate:(StudioDesign)->Unit,onDelete:(StudioDesign)->Unit,onPrint:()->Unit,
+    onTemplates:()->Unit,onCleanup:()->Unit,images:Map<String,android.graphics.Bitmap>,
+    onRename:(StudioDesign,String)->Unit,modifier:Modifier=Modifier,queued:Int=0) {
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var deleting by remember{mutableStateOf<StudioDesign?>(null)}
     var renaming by remember{mutableStateOf<StudioDesign?>(null)}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+    var options by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp, vertical=8.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)){
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-            TextButton(onClick=onClose){Text("Back")}
-            Text("Card Studio",style=MaterialTheme.typography.titleLarge)
-            TextButton(onClick=onPrint){Text("Print queue")}
+        ActionTile("New label", "Start with a blank design", Lavender, onNew, Modifier.fillMaxWidth(), compact = true)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick=onTemplates, modifier=Modifier.weight(1f)) { Text("Templates") }
+            OutlinedButton(onClick=onPrint, modifier=Modifier.weight(1f)) {
+                Text(if (queued == 0) "Print queue" else "Queue · $queued")
+            }
         }
-        Button(onClick=onNew,modifier=Modifier.fillMaxWidth()){Text("Create a design")}
+        Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+            Text("Saved designs", Modifier.weight(1f), style=MaterialTheme.typography.titleLarge)
+            Box {
+                TextButton(onClick={options=true}) { Text("Options") }
+                DropdownMenu(expanded=options,onDismissRequest={options=false}) {
+                    DropdownMenuItem(text={Text("Clean unused artwork")},onClick={options=false;onCleanup()})
+                }
+            }
+        }
         OutlinedTextField(query,{query=it},label={Text("Search saved designs")},singleLine=true,modifier=Modifier.fillMaxWidth())
         if(projects.isEmpty())Text("Your saved designs will appear here.")
         for(project in projects.filter{it.title.contains(query,ignoreCase=true)}){

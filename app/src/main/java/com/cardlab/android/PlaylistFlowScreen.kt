@@ -18,17 +18,18 @@ interface PlaylistFlowSpotifySource : SpotifyBrowserSource {
 fun PlaylistFlowScreen(
     workflow: PlaylistWorkflowService,
     spotify: PlaylistFlowSpotifySource,
-    jobs: PlaylistJobsUiSource,
     session: PlaylistReviewSession,
     onExit: () -> Unit,
-    onWriteCard: (String) -> Unit,
-    onDesignCard: (String) -> Unit,
+    onOpenJobs: () -> Unit,
     modifier: Modifier = Modifier,
-    draftAccount: String? = null
+    draftAccount: String? = null,
+    onSettings: (() -> Unit)? = null
 ) {
     var page by session::page
-    BackHandler(enabled = !session.busy) {
-        if (page == "review") onExit() else page = "review"
+    BackHandler {
+        if (!session.busy) {
+            if (page == "spotify") page = "review" else onExit()
+        }
     }
     val selection by spotify.selectedPlaylist.collectAsState()
     LaunchedEffect(selection, page) {
@@ -36,18 +37,15 @@ fun PlaylistFlowScreen(
     }
     Column(modifier.fillMaxSize()) {
         when (page) {
-            "spotify" -> SpotifyPlaylistScreen(spotify, onBack = { page = "review" }, modifier = Modifier.weight(1f))
-            "jobs" -> PlaylistJobsScreen(jobs, onBack = { page = "review" }, onWriteCard = onWriteCard,
-                onDesignCard = onDesignCard, modifier = Modifier.weight(1f))
+            "spotify" -> SpotifyPlaylistScreen(spotify, onBack = { page = "review" }, modifier = Modifier.weight(1f), onSettings = onSettings)
             else -> {
                 PlaylistWorkflowHost(workflow, onSpotify = {
                     spotify.clearSelection()
                     page = "spotify"
                 }, spotifyPlaylist = selection, onExit = onExit, onJob = {
                     spotify.clearSelection()
-                    page = "jobs"
-                }, modifier = Modifier.weight(1f), session = session, draftAccount = draftAccount, onOpenJobs = { page = "jobs" })
-                if (session.review == null) OutlinedButton(onClick = { page = "jobs" }, enabled = !session.busy, modifier = Modifier.fillMaxWidth()) { Text("View playlist jobs") }
+                    onOpenJobs()
+                }, modifier = Modifier.weight(1f), session = session, draftAccount = draftAccount, onOpenJobs = onOpenJobs, onSettings = onSettings)
             }
         }
     }

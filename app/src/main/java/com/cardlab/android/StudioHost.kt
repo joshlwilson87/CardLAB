@@ -20,7 +20,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 
 @Composable
-fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
+fun StudioHost(
+    session: StudioSession,
+    returnAfterEditor: Boolean,
+    onClose: () -> Unit,
+    hubHeader: @Composable () -> Unit,
+    hubNavigation: @Composable () -> Unit
+) {
     val context=LocalContext.current
     val store=remember{StudioStore(context)}
     val scope=rememberCoroutineScope()
@@ -42,7 +48,8 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
     var notice by remember{mutableStateOf("")}
     var rename by remember{mutableStateOf(false)}
     var canva by rememberSaveable{mutableStateOf(false)}
-    var templates by remember{mutableStateOf(false)}
+    var templates by rememberSaveable { mutableStateOf(false) }
+    var newTemplate by rememberSaveable { mutableStateOf(false) }
     val images=remember{mutableStateMapOf<String,Bitmap>()}
     fun task(action:suspend ()->Unit){scope.launch{
         try{error="";action()}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Studio operation failed"}
@@ -75,7 +82,7 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
         projects=store.list()
         if (editor == null) {
             editor = projects.firstOrNull { it.id == projectId }?.let { StudioEditorState(it).apply { if (rearSide && it.backLayers != null) side(true) } }
-                ?: if (projectId == null) seed?.let { StudioEditorState(StudioTemplates.create(it.title,it.artwork,it.id)) } else null
+
         }
         queue=store.loadQueue();store.recoveryNotice?.let{notice=it};queueReady=true}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Cannot load projects or print queue"}}
     LaunchedEffect(queue,queueReady){if(queueReady){try{store.saveQueue(queue)}catch(e:CancellationException){throw e}catch(e:Exception){error="Print queue could not be saved"}}}
@@ -92,7 +99,7 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
         val target=editor ?: return
         if(closing)return
         closing=true
-        task{try{store.save(target.design);projects=store.list();if(editor===target){editor=null;projectId=null};notice="Design saved"}finally{closing=false}}
+        task{try{store.save(target.design);projects=store.list();if(editor===target){editor=null;projectId=null;if(returnAfterEditor)onClose()};notice="Design saved"}finally{closing=false}}
     }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
         val target=importTarget;importTarget=null
@@ -142,7 +149,7 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()){
         if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
-        if(!queueReady){TextButton(onClick=onClose){Text("Back")};if(error.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())}
+        if(!queueReady){ hubHeader(); if(error.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth()) }
         else if(printing)StudioQueueScreen(queue,{queue=it},{
             exportPdf(null)
         },{printing=false},busy,images,onDownload={
@@ -194,7 +201,6 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
             if(dimensions)StudioDimensionsDialog(state.design.dimensions,{dimensions=false}){d->dimensions=false;if((state.design.canvaDesignId!=null || state.design.rearCanvaId!=null) && CanvaGeometry.pixels(d)!=CanvaGeometry.pixels(state.design.dimensions))pendingResize=d else state.change(state.design.resize(d))}
             pendingResize?.let{d->AlertDialog(onDismissRequest={pendingResize=null},title={Text("Change Canva design size?")},text={Text("Existing Canva links will be detached. Your Canva designs and local artwork are preserved. Create new sized designs after resizing. Undo restores the links.")},confirmButton={TextButton(onClick={state.change(state.design.resize(d));pendingResize=null}){Text("Resize")}},dismissButton={TextButton(onClick={pendingResize=null}){Text("Cancel")}})}
         }else {
-            TextButton(enabled=!busy && importTarget==null,onClick={confirmCleanup=true}){Text("Clean unused artwork")}
             if(confirmCleanup)AlertDialog(
                 onDismissRequest={confirmCleanup=false},
                 title={Text("Clean unused artwork?")},
@@ -214,10 +220,31 @@ fun StudioHost(seed:Playlist?,session:StudioSession,onClose:()->Unit) {
                 },
                 dismissButton={TextButton(onClick={confirmCleanup=false}){Text("Cancel")}}
             )
-            StudioProjectLibrary(projects,{editor=StudioEditorState(StudioTemplates.create("New card",null))},
-            {editor=StudioEditorState(it)},{p->task{store.save(p.duplicate());projects=store.list()}},
-            {p->task{store.delete(p.id);projects=store.list()}},{printing=true},onClose,images,
-            {p,title->task{store.rename(p.id,title);projects=store.list();notice="Design renamed"}})
+            hubHeader()
+            StudioProjectLibrary(
+                projects, { editor = StudioEditorState(StudioTemplates.create("New card", null)) },
+                { editor = StudioEditorState(it) }, { p -> task { store.save(p.duplicate()); projects = store.list() } },
+                { p -> task { store.delete(p.id); projects = store.list() } },
+                { printing = true }, { newTemplate = true }, { confirmCleanup = true },
+                images, { p, title -> task { store.rename(p.id, title); projects = store.list(); notice = "Design renamed" } },
+                Modifier.weight(1f), queue.sumOf { it.copies }
+            )
+            hubNavigation()
+            if (newTemplate) AlertDialog(
+                onDismissRequest = { newTemplate = false },
+                title = { Text("Choose a label template") },
+                text = {
+                    Column {
+                        StudioTemplates.names.forEachIndexed { index, name ->
+                            TextButton(onClick = {
+                                newTemplate = false
+                                editor = StudioEditorState(StudioTemplates.create("New card", null, style = index))
+                            }) { Text(name) }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { newTemplate = false }) { Text("Cancel") } }
+            )
         }
     }
 }

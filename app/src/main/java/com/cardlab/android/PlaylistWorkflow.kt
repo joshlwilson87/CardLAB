@@ -168,18 +168,19 @@ fun PlaylistWorkflowHost(
     modifier: Modifier = Modifier,
     session: PlaylistReviewSession = remember { PlaylistReviewSession() },
     draftAccount: String? = null,
-    onOpenJobs: () -> Unit = {}
+    onOpenJobs: () -> Unit = {},
+    onSettings: (() -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     var review by session::review
     var alternatives by session::alternatives
-    var input by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
     var format by rememberSaveable { mutableStateOf(PlaylistTextFormat.TEXT) }
     var busy by session::busy
     var submitting by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var filter by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf(false) }
     var missingOnly by rememberSaveable { mutableStateOf(false) }
     var focusReview by rememberSaveable { mutableStateOf(false) }
     var bulkConfirm by remember { mutableStateOf(false) }
@@ -432,18 +433,20 @@ fun PlaylistWorkflowHost(
         session.move(index, target)
     }
 
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             TextButton(onClick = onExit, enabled = !busy, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Back") }
             Text(if (review == null) "Create a playlist" else "Review tracks", style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f).padding(start = 8.dp))
             if (busy) TextButton(onClick = { job?.cancel() }, enabled = !submitting) { Text("Cancel") }
+            else if (onSettings != null) TextButton(onClick = onSettings) { Text("Settings") }
         }
         if (busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(progress.ifBlank { "Working…" }, style = MaterialTheme.typography.bodySmall)
         }
         val current = review
+        if (draftReady) CreationStage(if (current == null) 1 else 2)
         if (current == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (!draftReady) {
             LinearProgressIndicator(Modifier.fillMaxWidth())

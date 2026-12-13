@@ -22,7 +22,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /** Review and Spotify callback ownership outlive the composition and activity recreation. */
 class PlaylistIntegrationModel : ViewModel() {
     private var watching = false
-    var returnPage = "Create"
     var active by mutableStateOf<PlaylistAccountSession?>(null)
         private set
 

@@ -41,6 +41,8 @@ import kotlinx.coroutines.async
 
 class MainActivity : ComponentActivity() {
  private var page by mutableStateOf("Home")
+ private var appearance by mutableStateOf(CardLabAppearance.System)
+ private var settingsReturnPage by mutableStateOf("Home")
  private val studioSession by viewModels<StudioSession>()
  private val playlistIntegration by viewModels<PlaylistIntegrationModel>()
  private var studioSeedId by mutableStateOf<String?>(null)
@@ -414,13 +416,16 @@ class MainActivity : ComponentActivity() {
   playlistIntegration.returnPage = savedInstanceState?.getString("verifiedReturnPage") ?: "Create"
   if (savedInstanceState == null || scan.history.isEmpty()) loadHistory()
   page = savedInstanceState?.getString("page") ?: "Home"
-  setContent { CardLabTheme { Surface(Modifier.fillMaxSize()) { AppScreen() } } }
+  appearance = CardLabAppearance.fromPreference(getSharedPreferences("appearance", MODE_PRIVATE).getString("theme", null))
+  settingsReturnPage = savedInstanceState?.getString("settingsReturnPage") ?: "Home"
+  setContent { CardLabTheme(appearance) { Surface(Modifier.fillMaxSize()) { AppScreen() } } }
   updates.check()
   if (client.connected.value) task { client.refreshLibrary() }
  }
 
  override fun onSaveInstanceState(outState: Bundle) {
   outState.putString("page", page)
+  outState.putString("settingsReturnPage", settingsReturnPage)
   outState.putString("studioSeedId", studioSeedId)
   outState.putString("studioReturnPage", studioReturnPage)
   outState.putBoolean("detailFromCreation", detailFromCreation)
@@ -448,6 +453,7 @@ class MainActivity : ComponentActivity() {
    }
   }
   fun navigate(target:String) { selected=null; detailFromCreation=false; message=""; page=target }
+  fun openSettings() { if (page != "Settings") { settingsReturnPage = page; navigate("Settings") } }
   fun startStudio(seed: Playlist?) {
    studioReturnPage = page
    studioSeedId = seed?.id
@@ -483,8 +489,14 @@ class MainActivity : ComponentActivity() {
    navigate(if (target == "Home" && detailFromCreation) playlistIntegration.returnPage else target)
   } }
   Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-   BackHandler(scan.mode.isNotEmpty() || selected != null) {
-    if (scan.mode.isNotEmpty()) finish("Home") else closeDetail()
+   BackHandler(scan.mode.isNotEmpty() || selected != null || page == "Settings" || page in setOf("History", "Card management", "Cards", "Create hub")) {
+    when {
+     scan.mode.isNotEmpty() -> finish("Home")
+     selected != null -> closeDetail()
+     page == "Settings" -> navigate(settingsReturnPage)
+     page in setOf("History", "Card management") -> navigate("Cards")
+     else -> navigate("Home")
+    }
    }
    val identified = scan.inspection
    if (scan.mode == "inspect" && identified != null) {
@@ -512,7 +524,12 @@ class MainActivity : ComponentActivity() {
      { generation.incrementAndGet(); scan.verified=false; scan.status="Remove the previous card and present a different blank card."; enableReader() },
      {finish("Library")},{finish("Home")})
    } else {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) { BrandHeader(); TextButton(onClick={navigate("Settings")}){Text("Settings")} }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+     if(page == "Home") BrandHeader()
+     else if(page == "Settings") TextButton(onClick={navigate(settingsReturnPage)}) { Text("Back") }
+     else Text("CardLAB", style=MaterialTheme.typography.titleMedium)
+     if(page != "Settings") TextButton(onClick={openSettings()}){Text("Settings")}
+    }
     if(message.isNotEmpty() && page !in setOf("Create","Jobs","Podcasts")) Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
      Text(message,color=MaterialTheme.colorScheme.error,modifier=Modifier.weight(1f))
      TextButton(onClick={message=""}){Text("Dismiss")}
@@ -526,17 +543,29 @@ class MainActivity : ComponentActivity() {
         ActionTile("Make a card","Choose a playlist",Butter,{navigate("Library")},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="＋")
        }
        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min=86.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        ActionTile("Copy a card","Use a linked original",Coral,{selected=null;confirmDonor=true},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="▤")
+        ActionTile("Design a label","Card Studio",Coral,{startStudio(null)},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="✎")
         ActionTile("Read a card","Identify content",Mint,{selected=null;arm("inspect")},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="⌁")
        }
-       Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min=86.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        ActionTile("Podcasts","Manage episodes",Mint,{navigate("Podcasts")},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="◉")
-        ActionTile("Card Studio","Design and print",Butter,{startStudio(null)},Modifier.weight(1f).fillMaxHeight(),compact=true,marker="✎")
-       }
-       OutlinedButton(onClick={navigate("Card management")},modifier=Modifier.fillMaxWidth()){Text("Card management")}
-       OutlinedButton(onClick={navigate("Jobs")},modifier=Modifier.fillMaxWidth()){Text("Playlist jobs")}
+       OutlinedButton(onClick={navigate("Jobs")},modifier=Modifier.fillMaxWidth()){Text("Processing jobs")}
        Text("Recent history",style=MaterialTheme.typography.titleLarge)
        if(scan.history.isEmpty()) Text("No verified writes yet.") else scan.history.take(3).forEach { HistoryRow(it) }
+      }
+      "Create hub" -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+       Text("Create",style=MaterialTheme.typography.headlineMedium)
+       ActionTile("Create or resume playlist","Spotify, track list or local audio",Mint,{navigate("Create")},Modifier.fillMaxWidth(),marker="♫")
+       ActionTile("Podcasts","Manage feeds and episodes",Butter,{navigate("Podcasts")},Modifier.fillMaxWidth(),marker="◉")
+       OutlinedButton(onClick={playlistIntegration.returnPage="Create";navigate("Jobs")},modifier=Modifier.fillMaxWidth()){Text("Processing jobs")}
+      }
+      "Cards" -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+       Text("Cards",style=MaterialTheme.typography.headlineMedium)
+       ActionTile("Write a card","Choose a playlist",Butter,{navigate("Library")},Modifier.fillMaxWidth(),marker="＋")
+       Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        ActionTile("Read card","Identify content",Mint,{selected=null;arm("inspect")},Modifier.weight(1f),compact=true,marker="⌁")
+        ActionTile("Copy card","Use a linked original",Coral,{selected=null;confirmDonor=true},Modifier.weight(1f),compact=true,marker="▤")
+       }
+       OutlinedButton(onClick={navigate("Card management")},modifier=Modifier.fillMaxWidth()){Text("Card management")}
+       OutlinedButton(onClick={navigate("History")},modifier=Modifier.fillMaxWidth()){Text("Write history")}
+       scan.history.take(3).forEach { HistoryRow(it) }
       }
       "Create", "Jobs", "Podcasts" -> ProductionPlaylistScreen(app, playlistIntegration, jobsOnly = page == "Jobs",
        podcastsOnly = page == "Podcasts",
@@ -545,7 +574,7 @@ class MainActivity : ComponentActivity() {
        signInError = message.takeIf { it.isNotEmpty() },
        onExit = { if (page == "Jobs" && playlistIntegration.returnPage == "Podcasts") {
         playlistIntegration.returnPage = "Create"; navigate("Podcasts")
-       } else navigate("Home") },
+       } else navigate("Create hub") },
        onWriteCard = { openVerifiedPlaylist(it, false) },
        onDesignCard = { openVerifiedPlaylist(it, true) })
       "Library" -> if(selected==null) {
@@ -587,7 +616,7 @@ class MainActivity : ComponentActivity() {
        Button(onClick={arm("format")},modifier=Modifier.fillMaxWidth()){Text("Format blank card")}
        OutlinedButton(onClick={arm("erase")},modifier=Modifier.fillMaxWidth()){Text("Erase CardLAB-written card")}
        Text("Erase is available for cards verified by this build after writing. Existing links can also be replaced through the copy workflow.")
-       TextButton(onClick={navigate("Home")}){Text("Back")}
+       TextButton(onClick={navigate("Cards")}){Text("Back")}
       }
       "History" -> Column(Modifier.fillMaxSize()) {
        Text("History",style=MaterialTheme.typography.headlineMedium)
@@ -600,7 +629,16 @@ class MainActivity : ComponentActivity() {
        Text(if(connected) "Yoto connected" else "Yoto not connected")
        if(connected) OutlinedButton(onClick={task{client.logout();selected=null}},enabled=!busy){Text("Sign out")} else Button(onClick={startLogin()},enabled=!busy){Text("Connect Yoto")}
        if(connected) OutlinedButton(onClick={startLogin(true)},enabled=!busy){Text("Reauthorize Yoto playlist access")}
-        Text("Appearance: follows system")
+       Text("Appearance",style=MaterialTheme.typography.titleLarge)
+       CardLabAppearance.entries.forEach { option ->
+        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+         RadioButton(selected=appearance==option,onClick={
+          appearance=option
+          getSharedPreferences("appearance", MODE_PRIVATE).edit().putString("theme",option.name).apply()
+         })
+         Text(option.label)
+        }
+       }
        Text("Overwrite protection: scan and confirm each eligible card")
        updates.SettingsPanel(::startActivity) { updateInstaller.launch(it) }
        CompanionStatusPanel()
@@ -609,7 +647,19 @@ class MainActivity : ComponentActivity() {
       }
      }
     }
-    NavigationBar { listOf("Home","Library","History").forEach { target -> NavigationBarItem(selected=page==target,onClick={navigate(target)},icon={Text(when(target){"Home"->"⌂";"Library"->"♫";else->"↶"})},label={Text(target)}) } }
+    if(page in setOf("Home","Library","Create hub","Cards","History","Card management") && selected==null) {
+     NavigationBar { listOf("Home","Library","Create","Cards","Studio").forEach { target ->
+      val active = when(target) {
+       "Create" -> page == "Create hub"
+       "Cards" -> page in setOf("Cards","History","Card management")
+       else -> page == target
+      }
+      NavigationBarItem(selected=active,onClick={
+       if(target=="Studio") startStudio(null)
+       else navigate(if(target=="Create") "Create hub" else target)
+      },icon={Text(when(target){"Home"->"⌂";"Library"->"♫";"Create"->"＋";"Cards"->"▤";else->"✎"})},label={Text(target)})
+     } }
+    }
    }
   }
   updates.Prompt(scan.mode.isEmpty() && !scan.busy && !busy && !confirmDonor && !confirmDirect && !clear && !showLicense, ::startActivity) { updateInstaller.launch(it) }

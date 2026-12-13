@@ -1,8 +1,9 @@
-# CardLAB 0.1.16
+# CardLAB 0.2.0
 
-- Simplified playlist import: one primary button scans the saved folder or opens the file picker.
-- More contains folder configuration, artwork and alternative import options.
-- Each track has one recording assignment action combining existing recordings and selection of a new local file.
-- Existing matching, duplicate detection, approval and skip functionality is preserved.
+- Choose System, Light, Dark or Playful in Settings > Appearance. The preference persists across launches.
+- Playful uses warm cream surfaces, blue controls, mint and lavender accents.
+- New navigation destinations: Home, Library, Create, Cards and Studio.
+- System bar contrast follows the selected appearance.
+- Includes the previously unreleased streamlined playlist import and consolidated per-track recording assignment from 0.1.16.
 
-The interface changes passed Android CI #205 and #206. Physical-device review remains outstanding.
+Android CI #213 passed on the UI implementation. Physical-device validation of navigation, appearance, playlist workflows, NFC and label printing remains outstanding.

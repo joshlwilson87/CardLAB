@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -38,6 +39,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -421,7 +423,18 @@ class MainActivity : ComponentActivity() {
   if (savedInstanceState == null || scan.history.isEmpty()) loadHistory()
   navigation = AppNavigation.restore(savedInstanceState?.getStringArrayList("navigation"))
   appearance = CardLabAppearance.fromPreference(getSharedPreferences("appearance", MODE_PRIVATE).getString("theme", null))
-  setContent { CardLabTheme(appearance) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { AppScreen() } } }
+  setContent {
+   CardLabTheme(appearance) {
+    val background = MaterialTheme.colorScheme.background
+    SideEffect {
+     val bars = WindowCompat.getInsetsController(window, window.decorView)
+     val lightBackground = background.luminance() > 0.5f
+     bars.isAppearanceLightStatusBars = lightBackground
+     bars.isAppearanceLightNavigationBars = lightBackground
+    }
+    Surface(Modifier.fillMaxSize(), color = background) { AppScreen() }
+   }
+  }
   updates.check()
   if (client.connected.value) task { client.refreshLibrary() }
  }

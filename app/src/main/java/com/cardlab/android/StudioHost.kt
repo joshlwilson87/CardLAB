@@ -149,7 +149,7 @@ fun StudioHost(
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding()){
         if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
-        if(!queueReady){ hubHeader(); if(error.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if(!queueReady){ Box(Modifier.padding(horizontal = 16.dp)) { hubHeader() }; if(error.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth()) }
         else if(printing)StudioQueueScreen(queue,{queue=it},{
             exportPdf(null)
         },{printing=false},busy,images,onDownload={
@@ -220,7 +220,7 @@ fun StudioHost(
                 },
                 dismissButton={TextButton(onClick={confirmCleanup=false}){Text("Cancel")}}
             )
-            hubHeader()
+            Box(Modifier.padding(horizontal = 16.dp)) { hubHeader() }
             StudioProjectLibrary(
                 projects, { editor = StudioEditorState(StudioTemplates.create("New card", null)) },
                 { editor = StudioEditorState(it) }, { p -> task { store.save(p.duplicate()); projects = store.list() } },

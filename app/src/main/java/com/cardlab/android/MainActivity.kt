@@ -455,35 +455,30 @@ class MainActivity : ComponentActivity() {
    remember(jobSnapshots, processingAccount) { playlistJobRows(jobSnapshots.values, processingAccount) }
   } else emptyList()
   val liveDraft = playlistIntegration.active?.takeIf { it.account == processingAccount }?.review?.review
-  val draftTitle = key(processingAccount, dashboard) {
-   val saved by produceState<String?>(null, liveDraft) {
-    value = liveDraft?.title ?: if (dashboard) processingAccount?.let { account ->
-     withContext(Dispatchers.IO) { runCatching { PlaylistDraftStore(app, account).restore()?.title }.getOrNull() }
-    } else null
-   }
-   saved
+  var savedDraftTitle by remember(processingAccount, dashboard) { mutableStateOf<String?>(null) }
+  LaunchedEffect(processingAccount, dashboard, liveDraft) {
+   savedDraftTitle = if (dashboard && liveDraft == null) processingAccount?.let { account ->
+    withContext(Dispatchers.IO) { runCatching { PlaylistDraftStore(app, account).restore()?.title }.getOrNull() }
+   } else null
   }
+  val draftTitle = liveDraft?.title ?: savedDraftTitle
   val playlistId = selected?.id
   val belongsToLibrary = connected && playlists.any { it.id == playlistId }
-  val chapters = key(page, playlistId, loginGeneration, belongsToLibrary) {
-   val loaded by produceState<List<String>>(emptyList()) {
-    if (page == PlaylistDetail && belongsToLibrary && playlistId != null) {
-     try { value = client.scannedMetadata(playlistId)?.chapters.orEmpty() }
-     catch (cancelled: CancellationException) { throw cancelled }
-     catch (_: Exception) { /* The library still supplies the playlist title and duration. */ }
-    }
+  var chapters by remember(page, playlistId, loginGeneration, belongsToLibrary) { mutableStateOf(emptyList<String>()) }
+  LaunchedEffect(page, playlistId, loginGeneration, belongsToLibrary) {
+   if (page == PlaylistDetail && belongsToLibrary && playlistId != null) {
+    try { chapters = client.scannedMetadata(playlistId)?.chapters.orEmpty() }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { /* The library still supplies the playlist title and duration. */ }
    }
-   loaded
   }
-  val linkedDesigns = key(page, playlistId) {
-   val loaded by produceState<List<StudioDesign>>(emptyList()) {
-    if (page == PlaylistDetail && playlistId != null) {
-     try { value = StudioStore(app).list().filter { it.playlistId == playlistId } }
-     catch (cancelled: CancellationException) { throw cancelled }
-     catch (_: Exception) { /* A project load failure cannot prevent reading or writing a card. */ }
-    }
+  var linkedDesigns by remember(page, playlistId) { mutableStateOf(emptyList<StudioDesign>()) }
+  LaunchedEffect(page, playlistId) {
+   if (page == PlaylistDetail && playlistId != null) {
+    try { linkedDesigns = StudioStore(app).list().filter { it.playlistId == playlistId } }
+    catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) { /* A project load failure cannot prevent reading or writing a card. */ }
    }
-   loaded
   }
   LaunchedEffect(connected) {
    if (!connected && page != Settings) { selected = null; detailFromCreation = false }

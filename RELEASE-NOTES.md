@@ -3,3 +3,6 @@
 - Reuse a compatible generic NFC card that CardLAB previously verified writing to and another app subsequently erased. CardLAB checks the tag's hardware and its saved destination record, then asks you to confirm before writing if the card was previously marked as a donor. Use Reset reusable card if you want to clear the whole user area before writing again.
 - A verified reset keeps the card's reusable identity and clears its previous content association. Genuine donors, locked cards, malformed contents and unknown protected cards remain guarded.
 - Playlist details offer the same card-writing actions from Library and Playlist Jobs. Experimental Write to blank appears when the playlist is in the connected library and its NFC link fits the card.
+
+- Playlist details now put card writing and label design before an expandable track list. Completed jobs open the same playlist screen.
+- Reset reusable card is directly accessible from Cards; Home no longer duplicates the create action when a draft is available.

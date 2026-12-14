@@ -637,12 +637,12 @@ class MainActivity : ComponentActivity() {
        draftTitle, jobs, scan.history, onCreate = { navigate(Review) },
        onWrite = { navigate(Library) }, onRead = { selected = null; arm("inspect") },
        onStudio = { startStudio(null, StudioTemplates.create("New card", null)) }, onJobs = { navigate(Jobs) },
-       onHistory = { navigate(History) }, historyRow = { HistoryRow(it) })
+       onPodcasts = { navigate(Podcasts) }, onHistory = { navigate(History) }, historyRow = { HistoryRow(it) })
       CreateHub -> CreateHubContent(draftTitle, jobs, onPlaylist = { navigate(Review) },
        onPodcasts = { navigate(Podcasts) }, onJobs = { navigate(Jobs) })
       Cards -> CardsHub(onWrite = { navigate(Library) }, onRead = { selected = null; arm("inspect") },
        onCopy = { selected = null; confirmDonor = true }, onManage = { navigate(CardManagement) },
-       onHistory = { navigate(History) })
+       onReset = { selected = null; arm("reset") }, onHistory = { navigate(History) })
       Review, Jobs, Podcasts -> ProductionPlaylistScreen(app, playlistIntegration, jobsOnly = page == Jobs,
        podcastsOnly = page == Podcasts, onOpenJobs = { navigate(Jobs) }, onSettings = { navigate(Settings) },
        onAuthorize = { message = ""; startLogin(true) }, signInError = message.takeIf { it.isNotEmpty() },

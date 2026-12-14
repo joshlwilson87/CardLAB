@@ -130,7 +130,7 @@ fun PlaylistJobsScreen(
                         if (job.canOpenPlaylist) {
                             if (activeReferences != null && job.phase == PlaylistJobPhase.COMPLETE) OutlinedButton(onClick = { cleanupMessage = null; cleanup = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Check source audio cleanup") }
                             val id = requireNotNull(job.verifiedPlaylistId)
-                            Button(onClick = { onWriteCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Write an NFC card") }
+                            Button(onClick = { onWriteCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Open playlist") }
                             OutlinedButton(onClick = { onDesignCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Design a card label") }
                         }
                         }

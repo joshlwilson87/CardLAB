@@ -6,6 +6,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -103,7 +107,7 @@ private fun HubContent(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun HomeHub(draftTitle: String?, jobs: List<PlaylistJobUi>, history: List<WriteEntry>,
     onCreate: () -> Unit, onWrite: () -> Unit, onRead: () -> Unit, onStudio: () -> Unit,
-    onJobs: () -> Unit, onHistory: () -> Unit, historyRow: @Composable (WriteEntry) -> Unit
+    onJobs: () -> Unit, onPodcasts: () -> Unit, onHistory: () -> Unit, historyRow: @Composable (WriteEntry) -> Unit
 ) = HubContent {
     val unfinished = jobs.filter { it.canRetry || it.canCancel || it.canReconcile }
     if (draftTitle != null || unfinished.isNotEmpty()) {
@@ -116,7 +120,8 @@ internal fun HomeHub(draftTitle: String?, jobs: List<PlaylistJobUi>, history: Li
     }
     Text("Quick actions", style = MaterialTheme.typography.titleLarge)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ActionTile("Create a playlist", "Use your audio", Sky, onCreate, Modifier.weight(1f).fillMaxHeight(), compact = true)
+        if (draftTitle == null) ActionTile("Create a playlist", "Use your audio", Sky, onCreate, Modifier.weight(1f).fillMaxHeight(), compact = true)
+        else ActionTile("Manage podcasts", "Feeds and episodes", Sky, onPodcasts, Modifier.weight(1f).fillMaxHeight(), compact = true)
         ActionTile("Make a card", "Choose a playlist", Butter, onWrite, Modifier.weight(1f).fillMaxHeight(), compact = true)
     }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -146,14 +151,17 @@ internal fun CreateHubContent(draftTitle: String?, jobs: List<PlaylistJobUi>,
 
 @Composable
 internal fun CardsHub(onWrite: () -> Unit, onRead: () -> Unit, onCopy: () -> Unit,
-    onManage: () -> Unit, onHistory: () -> Unit
+    onManage: () -> Unit, onReset: () -> Unit, onHistory: () -> Unit
 ) = HubContent {
     ActionTile("Write a card", "Choose a playlist", Butter, onWrite, Modifier.fillMaxWidth())
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         ActionTile("Read a card", "Identify content", Mint, onRead, Modifier.weight(1f).fillMaxHeight(), compact = true)
         ActionTile("Copy a card", "Use a linked personal card", Coral, onCopy, Modifier.weight(1f).fillMaxHeight(), compact = true)
     }
-    OutlinedButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) { Text("Format or erase a card") }
+    HorizontalDivider()
+    Text("Card maintenance", style = MaterialTheme.typography.titleMedium)
+    OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text("Reset reusable card") }
+    TextButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) { Text("More card tools") }
     OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) { Text("Write history") }
 }
 
@@ -172,11 +180,6 @@ internal fun PlaylistDetailContent(playlist: Playlist, chapters: List<String>, h
     onNewDesign: () -> Unit, onDesign: (StudioDesign) -> Unit, onDirect: () -> Unit, onDonor: () -> Unit
 ) = HubContent {
     PlaylistRow(playlist)
-    Text("Audio", style = MaterialTheme.typography.titleLarge)
-    if (chapters.isEmpty()) Text("Chapter details are unavailable.", style = MaterialTheme.typography.bodyMedium)
-    else chapters.forEachIndexed { index, chapter -> Text("${index + 1}. $chapter", style = MaterialTheme.typography.bodyMedium) }
-    if (canEditArtwork) TextButton(onClick = onArtwork) { Text("Change playlist artwork") }
-
     HorizontalDivider()
     Text("Cards", style = MaterialTheme.typography.titleLarge)
     val writes = verifiedPlaylistWrites(history, playlist.id)
@@ -196,6 +199,22 @@ internal fun PlaylistDetailContent(playlist: Playlist, chapters: List<String>, h
     Text("Labels", style = MaterialTheme.typography.titleLarge)
     designs.forEach { design -> TextButton(onClick = { onDesign(design) }) { Text(design.title) } }
     OutlinedButton(onClick = onNewDesign, modifier = Modifier.fillMaxWidth()) { Text("Design a label") }
+
+    HorizontalDivider()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Playlist content", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        if (canEditArtwork) TextButton(onClick = onArtwork) { Text("Change artwork") }
+    }
+    var expanded by rememberSaveable(playlist.id) { mutableStateOf(false) }
+    if (chapters.isEmpty()) Text("Chapter details are unavailable.", style = MaterialTheme.typography.bodyMedium)
+    else {
+        OutlinedButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (expanded) "Hide tracks" else "Show ${chapters.size} tracks")
+        }
+        if (expanded) chapters.forEachIndexed { index, chapter ->
+            Text("${index + 1}. $chapter", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 internal fun verifiedPlaylistWrites(history: List<WriteEntry>, playlistId: String): List<WriteEntry> =

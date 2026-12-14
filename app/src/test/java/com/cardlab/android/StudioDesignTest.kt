@@ -56,6 +56,12 @@ class StudioDesignTest {
         assertEquals(original,restored)
         assertEquals("front",restored.canvaId(false))
         assertEquals("rear",restored.canvaId(true))
+        val unlinked = StudioDesign.read(restored.linkCanva(true, null, null).json())
+        assertEquals("front", unlinked.canvaId(false))
+        assertNull(unlinked.canvaId(true))
+        assertNull(unlinked.canvaUrl(true))
+        assertEquals(restored.layers, unlinked.layers)
+        assertEquals(restored.backLayers, unlinked.backLayers)
         assertNull(restored.duplicate().canvaId(true))
         assertNull(restored.duplicate().canvaId(false))
         val legacy=original.json().apply{remove("rearCanvaId");remove("rearCanvaUrl")}

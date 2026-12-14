@@ -34,6 +34,7 @@ fun StudioCanvaDialog(
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     var replace by remember{mutableStateOf(false)}
+    var confirmUnlink by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf("") }
     var connected by remember { mutableStateOf<Boolean?>(null) }
@@ -340,6 +341,7 @@ fun StudioCanvaDialog(
                 }){Text("Open Canva design")}
                 Button(enabled=ready && connected != false,onClick={replace=true}){Text(if(exportJobId == null) "Retrieve artwork" else "Resume export")}
                 if (exportJobId != null) TextButton(enabled=ready,onClick={run{saveCheckpoint(null);message="Ready to start a fresh export."}}){Text("Discard export checkpoint")}
+                TextButton(enabled = !busy, onClick = { confirmUnlink = true }) { Text("Unlink Canva design") }
             }
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -402,6 +404,28 @@ fun StudioCanvaDialog(
             }
         )
     }
+    if (confirmUnlink) AlertDialog(
+        onDismissRequest = { confirmUnlink = false },
+        title = { Text(if (back) "Unlink the rear Canva design?" else "Unlink the front Canva design?") },
+        text = { Text("The Canva design and local artwork will still be available. You can link a new template to this side.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmUnlink = false
+                busy = true
+                scope.launch {
+                    try {
+                        val unlinked = design.linkCanva(back, null, null)
+                        store.save(unlinked)
+                        onChange(unlinked)
+                        message = "Canva design unlinked."
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { message = "Could not save the Canva link change." }
+                    finally { busy = false }
+                }
+            }) { Text("Unlink") }
+        },
+        dismissButton = { TextButton(onClick = { confirmUnlink = false }) { Text("Cancel") } }
+    )
     if(manual)AlertDialog(onDismissRequest={manual=false},title={Text("Replace selected cover?")},text={Text("Choose a PNG exported from Canva. Undo restores the previous layers.")},
         confirmButton={TextButton(onClick={manual=false;manualPicker.launch("image/png")}){Text("Choose PNG")}},dismissButton={TextButton(onClick={manual=false}){Text("Cancel")}})
     if(replace)AlertDialog(onDismissRequest={replace=false},title={Text(if(back)"Replace rear layers?" else "Replace front layers?")},text={Text("The exported Canva image replaces the selected side's artwork. Undo restores the previous layers.")},

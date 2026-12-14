@@ -105,12 +105,7 @@ export function templates({enabled,adapter,store,clock,authenticated,token,own,s
       if(job.status==='in_progress')return {status:'in_progress'};
       const design=job.result?.design;
       if(job.status!=='success'||job.result?.type!=='create_design'||!design?.id)throw Error('Invalid autofill job');
-      const pages=await adapter.pages(access,design.id);
-      const dimensions=pages[0]?.dimensions;
-      if(pages.length!==1||(design.page_count!=null&&design.page_count!==1)||
-         dimensions?.width!==record.width||dimensions?.height!==record.height){
-        return fail('incompatible_template_size');
-      }
+      if(design.page_count!=null&&design.page_count!==1)return fail('incompatible_template_pages');
       return {status:'success',design:await saveDesign(owner,id,{id:design.id,editUrl:design.urls?.edit_url},record)};
     });}
   };

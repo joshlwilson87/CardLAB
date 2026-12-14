@@ -155,7 +155,7 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
             if(bytes.size<24 || !bytes.copyOfRange(0,8).contentEquals(signature))throw IOException("Invalid PNG")
             val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
             android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
-            if(!CanvaGeometry.matches(dimensions,options.outWidth,options.outHeight) || options.outWidth>8000 || options.outHeight>8000 || options.outWidth.toLong()*options.outHeight>25000000)throw IOException("Artwork dimensions do not match card")
+            if(!CanvaGeometry.matches(dimensions,options.outWidth,options.outHeight) || options.outWidth>8000 || options.outHeight>8000 || options.outWidth.toLong()*options.outHeight>25000000)throw CanvaExportFailed("size_mismatch")
             bytes
         }
     }
@@ -167,7 +167,7 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
             val result=call("exports",job)
             when(result.getString("status")){
                 "success"->return result.getString("downloadId")
-                "failed"->throw CanvaExportFailed()
+                "failed"->throw CanvaExportFailed(result.optString("reason"))
                 "pending","in_progress"->{onStatus("Waiting for Canva to export artwork…");delay(2000)}
                 else->throw IOException("Unknown export status")
             }
@@ -176,7 +176,7 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
     }
 }
 
-internal class CanvaExportFailed : IOException("Canva export failed")
+internal class CanvaExportFailed(val reason: String) : IOException("Canva export failed")
 
 internal class CanvaAutofillFailed(val reason: String) : IOException("Canva autofill failed")
 

@@ -53,7 +53,7 @@ export function handler({sessions,oauth,designs,store,download,clock=Date.now}){
       match=/^\/exports\/([A-Za-z0-9_-]{43})$/.exec(path);
       if(method==='GET'&&match){
         const result=await designs.status(owner,match[1]);
-        if(result.status!=='success')return json(res,200,{status:result.status});
+        if(result.status!=='success')return json(res,200,{status:result.status,reason:result.reason});
         const id=opaqueId();
         await store.put('download:'+id,{owner,url:result.upstreamUrl,expires:clock()+300000});
         return json(res,200,{status:'success',downloadId:id});

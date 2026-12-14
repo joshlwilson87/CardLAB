@@ -60,10 +60,6 @@ export function adapter({clientId,clientSecret,redirectUri,fetcher=fetch}){
       const {design}=await request('designs/'+encodeURIComponent(id),{token});
       return design.urls.edit_url;
     },
-    async pages(token,id){
-      const {items}=await request('designs/'+encodeURIComponent(id)+'/pages?limit=2',{token});
-      return items;
-    },
     async create(token,{title,width,height,assetId}){
       if(!Number.isInteger(width)||!Number.isInteger(height)||width<40||height<40||width>8000||height>8000||width*height>25000000)throw Error('Invalid design dimensions');
       const body={design_type:{type:'custom',width,height},title:String(title).slice(0,255)};

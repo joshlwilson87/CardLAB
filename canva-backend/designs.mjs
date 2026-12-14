@@ -68,7 +68,7 @@ export function designs({store,vault,adapter,clock=Date.now,brandTemplates=false
       const result=await adapter.status(await token(owner),job.upstreamId);
       if(result.status==='failed')return {status:'failed'};
       if(result.status!=='success')return {status:'in_progress'};
-      if(!Array.isArray(result.urls)||result.urls.length!==1)throw Error('Expected single-page export');
+      if(!Array.isArray(result.urls)||result.urls.length!==1)return {status:'failed',reason:'single_page_required'};
       // Download URLs remain internal; a separate validated download service is required.
       return {status:'success',upstreamUrl:result.urls[0]};
     });}

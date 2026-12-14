@@ -151,11 +151,21 @@ fun StudioCanvaDialog(
         running = scope.launch{
             try{action(CanvaGateway(saved.endpoint,{saved.session}))}
             catch(e:CancellationException){throw e}
-            catch(_:CanvaExportFailed){runCatching { saveCheckpoint(null) };message="Canva could not export this design. You can start a new export."}
-            catch(error: CanvaAutofillFailed) {
-                saveAutofill(null)
+            catch (error: CanvaExportFailed) {
+                runCatching { saveCheckpoint(null) }.onFailure { if (it is CancellationException) throw it }
                 message = when (error.reason) {
-                    "incompatible_template_size" -> "Choose a single-page template sized to this card."
+                    "single_page_required" -> "Keep one page in Canva, then retrieve the artwork again."
+                    "size_mismatch" -> {
+                        val pixels = CanvaGeometry.pixels(design.dimensions)
+                        "The PNG size does not match this card. Use ${pixels.width} × ${pixels.height} px in Canva, then try again."
+                    }
+                    else -> "Canva could not export this design. You can start a new export."
+                }
+            }
+            catch(error: CanvaAutofillFailed) {
+                runCatching { saveAutofill(null) }.onFailure { if (it is CancellationException) throw it }
+                message = when (error.reason) {
+                    "incompatible_template_pages" -> "Choose a single-page template sized to this card."
                     "incompatible_template" -> "The template fields changed. Choose a compatible template."
                     "cover_upload_failed" -> "Canva could not upload the cover. Try another template or import a PNG."
                     else -> "Canva could not fill this template. Try another template or import a PNG."

@@ -86,10 +86,6 @@ test('search, cover upload, autofill, editor refresh and PNG export share one ow
         status:'success',result:{type:'create_design',design:{id:'generated',urls:{edit_url:editUrl},page_count:1}}
       }});
     }
-    if(path==='/designs/generated/pages'){
-      assert.equal(url.searchParams.get('limit'),'2');
-      return Response.json({items:[{dimensions:{width:1088,height:1720}}]});
-    }
     if(path==='/designs/generated')return Response.json({design:{urls:{edit_url:editUrl+'?fresh=1'}}});
     if(path==='/exports'){
       assert.deepEqual(JSON.parse(options.body),{design_id:'generated',format:{type:'png'}});
@@ -124,7 +120,7 @@ test('search, cover upload, autofill, editor refresh and PNG export share one ow
 
 test('title-only autofill and incompatible template layouts',async t=>{
   let fields={playlist_title:{type:'image'}};
-  let pages=[{dimensions:{width:800,height:800}}];
+  let pageCount=2;
   const call=await gateway(t,async (url,options)=>{
     if(url.pathname.endsWith('/dataset'))return Response.json({dataset:fields});
     if(url.pathname.endsWith('/autofills')){
@@ -132,9 +128,12 @@ test('title-only autofill and incompatible template layouts',async t=>{
       return Response.json({job:{id:'added'}});
     }
     if(url.pathname.endsWith('/autofills/added'))return Response.json({job:{status:'success',
-      result:{type:'create_design',design:{id:'generated',urls:{edit_url:editUrl}}}
+      result:{type:'create_design',design:{id:'generated',urls:{edit_url:editUrl},page_count:pageCount}}
     }});
-    if(url.pathname.endsWith('/pages'))return Response.json({items:pages});
+    if(url.pathname.endsWith('/exports'))return Response.json({job:{id:'exported'}});
+    if(url.pathname.endsWith('/exports/exported'))return Response.json({job:{
+      status:'success',urls:['https://example.com/first.png','https://example.com/second.png']
+    }});
     assert.fail('Unexpected Canva request '+url.pathname);
   });
   assert.deepEqual(await call('/autofills',input),{status:422,body:{error:'incompatible_template'}});
@@ -143,12 +142,14 @@ test('title-only autofill and incompatible template layouts',async t=>{
   fields={playlist_title:{type:'text'}};
   assert.deepEqual((await call('/templates/fields?id=template%2F1')).body,{coverField:false});
   assert.deepEqual(await call('/autofills',{...input,cover:cover.toString('base64')}),{status:422,body:{error:'incompatible_template'}});
-  let {jobId}=(await call('/autofills',input)).body;
-  assert.deepEqual((await call('/autofills/'+jobId)).body,{status:'failed',reason:'incompatible_template_size'});
+  const {jobId}=(await call('/autofills',input)).body;
+  assert.deepEqual((await call('/autofills/'+jobId)).body,{status:'failed',reason:'incompatible_template_pages'});
   assert.equal((await call('/designs/'+jobId+'/exports',{format:'png'})).status,404);
-  pages=[{dimensions:{width:1088,height:1720}},{dimensions:{width:1088,height:1720}}];
-  ({jobId}=(await call('/autofills',input)).body);
-  assert.deepEqual((await call('/autofills/'+jobId)).body,{status:'failed',reason:'incompatible_template_size'});
+  pageCount=undefined;
+  const titleOnly=(await call('/autofills',input)).body.jobId;
+  assert.deepEqual((await call('/autofills/'+titleOnly)).body,{status:'success',design:{id:titleOnly,editUrl}});
+  const exported=(await call('/designs/'+titleOnly+'/exports',{format:'png'})).body.jobId;
+  assert.deepEqual((await call('/exports/'+exported)).body,{status:'failed',reason:'single_page_required'});
 });
 
 test('permits manual fallback for disabled, disconnected or denied template access',async t=>{

@@ -5,9 +5,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.content.Intent
+import com.cardlab.android.nfc.GenericCardProvenance
 import com.cardlab.android.nfc.CardEngine
 import com.cardlab.android.nfc.CardMaintenance
-import com.cardlab.android.nfc.Payload
 import java.util.concurrent.atomic.AtomicInteger
 import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
@@ -51,7 +51,6 @@ class MainActivity : ComponentActivity() {
  private var appearance by mutableStateOf(CardLabAppearance.System)
  private val studioSession by viewModels<StudioSession>()
  private val playlistIntegration by viewModels<PlaylistIntegrationModel>()
- private var detailFromCreation by mutableStateOf(false)
  private var studioReturnsToOrigin by mutableStateOf(false)
  private var selected by mutableStateOf<Playlist?>(null)
  private val scan by viewModels<NfcSession>()
@@ -194,21 +193,26 @@ class MainActivity : ComponentActivity() {
         source
        }
        "inspect" -> card.inspect().let { details ->
-        ScannedContent(details, knownGeneric = details.fingerprint != null &&
-         genericCards.getString(card.uid, null) == details.fingerprint)
+        val record = genericCards.getString(card.uid, null)
+        ScannedContent(details, knownGeneric = !details.legacy &&
+         (details.fingerprint != null && details.fingerprint == record ||
+          details.formattedCleared && GenericCardProvenance.isRecorded(record)))
        }
        "format", "reset" -> {
         val operation = if (mode == "format") CardMaintenance.Operation.FORMAT else CardMaintenance.Operation.RESET
+        val record = genericCards.getString(card.uid, null)
         val result = card.maintain(operation, protectedCards.getBoolean(card.uid, false),
-         genericCards.getString(card.uid, null), maintenancePermission, maintenanceRecovery,
+         record, maintenancePermission, maintenanceRecovery,
          { epoch == generation.get() }, { maintenanceOffer = it }, {
           if (operation == CardMaintenance.Operation.RESET && maintenanceRecovery == null)
            resetJournal.save(it.resetRecoverySnapshot())
           scan.maintenanceRecovery.set(it)
          })
         if (result == CardMaintenance.Result.VERIFIED && mode == "reset") {
-         check(genericCards.edit().remove(card.uid).commit() &&
-          protectedCards.edit().remove(card.uid).commit()) { "Could not update local card associations." }
+         if (scan.maintenanceRecovery.get() != null || GenericCardProvenance.isRecorded(record)) {
+          check(genericCards.edit().putString(card.uid, GenericCardProvenance.VERIFIED_EMPTY).commit() &&
+           protectedCards.edit().remove(card.uid).commit()) { "Could not update local card associations." }
+         }
          if (scan.maintenanceRecovery.get() != null) resetJournal.clear()
         }
         result
@@ -438,7 +442,6 @@ class MainActivity : ComponentActivity() {
 
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
-  detailFromCreation = savedInstanceState?.getBoolean("detailFromCreation") ?: false
   studioReturnsToOrigin = savedInstanceState?.getBoolean("studioReturnsToOrigin") ?: false
   val selection = savedInstanceState?.getString("selectedPlaylist")
   selected = client.library.value.playlists.firstOrNull { it.id == selection }
@@ -466,7 +469,6 @@ class MainActivity : ComponentActivity() {
 
  override fun onSaveInstanceState(outState: Bundle) {
   outState.putStringArrayList("navigation", navigation.save())
-  outState.putBoolean("detailFromCreation", detailFromCreation)
   outState.putBoolean("studioReturnsToOrigin", studioReturnsToOrigin)
   outState.putString("artworkTarget", artworkTarget)
   outState.putString("artworkAccount", artworkAccount)
@@ -502,6 +504,7 @@ class MainActivity : ComponentActivity() {
   val draftTitle = liveDraft?.title ?: savedDraftTitle
   val playlistId = selected?.id
   val belongsToLibrary = connected && playlists.any { it.id == playlistId }
+  val cardActions = remember(playlistId, connected, playlists) { playlistCardActions(playlistId, connected, playlists) }
   var chapters by remember(page, playlistId, loginGeneration, belongsToLibrary) { mutableStateOf(emptyList<String>()) }
   LaunchedEffect(page, playlistId, loginGeneration, belongsToLibrary) {
    if (page == PlaylistDetail && belongsToLibrary && playlistId != null) {
@@ -519,7 +522,7 @@ class MainActivity : ComponentActivity() {
    }
   }
   LaunchedEffect(connected) {
-   if (!connected && page != Settings) { selected = null; detailFromCreation = false }
+   if (!connected && page != Settings) selected = null
   }
   LaunchedEffect(scan.mode, scan.busy, scan.readerPaused, nfcEnabled) {
    if (scan.mode.isNotEmpty() && scan.readerPaused) {
@@ -530,20 +533,18 @@ class MainActivity : ComponentActivity() {
   }
   fun back() {
    navigation = navigation.back()
-   if (!navigation.contains(PlaylistDetail)) { selected = null; detailFromCreation = false }
+   if (!navigation.contains(PlaylistDetail)) selected = null
    message = ""
   }
   fun navigate(target: AppPage) { message = ""; navigation = navigation.open(target) }
   fun selectTab(target: AppPage) {
    selected = null
-   detailFromCreation = false
    message = ""
    studioReturnsToOrigin = false
    navigation = navigation.select(target)
   }
-  fun openDetail(playlist: Playlist, fromJob: Boolean = false) {
+  fun openDetail(playlist: Playlist) {
    selected = playlist
-   detailFromCreation = fromJob
    navigate(PlaylistDetail)
   }
   fun startStudio(seed: Playlist?, design: StudioDesign? = null) {
@@ -566,7 +567,7 @@ class MainActivity : ComponentActivity() {
     val playlist = client.library.value.playlists.firstOrNull { it.id == id }
      ?: error("Verified playlist is not in your current library.")
     if (navigation != origin) return@task
-    if (design) startStudio(playlist) else openDetail(playlist, fromJob = true)
+    if (design) startStudio(playlist) else openDetail(playlist)
    }
   }
   fun finishScan() { if (!scanning.get()) { stopScan(); message = "" } }
@@ -663,7 +664,7 @@ class MainActivity : ComponentActivity() {
        val playlist = selected
        if (playlist == null) Text("Open this playlist again from your library.")
        else PlaylistDetailContent(playlist, chapters, scan.history, linkedDesigns,
-        experimental = !detailFromCreation && belongsToLibrary, canEditArtwork = belongsToLibrary && !busy,
+        cardActions = cardActions, canEditArtwork = belongsToLibrary && !busy,
         onArtwork = { task {
          val key = client.resolveProcessingAccount()
          if (page == PlaylistDetail && selected?.id == playlist.id) {
@@ -679,7 +680,7 @@ class MainActivity : ComponentActivity() {
        Text("Use compatible generic NFC cards. Each operation checks the card again after confirmation.")
        Button(onClick={arm("format")},modifier=Modifier.fillMaxWidth()){Text("Format blank card")}
        OutlinedButton(onClick={arm("reset")},modifier=Modifier.fillMaxWidth()){Text("Reset reusable card")}
-       Text("Reset clears the user area on eligible 48-byte Ultralight EV1 cards. CardLAB checks its prior write before resetting a card with existing content.")
+       Text("Reset clears the user area on eligible 48-byte Ultralight EV1 cards. CardLAB checks prior verified writes before resetting existing content or reusing a cleared card marked as a donor.")
       }
       History -> Column(Modifier.fillMaxSize()) {
        TextButton(onClick={clear=true},enabled=scan.history.isNotEmpty()){Text("Clear history")}
@@ -734,8 +735,9 @@ class MainActivity : ComponentActivity() {
    text={Text("Use a blank generic card. Physical Yoto playback is unconfirmed.")},
    confirmButton={TextButton(onClick={
     confirmDirect=false
-    selected?.let { playlist -> runCatching { arm("write", Payload.candidate(playlist.id)) }
-     .onFailure { message=it.message ?: "Unsupported link." } }
+    val payload = playlistCardActions(selected?.id, client.connected.value, client.library.value.playlists).directPayload
+    if (payload != null) arm("write", payload)
+    else message = "Choose an eligible playlist in your current Yoto library."
    }){Text("Try on a blank card")}},
    dismissButton={TextButton(onClick={confirmDirect=false}){Text("Cancel")}})
   scan.maintenanceOffer?.let { permission ->
@@ -757,8 +759,8 @@ class MainActivity : ComponentActivity() {
    val cleared = permission.isClearedNdef
    AlertDialog(onDismissRequest={decline()},
     title={Text(if (cleared) "Reuse this cleared card?" else "Replace the existing link?",color=MaterialTheme.colorScheme.error)},
-    text={Text(if (cleared) "The NDEF record is empty. Writing the new link will permanently replace the data remaining in the user memory. Only continue for your generic destination card."
-     else "This permanently replaces the existing Yoto link with the copied MYO link. Only continue for your generic destination card.")},
+    text={Text(if (cleared) "The card is blank or cleared. Writing the new link will replace any remaining data in the user area. Only continue for your generic destination card."
+     else "This permanently replaces the existing Yoto link with the new MYO link. Only continue for your generic destination card.")},
     confirmButton={TextButton(onClick={
      scan.overwrite=permission
      scan.offer=null

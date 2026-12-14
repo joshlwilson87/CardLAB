@@ -37,3 +37,16 @@ internal data class AppNavigation(private val path: List<AppPage> = listOf(AppPa
         }
     }
 }
+
+/** Both library and job details use the current account's library to authorize writing. */
+internal data class PlaylistCardActions(val canUseDonor: Boolean, val directPayload: ByteArray? = null)
+
+internal fun playlistCardActions(id: String?, connected: Boolean, library: List<Playlist>): PlaylistCardActions {
+    if (id == null || !connected || library.none { it.id == id }) return PlaylistCardActions(false)
+    val candidate = try {
+        com.cardlab.android.nfc.Payload.candidate(id)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+    return PlaylistCardActions(true, candidate)
+}

@@ -168,7 +168,7 @@ internal fun CreationStage(step: Int) {
 
 @Composable
 internal fun PlaylistDetailContent(playlist: Playlist, chapters: List<String>, history: List<WriteEntry>,
-    designs: List<StudioDesign>, experimental: Boolean, canEditArtwork: Boolean, onArtwork: () -> Unit,
+    designs: List<StudioDesign>, cardActions: PlaylistCardActions, canEditArtwork: Boolean, onArtwork: () -> Unit,
     onNewDesign: () -> Unit, onDesign: (StudioDesign) -> Unit, onDirect: () -> Unit, onDonor: () -> Unit
 ) = HubContent {
     PlaylistRow(playlist)
@@ -183,11 +183,13 @@ internal fun PlaylistDetailContent(playlist: Playlist, chapters: List<String>, h
     Text(if (writes.isEmpty()) "No verified writes recorded for this playlist."
         else "${writes.size} verified ${if (writes.size == 1) "write" else "writes"} in local history. Verification checks the data stored on the card.",
         style = MaterialTheme.typography.bodyMedium)
-    Button(onClick = onDonor, modifier = Modifier.fillMaxWidth()) { Text("Write with a linked donor card") }
-    if (experimental) {
+    if (cardActions.canUseDonor) {
+        Button(onClick = onDonor, modifier = Modifier.fillMaxWidth()) { Text("Write with a linked donor card") }
+    }
+    if (cardActions.directPayload != null) {
         Text("Experimental direct write requires a blank generic card. Test playback separately.",
             style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onDirect, modifier = Modifier.fillMaxWidth()) { Text("Try direct write") }
+        OutlinedButton(onClick = onDirect, modifier = Modifier.fillMaxWidth()) { Text("Write to blank") }
     }
 
     HorizontalDivider()

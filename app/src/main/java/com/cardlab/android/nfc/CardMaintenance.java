@@ -41,7 +41,7 @@ public final class CardMaintenance {
 
     static Result run(CardWrite.Transport tag, String uid, Operation operation,
             boolean protectedSource, Permission permission, Permission recovery, BooleanSupplier active,
-            Predicate<byte[]> verifiedGeneric, Consumer<Permission> offer, Consumer<Permission> beforeMutation) throws IOException {
+            Predicate<byte[]> verifiedGeneric, boolean recordedDestination, Consumer<Permission> offer, Consumer<Permission> beforeMutation) throws IOException {
         CardWrite.requireActive(active);
         byte[] header = tag.read(0);
         TagMemory.requireWritable(header);
@@ -52,8 +52,10 @@ public final class CardMaintenance {
         byte[] memory = tag.memory();
         if (memory.length != 48) throw new IOException("Incomplete user memory.");
         boolean known = verifiedGeneric.test(memory);
-        if (protectedSource && !known && recovery == null)
-            throw new IOException("CardLAB protects this donor. No matching verified generic write was found.");
+        boolean reusableCleared = operation == Operation.RESET && recordedDestination
+                && GenericCardProvenance.isFormattedCleared(cc, memory);
+        if (protectedSource && !known && !reusableCleared && recovery == null)
+            throw new IOException(GenericCardProvenance.protectedMessage(recordedDestination));
         boolean formatted = Arrays.equals(cc, TagMemory.CC);
         byte[] empty = new byte[48];
         empty[0] = 3; empty[2] = (byte) 0xfe;
@@ -64,7 +66,7 @@ public final class CardMaintenance {
         if (recovery == null && operation == Operation.FORMAT && !MemoryPolicy.blank(memory))
             throw new IOException("Format requires a blank generic card.");
         if (recovery == null && operation == Operation.RESET && (!formatted ||
-                !(MemoryPolicy.blank(memory) || known)))
+                !(MemoryPolicy.blank(memory) || known || reusableCleared)))
             throw new IOException("Reset requires a formatted blank card or an exact match to a verified CardLAB write. Unknown or changed data was left untouched.");
         CardWrite.requireActive(active);
         if (formatted && Arrays.equals(memory, empty) && (permission == null || recovery != null)) {

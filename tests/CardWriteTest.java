@@ -149,15 +149,48 @@ public final class CardWriteTest {
         System.arraycopy(TagMemory.CC, 0, knownDonor.header, 12, 4);
         AtomicReference<CardWrite.Permission> knownOffer = new AtomicReference<>();
         require(CardWrite.run(knownDonor, UID, MESSAGE, true, false, null, null, () -> true,
-                memory -> Arrays.equals(memory, Payload.pack(OTHER)), memory -> Arrays.equals(memory, Payload.pack(OTHER)),
+                memory -> Arrays.equals(memory, Payload.pack(OTHER)), memory -> Arrays.equals(memory, Payload.pack(OTHER)), true,
                 knownOffer::set, ignored -> {}) == CardWrite.Result.CONFIRM_OVERWRITE);
         require(knownDonor.writes == 0);
         rejects(() -> CardWrite.run(knownDonor, UID, MESSAGE, true, false, knownOffer.get(), null, () -> true,
-                memory -> true, memory -> false, ignored -> {}, ignored -> {}));
+                memory -> true, memory -> false, false, ignored -> {}, ignored -> {}));
         require(knownDonor.writes == 0);
         require(CardWrite.run(knownDonor, UID, MESSAGE, true, false, knownOffer.get(), null, () -> true,
-                memory -> Arrays.equals(memory, Payload.pack(OTHER)), memory -> Arrays.equals(memory, Payload.pack(OTHER)),
+                memory -> Arrays.equals(memory, Payload.pack(OTHER)), memory -> Arrays.equals(memory, Payload.pack(OTHER)), true,
                 ignored -> {}, ignored -> {}) == CardWrite.Result.VERIFIED);
+
+        // NFC Tools replaces the NDEF record with a TNF_EMPTY record; it may leave tail bytes.
+        for (boolean residualData : new boolean[]{false, true}) {
+            FakeTag externallyCleared = new FakeTag();
+            System.arraycopy(TagMemory.CC, 0, externallyCleared.header, 12, 4);
+            externallyCleared.memory = Payload.pack(new byte[]{(byte) 0xd0, 0, 0});
+            if (residualData) externallyCleared.memory[34] = 42;
+            AtomicReference<CardWrite.Permission> clearedOffer = new AtomicReference<>();
+            rejects(() -> CardWrite.run(externallyCleared, UID, MESSAGE, true, false, null, null, () -> true,
+                    memory -> false, memory -> false, false, clearedOffer::set, ignored -> {}));
+            require(externallyCleared.writes == 0 && clearedOffer.get() == null);
+            require(CardWrite.run(externallyCleared, UID, MESSAGE, true, false, null, null, () -> true,
+                    memory -> false, memory -> false, true, clearedOffer::set, ignored -> {})
+                    == CardWrite.Result.CONFIRM_OVERWRITE);
+            CardWrite.Permission allowed = clearedOffer.get();
+            require(allowed.isClearedNdef() && externallyCleared.writes == 0);
+            externallyCleared.header[10] = 1;
+            rejects(() -> CardWrite.run(externallyCleared, UID, MESSAGE, true, false, allowed, null, () -> true,
+                    memory -> false, memory -> false, true, clearedOffer::set, ignored -> {}));
+            externallyCleared.header[10] = 0;
+            byte[] approved = externallyCleared.memory;
+            externallyCleared.memory = Payload.pack(OTHER); // A third-party rewrite remains protected.
+            rejects(() -> CardWrite.run(externallyCleared, UID, MESSAGE, true, false, allowed, null, () -> true,
+                    memory -> true, memory -> false, true, clearedOffer::set, ignored -> {}));
+            require(externallyCleared.writes == 0);
+            externallyCleared.memory = approved;
+            require(CardWrite.run(externallyCleared, UID, MESSAGE, true, false, allowed, null, () -> true,
+                    memory -> false, memory -> false, true, clearedOffer::set, ignored -> {}) == CardWrite.Result.VERIFIED);
+            require(Arrays.equals(externallyCleared.memory, Payload.pack(MESSAGE)));
+        }
+        require(GenericCardProvenance.isRecorded("a".repeat(64)));
+        require(GenericCardProvenance.isRecorded(GenericCardProvenance.VERIFIED_EMPTY));
+        require(!GenericCardProvenance.isRecorded("unverified"));
 
         FakeTag overwrite = new FakeTag();
         overwrite.memory = Payload.pack(OTHER);

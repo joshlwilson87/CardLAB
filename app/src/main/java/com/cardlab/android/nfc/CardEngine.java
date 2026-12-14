@@ -86,11 +86,12 @@ public final class CardEngine implements AutoCloseable {
     }
 
     public static final class Inspection {
-        public final boolean blank, legacy, yotoLink, parameterized;
+        public final boolean blank, formattedCleared, legacy, yotoLink, parameterized;
         public final String contentId, fingerprint, diagnostics;
 
-        private Inspection(boolean blank, boolean legacy, java.net.URI link, byte[] message, String diagnostics) {
+        private Inspection(boolean blank, boolean formattedCleared, boolean legacy, java.net.URI link, byte[] message, String diagnostics) {
             this.blank = blank;
+            this.formattedCleared = formattedCleared;
             this.legacy = legacy;
             this.yotoLink = link != null;
             this.parameterized = link != null && link.getRawQuery() != null;
@@ -106,8 +107,8 @@ public final class CardEngine implements AutoCloseable {
         String format = Arrays.equals(Arrays.copyOfRange(header, 12, 16), TagMemory.CC)
                 ? "NFC Forum Type 2" : Arrays.equals(Arrays.copyOfRange(header, 12, 16), new byte[4])
                 ? "Uninitialized" : "Unrecognized";
-        boolean blank = MemoryPolicy.blank(bytes) || (format.equals("NFC Forum Type 2")
-                && MemoryPolicy.terminatedEmptyNdef(bytes));
+        boolean formattedCleared = GenericCardProvenance.isFormattedCleared(Arrays.copyOfRange(header, 12, 16), bytes);
+        boolean blank = MemoryPolicy.blank(bytes) || formattedCleared;
         java.net.URI link = null;
         byte[] message = null;
         if (!blank) {
@@ -124,7 +125,7 @@ public final class CardEngine implements AutoCloseable {
         String model = legacy ? "Legacy-compatible Ultralight layout (read only)" : "MIFARE Ultralight EV1 (MF0UL11)";
         String diagnostics = model + "\nUser capacity 48 bytes\nFormat " + format
                 + "\nStatic locks " + (header[10] == 0 && header[11] == 0 ? "Clear" : "Set") + "\nAccess " + access;
-        return new Inspection(blank, legacy, link, message, diagnostics);
+        return new Inspection(blank, formattedCleared, legacy, link, message, diagnostics);
     }
 
     public static String contentId(byte[] message) {
@@ -195,7 +196,7 @@ public final class CardEngine implements AutoCloseable {
         validate(message);
         return CardWrite.run(transport(), uid, message, protectedSource, allowOverwrite, overwrite, recovery,
                 active, CardEngine::canReplace, memory -> matchesVerifiedWrite(memory, verifiedFingerprint),
-                onSnapshot, beforeMutation);
+                GenericCardProvenance.isRecorded(verifiedFingerprint), onSnapshot, beforeMutation);
     }
 
     public CardMaintenance.Result maintain(CardMaintenance.Operation operation, boolean protectedSource,
@@ -205,7 +206,7 @@ public final class CardEngine implements AutoCloseable {
         chip.requireWritable();
         return CardMaintenance.run(transport(), uid, operation, protectedSource, permission, recovery, active,
                 memory -> matchesVerifiedWrite(memory, verifiedFingerprint),
-                onSnapshot, beforeMutation);
+                GenericCardProvenance.isRecorded(verifiedFingerprint), onSnapshot, beforeMutation);
     }
 
     private static boolean matchesVerifiedWrite(byte[] memory, String fingerprint) {

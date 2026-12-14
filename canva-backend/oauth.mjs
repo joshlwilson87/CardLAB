@@ -3,14 +3,14 @@ import {pkce,authorizationUrl} from './canva.mjs';
 import {opaqueId,digest} from './security.mjs';
 
 // All owner and session identifiers must originate from authenticated server context.
-export function oauth({store,vault,adapter,clientId,redirectUri,clock=Date.now,ttl=600000,serial=ownerLock()}){
+export function oauth({store,vault,adapter,clientId,redirectUri,brandTemplates,clock=Date.now,ttl=600000,serial=ownerLock()}){
   const valid=value=>typeof value==='string' && /^[A-Za-z0-9_-]{43}$/.test(value);
   return {
     async begin(owner,session,attempt=null){
       if(!owner||!session||(attempt!==null&&!valid(attempt)))throw Error('Invalid authorization');
       const {state,verifier,challenge}=pkce();
       await store.put('oauth:'+digest(state),{owner,session,attempt,verifier:vault.seal(owner,verifier),expires:clock()+ttl});
-      return authorizationUrl({clientId,redirectUri,state,challenge});
+      return authorizationUrl({clientId,redirectUri,state,challenge,brandTemplates});
     },
     async callback(state,code){
       if(!valid(state)||typeof code!=='string'||!code||code.length>4096)throw Error('Invalid authorization');

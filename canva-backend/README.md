@@ -1,16 +1,21 @@
 # CardLAB Canva gateway
-Deployment-independent contract. No service is deployed by this commit.
+This repository contains the operator-hosted gateway and its client contract.
 
 All Android requests require a short-lived CardLAB bearer session. The server must validate the session, associate it with a single Canva account, and enforce ownership of every design, job, and download ID. Never accept arbitrary upstream URLs from clients.
 
-POST /designs {title,width,height,assetId} -> {id,editUrl}
+POST /designs {title,width,height} -> {id,editUrl}
+GET /designs/:id/editor -> {editUrl}
+GET /templates?query=&continuation= -> {items:[{id,title}],continuation}
+GET /templates/fields?id=... -> {coverField}
+POST /autofills {templateId,title,playlistTitle,width,height,cover?} -> {jobId}
+GET /autofills/:jobId -> {status,design?,reason?}
 POST /designs/:id/exports {format:"png"} -> {jobId}
 GET /exports/:jobId -> {status,downloadId?}
 GET /downloads/:downloadId -> image/png (max 25 MiB)
 
 OAuth: server-generated state and PKCE verifier, single-use state with expiration, HTTPS callback, server-side token exchange, encrypted token storage. Mobile login requires a separate one-time exchange bound to the initiating app session. No client secret in mobile app. No unauthenticated Canva proxy.
 
-Implementation must use durable ownership and session storage, atomic refresh-token rotation, request timeouts, rate limiting, and safe upstream export URL retrieval. Hosting and account authentication remain to be selected.
+Implementation must use durable ownership and session storage, atomic refresh-token rotation, request timeouts, rate limiting, and safe upstream export URL retrieval. Operators provision CardLAB sessions on the gateway host.
 
 ## Local service
 Node 22+; run `node --test canva-backend/*.test.mjs` from the repository root.
@@ -21,9 +26,10 @@ Start with `node canva-backend/start.mjs` after setting environment variables:
 - CARDLAB_DATABASE: absolute path to a private persistent SQLite database.
 - CANVA_EXPORT_HOSTS: comma-separated exact, independently verified Canva export hostnames.
 - PORT: optional loopback port (default 8787).
+- CANVA_BRAND_TEMPLATES: set to `true` after enabling the two Brand Template scopes in the Canva Developer Portal. The default preserves the existing scope request. Reconnect Canva after enabling the flag. See the [Phase 1 handover](../CANVA-INTEGRATION.md).
 
 Never commit these values. Restrict database and key access; preserve the key across restarts.
-The server binds only to 127.0.0.1. A TLS reverse proxy is required for remote access.
+The server binds only to 127.0.0.1. A TLS reverse proxy is required for remote access. Allow up to 720,000 bytes on `POST /autofills` for the optional Base64 JPEG. Keep request bodies and OAuth credentials out of proxy logs.
 Do not log authorization headers, callback query strings or export URLs.
 The service limits global request rate and concurrent handlers; configure per-client limits at the proxy.
 Run a single service process; distributed token rotation and coordination are not implemented.

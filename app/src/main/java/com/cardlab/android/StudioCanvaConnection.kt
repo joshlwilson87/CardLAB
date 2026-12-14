@@ -65,4 +65,9 @@ class StudioCanvaConnection(context:Context){
         val key = opaqueAudioId(settings.endpoint + "\n" + settings.session + "\n" + designId)
         return SessionStore(appContext, "canva_export_$key")
     }
+    internal fun autofillCheckpoint(settings: Settings, design: StudioDesign, back: Boolean): SessionStore {
+        val pixels = CanvaGeometry.pixels(design.dimensions)
+        val key = opaqueAudioId("${settings.endpoint}\n${settings.session}\n${design.id}\n$back\n$pixels")
+        return SessionStore(appContext, "canva_autofill_$key")
+    }
 }

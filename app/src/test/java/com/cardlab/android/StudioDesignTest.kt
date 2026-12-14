@@ -9,6 +9,21 @@ class StudioDesignTest {
                 backLayers=listOf(StudioLayer(kind=StudioLayerKind.TEXT,text="Rear")),canvaDesignId="design",canvaEditUrl="https://www.canva.com/design/design/edit")
         assertEquals(original,StudioDesign.read(JSONObject(original.json().toString())))
     }
+    @Test fun playlistAutofillSourceSurvivesArtworkReplacementAndLegacyProjectsLoad() {
+        val source = StudioTemplates.create("Playlist", "https://example.com/cover.jpg", "playlist-id")
+        val edited = source.copy(title = "Card name", layers = emptyList())
+        val restored = StudioDesign.read(edited.json())
+        assertEquals("Playlist", restored.playlistTitle)
+        assertEquals("https://example.com/cover.jpg", restored.playlistArtwork)
+        val legacy = StudioDesign.read(edited.json().apply {
+            remove("playlistTitle")
+            remove("playlistArtwork")
+        })
+        assertEquals("playlist-id", legacy.playlistId)
+        assertNull(legacy.playlistTitle)
+        assertNull(legacy.playlistArtwork)
+    }
+
     @Test fun duplicateDoesNotReuseCanvaDesign(){
         val original=StudioTemplates.create("Test",null).copy(canvaDesignId="d",canvaEditUrl="https://www.canva.com/design/d/edit")
         val copy=original.duplicate()

@@ -577,7 +577,7 @@ class MainActivity : ComponentActivity() {
   }
   if (page == Studio && scan.mode.isEmpty()) {
    screens.SaveableStateProvider(Studio.name) {
-    StudioHost(studioSession,
+    StudioHost(studioSession, playlists = playlists,
      returnAfterEditor = studioReturnsToOrigin,
      onClose = ::back,
      hubHeader = { HubHeader(Studio.title, onBack = if (navigation.canGoBack) ::back else null,

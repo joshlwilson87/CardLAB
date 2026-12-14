@@ -18,13 +18,13 @@ export function configuration(env){
   if(hosts.some(x=>!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(x)))throw Error('Expected exact export hostnames');
   const port=Number(env.PORT||8787);
   if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid port');
-  return {key:Buffer.from(key,'hex'),redirectUri,hosts,port,clientId:required('CANVA_CLIENT_ID'),clientSecret:required('CANVA_CLIENT_SECRET'),database:required('CARDLAB_DATABASE')};
+  return {brandTemplates:env.CANVA_BRAND_TEMPLATES==='true',key:Buffer.from(key,'hex'),redirectUri,hosts,port,clientId:required('CANVA_CLIENT_ID'),clientSecret:required('CANVA_CLIENT_SECRET'),database:required('CARDLAB_DATABASE')};
 }
 export function service(config){
   const store=persistentStore(config.database),encryption=vault(config.key);
   const auth=sessions(store),api=adapter(config);
   const serial=ownerLock();
-  const route=handler({sessions:auth,oauth:oauth({...config,store,vault:encryption,adapter:api,serial}),designs:designs({store,vault:encryption,adapter:api,serial}),store,download:pngDownloader(config)});
+  const route=handler({sessions:auth,oauth:oauth({...config,store,vault:encryption,adapter:api,serial}),designs:designs({store,vault:encryption,adapter:api,serial,brandTemplates:config.brandTemplates}),store,download:pngDownloader(config)});
   // Global process limit; reverse proxy must enforce per-client limits separately.
   let windowStart=Date.now(),count=0,active=0;
   const server=createServer({requestTimeout:30000,headersTimeout:10000,maxHeaderSize:8192},async(req,res)=>{

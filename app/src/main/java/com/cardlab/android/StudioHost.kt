@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 @Composable
 fun StudioHost(
     session: StudioSession,
+    playlists: List<Playlist>,
     returnAfterEditor: Boolean,
     onClose: () -> Unit,
     hubHeader: @Composable () -> Unit,
@@ -174,7 +175,13 @@ fun StudioHost(
                 TextButton(onClick={printing=true}){Text("Print queue")}
                 TextButton(onClick={canva=true}){Text("Canva")}
             }
-            if(canva)StudioCanvaDialog(state.design,state.back,store,{state.change(it)},{canva=false})
+            if (canva) StudioCanvaDialog(
+                state.design, state.back, store,
+                playlist = playlists.firstOrNull { it.id == state.design.playlistId },
+                loadCover = { artwork(it, 512) },
+                onChange = { state.change(it) },
+                onClose = { canva = false }
+            )
             Box(Modifier.weight(1f)){
                 StudioEditorScreen(state,images,{importTarget=state to state.back;picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
                     {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},

@@ -37,14 +37,18 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
                 }
             })
         }
-    private suspend fun call(vararg segments:String,body:JSONObject?=null):JSONObject {
-        val url=base.newBuilder().apply{segments.forEach{addPathSegment(it)}}.build()
+    private suspend fun call(vararg segments:String,body:JSONObject?=null,query:Map<String,String> = emptyMap()):JSONObject {
+        val url=base.newBuilder().apply{segments.forEach{addPathSegment(it)};query.forEach{(name,value)->addQueryParameter(name,value)}}.build()
         val token=session();require(token.isNotBlank())
         val request=Request.Builder().url(url).header("Authorization","Bearer "+token).apply{
             if(body!=null)post(body.toString().toRequestBody("application/json".toMediaType()))
         }.build()
         return execute(request){r->
-            if(!r.isSuccessful)throw CanvaGatewayError(r.code)
+            if(!r.isSuccessful){
+                val length=4096L
+                val reason=runCatching{JSONObject(r.peekBody(length).string()).optString("error")}.getOrNull()
+                throw CanvaGatewayError(r.code,reason)
+            }
             val source=r.body?.source() ?: throw IOException("Empty gateway response")
             if(source.request(262145))throw IOException("Gateway response too large")
             JSONObject(source.readUtf8())
@@ -74,10 +78,68 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
     suspend fun create(title:String,dimensions:CardDimensions,assetId:String?=null):Design{
         val p=CanvaGeometry.pixels(dimensions)
         val result=call("designs",body=JSONObject().put("title",title.take(255)).put("width",p.width).put("height",p.height).put("assetId",assetId ?: JSONObject.NULL))
-        val url=result.getString("editUrl").toHttpUrl()
-        require(url.isHttps && (url.host=="canva.com" || url.host.endsWith(".canva.com")) && url.username.isEmpty() && url.password.isEmpty())
-        return Design(result.getString("id"),url.toString())
+        return readDesign(result)
     }
+
+    data class Template(val id: String, val title: String)
+    data class TemplatePage(val items: List<Template>, val continuation: String?)
+    suspend fun templateAcceptsCover(id: String): Boolean =
+        call("templates", "fields", query = mapOf("id" to id)).getBoolean("coverField")
+
+    suspend fun templates(search: String, continuation: String? = null): TemplatePage {
+        val query = buildMap {
+            if (search.isNotBlank()) put("query", search.take(200))
+            if (continuation != null) put("continuation", continuation)
+        }
+        val result = call("templates", query = query)
+        val items = result.getJSONArray("items")
+        return TemplatePage(
+            List(items.length()) { index ->
+                val item = items.getJSONObject(index)
+                Template(item.getString("id"), item.getString("title"))
+            },
+            if (result.isNull("continuation")) null else result.getString("continuation")
+        )
+    }
+
+    suspend fun startAutofill(
+        templateId: String, title: String, playlistTitle: String, dimensions: CardDimensions, cover: String?
+    ): String {
+        val pixels = CanvaGeometry.pixels(dimensions)
+        val result = call("autofills", body = JSONObject()
+            .put("templateId", templateId).put("title", title.take(255))
+            .put("playlistTitle", playlistTitle.take(255))
+            .put("width", pixels.width).put("height", pixels.height).put("cover", cover))
+        return result.getString("jobId")
+    }
+
+    // A timeout leaves the gateway job available for a later resume.
+    suspend fun awaitAutofill(jobId: String): Design? {
+        repeat(30) {
+            val result = call("autofills", jobId)
+            when (result.getString("status")) {
+                "success" -> return readDesign(result.getJSONObject("design"))
+                "failed" -> throw CanvaAutofillFailed(result.getString("reason"))
+                "in_progress" -> delay(2000)
+                else -> throw IOException("Unknown autofill status")
+            }
+        }
+        return null
+    }
+
+    suspend fun editor(designId: String): String =
+        editorUrl(call("designs", designId, "editor").getString("editUrl"))
+
+    private fun readDesign(result: JSONObject) =
+        Design(result.getString("id"), editorUrl(result.getString("editUrl")))
+
+    private fun editorUrl(value: String): String {
+        val url = value.toHttpUrl()
+        require(url.isHttps && url.host == "www.canva.com" && url.port == 443 &&
+            url.username.isEmpty() && url.password.isEmpty())
+        return url.toString()
+    }
+
     suspend fun download(downloadId:String,dimensions:CardDimensions):ByteArray {
         val url=base.newBuilder().addPathSegment("downloads").addPathSegment(downloadId).build()
         val token=session();require(token.isNotBlank())
@@ -116,4 +178,6 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
 
 internal class CanvaExportFailed : IOException("Canva export failed")
 
-internal class CanvaGatewayError(val code: Int) : IOException("Canva gateway request rejected")
+internal class CanvaAutofillFailed(val reason: String) : IOException("Canva autofill failed")
+
+internal class CanvaGatewayError(val code: Int, val reason: String? = null) : IOException("Canva gateway request rejected")

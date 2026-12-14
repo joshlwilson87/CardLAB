@@ -20,7 +20,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Composable
-fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChange:(StudioDesign)->Unit,onClose:()->Unit){
+fun StudioCanvaDialog(
+    design: StudioDesign, back: Boolean, store: StudioStore, playlist: Playlist?,
+    loadCover: suspend (String) -> android.graphics.Bitmap?,
+    onChange: (StudioDesign) -> Unit, onClose: () -> Unit
+) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var activeProfile by remember { mutableStateOf<StudioCanvaConnection.Settings?>(null) }
@@ -35,6 +39,14 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
     var connected by remember { mutableStateOf<Boolean?>(null) }
     var attempt by rememberSaveable { mutableStateOf<String?>(null) }
     var manualConnection by rememberSaveable { mutableStateOf(false) }
+    var showTemplates by remember { mutableStateOf(false) }
+    var templateQuery by remember { mutableStateOf("") }
+    var searchedQuery by remember { mutableStateOf("") }
+    var templatePage by remember { mutableStateOf<CanvaGateway.TemplatePage?>(null) }
+    var selectedTemplate by remember { mutableStateOf<Pair<CanvaGateway.Template, Boolean>?>(null) }
+    var autofillJobId by remember(design.id, back, design.dimensions) { mutableStateOf<String?>(null) }
+    var autofillReady by remember(design.id, back, design.dimensions) { mutableStateOf(false) }
+    var autofilling by remember { mutableStateOf(false) }
     val linkedDesign = design.canvaId(back)
     var exportJobId by rememberSaveable(design.id, back, linkedDesign) { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -59,6 +71,20 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
             val saved=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.load()}
             if(saved!=null && activeProfile==null) activeProfile=saved
         }catch(e:CancellationException){throw e}catch(e:Exception){message="Saved connection unavailable. Enter credentials again."}
+    }
+    LaunchedEffect(activeProfile, design.id, design.dimensions, back) {
+        val saved = activeProfile
+        autofillReady = false
+        autofillJobId = null
+        if (saved != null) {
+            try {
+                autofillJobId = withContext(Dispatchers.IO) {
+                    connection.autofillCheckpoint(saved, design, back).load()
+                }
+                autofillReady = true
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { message = "Could not read the saved Canva template job." }
+        }
     }
     LaunchedEffect(activeProfile, linkedDesign) {
         val saved = activeProfile
@@ -105,6 +131,14 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
         }
         exportJobId = id
     }
+    suspend fun saveAutofill(id: String?) {
+        val saved = requireNotNull(activeProfile)
+        withContext(Dispatchers.IO) {
+            val checkpoint = connection.autofillCheckpoint(saved, design, back)
+            if (id == null) checkpoint.clear() else checkpoint.save(id)
+        }
+        autofillJobId = id
+    }
     fun open(url:String){
         val parsed=url.toHttpUrl()
         require(parsed.isHttps && parsed.host=="www.canva.com" && parsed.username.isEmpty() && parsed.password.isEmpty())
@@ -118,14 +152,49 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
             try{action(CanvaGateway(saved.endpoint,{saved.session}))}
             catch(e:CancellationException){throw e}
             catch(_:CanvaExportFailed){runCatching { saveCheckpoint(null) };message="Canva could not export this design. You can start a new export."}
+            catch(error: CanvaAutofillFailed) {
+                saveAutofill(null)
+                message = when (error.reason) {
+                    "incompatible_template_size" -> "Choose a single-page template sized to this card."
+                    "incompatible_template" -> "The template fields changed. Choose a compatible template."
+                    "cover_upload_failed" -> "Canva could not upload the cover. Try another template or import a PNG."
+                    else -> "Canva could not fill this template. Try another template or import a PNG."
+                }
+            }
             catch(error:CanvaGatewayError){message=when(error.code) {
                 401 -> "Gateway session expired. Import a new connection profile."
-                404 -> "This linked design or export is unavailable. Check the gateway or start a fresh export."
+                403 -> if (error.reason == "templates_disabled") "This gateway has Brand Templates disabled. You can create a sized design or import a PNG."
+                    else "Canva denied access. Reconnect Canva and check team permissions, or import a PNG."
+                404 -> "Canva could not find this item. Check your gateway, or start a new job."
+                409 -> { connected = false; "Connect Canva again, or import a finished PNG." }
+                422 -> "Choose a template with a playlist_title text field and an optional playlist_cover image field."
+                429 -> "Canva is receiving too many requests. Try again shortly."
                 else -> "The Canva gateway could not complete this operation."
             }}
             catch(e:Exception){message="Canva operation failed. Check connection settings and try again."}
-            finally{busy=false;exporting=false}
+            finally{busy=false;exporting=false;autofilling=false}
         }
+    }
+    suspend fun linkAndOpen(created: CanvaGateway.Design) {
+        val linked = design.linkCanva(back, created.id, created.editUrl)
+        store.save(linked)
+        onChange(linked)
+        open(created.editUrl)
+    }
+
+    suspend fun finishAutofill(gateway: CanvaGateway, id: String) {
+        autofilling = true
+        message = "Waiting for Canva to fill the template…"
+        val created = gateway.awaitAutofill(id)
+        if (created == null) {
+            message = "Canva is still processing. Resume the template job to check again."
+            return
+        }
+        val linked = design.linkCanva(back, created.id, created.editUrl)
+        store.save(linked)
+        onChange(linked)
+        saveAutofill(null)
+        open(created.editUrl)
     }
     fun saveProfile(settings: StudioCanvaConnection.Settings) {
         busy=true
@@ -133,6 +202,7 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
             try {
                 withContext(Dispatchers.IO) { connection.save(settings) }
                 attempt=null;exportJobId=null;connected=null;manualConnection=false
+                showTemplates=false;templatePage=null;selectedTemplate=null
                 activeProfile=settings
                 endpoint="";session="";profile="";advanced=false
                 message="Profile saved. Connect Canva to authorize this gateway."
@@ -170,7 +240,7 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
                 }){Text("Save connection")}
                 TextButton(enabled=!busy,onClick={
                     scope.launch{
-                        try{kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.clear()};activeProfile=null;endpoint="";session="";ticket="";attempt=null;manualConnection=false;connected=null;exportJobId=null;message="Local connection removed"}
+                        try{kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.clear()};activeProfile=null;showTemplates=false;templatePage=null;selectedTemplate=null;endpoint="";session="";ticket="";attempt=null;manualConnection=false;connected=null;exportJobId=null;message="Local connection removed"}
                         catch(e:CancellationException){throw e}catch(e:Exception){message="Could not remove saved connection"}
                     }
                 }){Text("Forget")}
@@ -202,20 +272,126 @@ fun StudioCanvaDialog(design:StudioDesign,back:Boolean,store:StudioStore,onChang
             if(design.canvaId(back)==null){
                 Button(enabled=ready && connected != false,onClick={run{
                     val created=it.create(design.title+if(back)" · rear" else " · front",design.dimensions)
-                    onChange(design.linkCanva(back,created.id,created.editUrl))
-                    open(created.editUrl)
+                    linkAndOpen(created)
                 }}){Text("Create sized design")}
+                if (autofillJobId != null) {
+                    OutlinedButton(enabled = ready && connected != false, onClick = {
+                        run { finishAutofill(it, requireNotNull(autofillJobId)) }
+                    }) { Text("Resume template job") }
+                    TextButton(enabled = ready, onClick = {
+                        run { saveAutofill(null); message = "Saved template job cleared." }
+                    }) { Text("Clear saved template job") }
+                } else if (autofillReady && connected != false) {
+                    OutlinedButton(enabled = ready, onClick = {
+                        if (showTemplates) showTemplates = false
+                        else run {
+                            templatePage = it.templates("")
+                            templateQuery = ""
+                            searchedQuery = ""
+                            showTemplates = true
+                        }
+                    }) { Text(if (showTemplates) "Hide Brand Templates" else "Browse Brand Templates") }
+                    if (showTemplates) {
+                        OutlinedTextField(templateQuery, { templateQuery = it.take(200) },
+                            label = { Text("Search Brand Templates") }, singleLine = true, enabled = !busy)
+                        TextButton(enabled = ready, onClick = {
+                            val query = templateQuery.trim()
+                            run { templatePage = it.templates(query); searchedQuery = query }
+                        }) { Text("Search") }
+                        val page = templatePage
+                        if (page?.items?.isEmpty() == true) Text("No Brand Templates found.")
+                        page?.items?.forEach { template ->
+                            TextButton(enabled = ready, onClick = {
+                                run { gateway ->
+                                    selectedTemplate = template to gateway.templateAcceptsCover(template.id)
+                                }
+                            }) {
+                                Text(template.title)
+                            }
+                        }
+                        page?.continuation?.let { cursor ->
+                            TextButton(enabled = ready, onClick = {
+                                run { templatePage = it.templates(searchedQuery, cursor) }
+                            }) { Text("Next page") }
+                        }
+                    }
+                }
             }else{
-                OutlinedButton(enabled=!busy && design.canvaUrl(back)!=null,onClick={try{open(design.canvaUrl(back)!!)}catch(e:Exception){message="Cannot open Canva editor"}}){Text("Open Canva design")}
+                OutlinedButton(enabled=!busy,onClick={
+                    val cached = design.canvaUrl(back)
+                    if (ready && connected != false) run { gateway ->
+                        val editUrl = try { gateway.editor(requireNotNull(linkedDesign)) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (error: Exception) { cached ?: throw error }
+                        open(editUrl)
+                    } else if (cached != null) {
+                        try { open(cached) } catch (_: Exception) { message = "Cannot open Canva editor." }
+                    } else message = "Connect Canva to open this design."
+                }){Text("Open Canva design")}
                 Button(enabled=ready && connected != false,onClick={replace=true}){Text(if(exportJobId == null) "Retrieve artwork" else "Resume export")}
                 if (exportJobId != null) TextButton(enabled=ready,onClick={run{saveCheckpoint(null);message="Ready to start a fresh export."}}){Text("Discard export checkpoint")}
             }
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(autofilling)TextButton(onClick={running?.cancel();message="Template job paused."}){Text("Pause template job")}
             if(exporting)TextButton(onClick={running?.cancel();message="Export paused. Resume to continue checking it."}){Text("Pause export")}
             if(message.isNotEmpty())Text(message)
         }
     },confirmButton={TextButton(enabled=!busy,onClick=onClose){Text("Done")}})
+    selectedTemplate?.let { (template, acceptsCover) ->
+        val coverRef = if (acceptsCover) {
+            playlist?.artwork ?: design.playlistArtwork ?:
+                design.layers.firstOrNull {
+                    design.playlistId != null && it.imageRef?.startsWith("https://") == true
+                }?.imageRef
+        } else null
+        fun createTemplate(includeCover: Boolean) {
+            selectedTemplate = null
+            run { gateway ->
+                val cover = if (includeCover && coverRef != null) {
+                    val bitmap = loadCover(coverRef)
+                    if (bitmap == null) {
+                        selectedTemplate = template to acceptsCover
+                        message = "Could not load the playlist cover. You can create with the title only."
+                        return@run
+                    }
+                    withContext(Dispatchers.Default) {
+                        val output = java.io.ByteArrayOutputStream()
+                        check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, output))
+                        android.util.Base64.encodeToString(output.toByteArray(), android.util.Base64.NO_WRAP)
+                    }
+                } else null
+                val job = gateway.startAutofill(
+                    template.id, design.title + if (back) " · rear" else " · front",
+                    playlist?.title ?: design.playlistTitle ?: design.title, design.dimensions, cover
+                )
+                saveAutofill(job)
+                finishAutofill(gateway, job)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { selectedTemplate = null },
+            title = { Text(template.title) },
+            text = {
+                Column {
+                    Text(if (coverRef != null) "Send the playlist title and cover to the connected Canva account."
+                        else "Send the title to the connected Canva account. You can add artwork in Canva.")
+                    if (message.isNotEmpty()) Text(message)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { createTemplate(coverRef != null) }) {
+                    Text(if (coverRef != null) "Use title and cover" else "Create and open")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (coverRef != null) TextButton(onClick = { createTemplate(false) }) { Text("Title only") }
+                    TextButton(onClick = { selectedTemplate = null }) { Text("Cancel") }
+                }
+            }
+        )
+    }
     if(manual)AlertDialog(onDismissRequest={manual=false},title={Text("Replace selected cover?")},text={Text("Choose a PNG exported from Canva. Undo restores the previous layers.")},
         confirmButton={TextButton(onClick={manual=false;manualPicker.launch("image/png")}){Text("Choose PNG")}},dismissButton={TextButton(onClick={manual=false}){Text("Cancel")}})
     if(replace)AlertDialog(onDismissRequest={replace=false},title={Text(if(back)"Replace rear layers?" else "Replace front layers?")},text={Text("The exported Canva image replaces the selected side's artwork. Undo restores the previous layers.")},

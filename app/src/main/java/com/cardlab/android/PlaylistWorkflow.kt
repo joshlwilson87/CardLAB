@@ -54,6 +54,30 @@ class PlaylistReviewSession {
     internal var pendingFileAssignment: Pair<PlaylistReview, Int>? = null
     internal var pendingVideoSearch: PendingVideoSearch? = null
     var artwork by mutableStateOf<String?>(null)
+    internal var videoGeneration by mutableStateOf(0L)
+        private set
+    internal var videoPaused = false
+    private var videoResults by mutableStateOf<Map<VideoTrackKey, PublicVideoLookup>>(emptyMap())
+
+    internal fun videoResult(row: TrackReview): PublicVideoLookup? = videoResults[row.track.videoKey()] ?: row.videoLookup
+
+    internal fun applyVideoResult(generation: Long, track: ImportedTrack, result: PublicVideoLookup) {
+        if (generation == videoGeneration && review?.rows.orEmpty().any {
+            it.track.videoKey() == track.videoKey() && it.canDiscoverVideo(retry = true, result = videoResult(it))
+        }) videoResults = videoResults + (track.videoKey() to result)
+    }
+
+    internal fun draftWithVideos(): PlaylistReview? = review?.let { current ->
+        current.copy(rows = current.rows.map { row ->
+            if (row.videoEdited || row.videoLink != null) row else row.copy(videoLookup = videoResult(row))
+        })
+    }
+
+    internal fun resetVideoDiscovery() {
+        videoGeneration++
+        videoPaused = false
+        videoResults = emptyMap()
+    }
     fun restore(draft: PlaylistReview) {
         clear()
         alternatives = draft.rows.map { listOfNotNull(it.candidate) }
@@ -94,6 +118,13 @@ class PlaylistReviewSession {
         return added
     }
 
+    internal fun removeLocalAlternatives(documents: Set<String>) {
+        if (documents.isEmpty()) return
+        alternatives = alternatives.map { choices ->
+            choices.filterNot { it.origin == AudioOrigin.LOCAL_FILE && audioDocumentKey(it.reference) in documents }
+        }
+    }
+
     internal fun assignLocalRecording(expected: PlaylistReview, index: Int, candidate: AudioCandidate): Boolean {
         if (review !== expected || index !in expected.rows.indices || candidate.origin != AudioOrigin.LOCAL_FILE) return false
         if (expected.rows[index].decision != ReviewDecision.UNREVIEWED) return false
@@ -117,6 +148,7 @@ class PlaylistReviewSession {
     }
 
     fun clear() {
+        resetVideoDiscovery()
         submittedReview = null
         submissionId = null
         review = null
@@ -145,7 +177,8 @@ interface PlaylistWorkflowService {
         TrackMatches(0, track, matches(track).map { RankedAudio(it, confidence(track, it) ?: 0, false) }, emptyList())
     suspend fun select(candidate: AudioCandidate): AudioCandidate = candidate
     fun replacementCandidates(): List<AudioCandidate> = emptyList()
-    suspend fun findPublicVideo(track: ImportedTrack): String? = null
+    val supportsPublicVideo: Boolean get() = false
+    suspend fun findPublicVideo(track: ImportedTrack, retry: Boolean): PublicVideoLookup = PublicVideoLookup()
     fun matchLabel(track: ImportedTrack, candidate: AudioCandidate): String? = null
     /** Optional provider metadata; unknown confidence is not inferred by the UI. */
     fun confidence(track: ImportedTrack, candidate: AudioCandidate): Int? = null
@@ -169,7 +202,8 @@ fun PlaylistWorkflowHost(
     session: PlaylistReviewSession = remember { PlaylistReviewSession() },
     draftAccount: String? = null,
     onOpenJobs: () -> Unit = {},
-    onSettings: (() -> Unit)? = null
+    onSettings: (() -> Unit)? = null,
+    folderControls: FolderRecordingControls? = null
 ) {
     val scope = rememberCoroutineScope()
     var review by session::review
@@ -212,6 +246,31 @@ fun PlaylistWorkflowHost(
     var videoRow by remember { mutableStateOf<Int?>(null) }
     var videoPrefill by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var videoFromClipboard by remember { mutableStateOf(false) }
+    var videoJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var videoProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var shareOptions by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(choosing) { if (choosing != null) folderControls?.refresh?.invoke(false) }
+
+    fun startVideoDiscovery(retry: Boolean = false, only: ImportedTrack? = null) {
+        if (!service.supportsPublicVideo || videoJob?.isActive == true) return
+        val tracks = session.review?.rows.orEmpty().filter { row ->
+            (only == null || only.videoKey() == row.track.videoKey()) &&
+                row.canDiscoverVideo(retry, session.videoResult(row))
+        }.map(TrackReview::track).distinctBy(ImportedTrack::videoKey)
+        if (tracks.isEmpty()) return
+        val generation = session.videoGeneration
+        session.videoPaused = false
+        videoProgress = 0 to tracks.size
+        videoJob = scope.launch {
+            try {
+                var done = 0
+                discoverPublicVideos(tracks, { service.findPublicVideo(it, retry) }) { track, result ->
+                    session.applyVideoResult(generation, track, result)
+                    videoProgress = ++done to tracks.size
+                }
+            } finally { videoProgress = null }
+        }
+    }
     var editingName by remember { mutableStateOf(false) }
     var reviewMenu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -276,6 +335,7 @@ fun PlaylistWorkflowHost(
     }
     suspend fun load(playlist: ImportedPlaylist) {
         require(playlist.tracks.isNotEmpty()) { "No tracks" }
+        session.resetVideoDiscovery()
         session.artwork = playlist.artwork
         alternatives = List(playlist.tracks.size) { emptyList() }
         session.pending = playlist.tracks.indices.toSet()
@@ -349,16 +409,22 @@ fun PlaylistWorkflowHost(
         catch (e: Exception) { error = "Saved review could not be restored." }
         finally { draftReady = true }
     }
-    LaunchedEffect(review, session.artwork, draftReady) {
+    val draftSnapshot = session.draftWithVideos()
+    LaunchedEffect(session.videoGeneration, draftReady, review != null) {
+        videoJob?.let { it.cancel(); it.join() }
+        videoJob = null
+        if (draftReady && !session.videoPaused) startVideoDiscovery()
+    }
+    LaunchedEffect(draftSnapshot, session.artwork, draftReady) {
         if (draftReady && persistDrafts) {
-            val snapshot = review
+            val snapshot = draftSnapshot
             val cover = session.artwork
             try { withContext(Dispatchers.IO) { if (snapshot == null) draftStore.clear() else draftStore.save(snapshot, cover) } }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = "Review could not be saved for restart." }
         }
     }
-    fun openPublicLink(url: String, share: Boolean = false, search: Pair<Int, String>? = null) {
+    fun openPublicLink(url: String, share: Boolean = false, target: String? = null, search: Pair<Int, String>? = null) {
         stopPreview()
         // Persist the review before leaving CardLAB, including a newly saved video reference.
         videoRow = null
@@ -366,7 +432,8 @@ fun PlaylistWorkflowHost(
             val snapshot = review
             if (persistDrafts && snapshot != null) {
                 val cover = session.artwork
-                withContext(Dispatchers.IO) { draftStore.save(snapshot, cover) }
+                val draft = session.draftWithVideos() ?: snapshot
+                withContext(Dispatchers.IO) { draftStore.save(draft, cover) }
             }
             val intent = if (share) android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
@@ -376,7 +443,8 @@ fun PlaylistWorkflowHost(
             if (search != null && snapshot != null) {
                 session.pendingVideoSearch = PendingVideoSearch(snapshot, search.first, search.second, System.currentTimeMillis())
             }
-            val opened = runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
+            val opened = if (share) shareVideo(context, intent, target)
+            else runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
             if (!opened) {
                 session.pendingVideoSearch = null
                 error = "No app could handle this link."
@@ -487,6 +555,9 @@ fun PlaylistWorkflowHost(
                                     current.rows[it].decision == ReviewDecision.UNREVIEWED &&
                                         (it in session.pending || current.rows[it].candidate == null)
                                 }
+                                if (service.supportsPublicVideo) DropdownMenuItem(text = { Text("Retry missing video links") },
+                                    enabled = videoProgress == null && current.rows.any { it.canDiscoverVideo(true, session.videoResult(it)) },
+                                    onClick = { reviewMenu = false; startVideoDiscovery(retry = true) })
                                 DropdownMenuItem(text = { Text("Match local recordings only") },
                                     enabled = current.rows.any { it.decision == ReviewDecision.UNREVIEWED },
                                     onClick = { reviewMenu = false; runTask { matchLocalFiles() } })
@@ -583,18 +654,23 @@ fun PlaylistWorkflowHost(
                                         Text("Skip", Modifier.padding(start = 8.dp))
                                     }
                                 }
+                                val video = session.videoResult(row)
+                                val link = row.videoLink ?: video?.matchedLink?.takeUnless { row.videoEdited }
                                 if (row.decision == ReviewDecision.UNREVIEWED) {
-                                    if (candidate == null && row.videoLink == null && row.track.isrc != null) {
-                                        var suggestedVideo by remember(service, row.track) { mutableStateOf<String?>(null) }
-                                        LaunchedEffect(service, row.track) { suggestedVideo = service.findPublicVideo(row.track) }
-                                        suggestedVideo?.let { link ->
-                                            TextButton(onClick = { openPublicLink(link) }, enabled = !busy) {
-                                                Text("Open matched YouTube video")
-                                            }
+                                    val edit = { videoPrefill = null; videoFromClipboard = false; videoRow = index }
+                                    if (link != null) {
+                                        Text("Public video link", style = MaterialTheme.typography.labelMedium)
+                                        Row {
+                                            TextButton(onClick = { openPublicLink(link) }, enabled = !busy) { Text("Open video") }
+                                            TextButton(onClick = edit, enabled = !busy) { Text("Change match") }
                                         }
-                                    }
-                                    TextButton(onClick = { videoPrefill = null; videoFromClipboard = false; videoRow = index }, enabled = !busy) {
-                                        Text(if (row.videoLink == null) "Find on YouTube" else "Open saved video link")
+                                        TextButton(onClick = {
+                                            val recipient = preferredVideoRecipient(context)
+                                            if (recipient == null) shareOptions = link else openPublicLink(link, share = true, target = recipient)
+                                        }, enabled = !busy) { Text("Share link") }
+                                    } else TextButton(onClick = edit, enabled = !busy) {
+                                        Text(if (!video?.suggestions.isNullOrEmpty() && !row.videoEdited)
+                                            "Review suggested matches" else "Find video")
                                     }
                                 }
                                 var trackMenu by remember { mutableStateOf(false) }
@@ -606,6 +682,12 @@ fun PlaylistWorkflowHost(
                                             if (candidate != null && service.canPreview(candidate)) {
                                                 DropdownMenuItem(text = { Text(if (previewing == (index to candidate.reference)) "Stop preview" else "Preview") },
                                                     onClick = { trackMenu = false; togglePreview(index, candidate) })
+                                            }
+                                            if (link != null) {
+                                                DropdownMenuItem(text = { Text("Share options") }, onClick = {
+                                                    trackMenu = false
+                                                    shareOptions = link
+                                                })
                                             }
                                             DropdownMenuItem(text = { Text("Duplicate track") }, enabled = candidate != null,
                                                 onClick = { trackMenu = false; stopPreview(); session.duplicate(index) })
@@ -628,31 +710,45 @@ fun PlaylistWorkflowHost(
     videoRow?.let { index ->
         val row = review?.rows?.getOrNull(index)
         if (row != null) {
-            var link by remember(index, row.videoLink, videoPrefill) { mutableStateOf(videoPrefill?.takeIf { it.first == index }?.second ?: row.videoLink.orEmpty()) }
+            val video = session.videoResult(row)
+            val effective = row.videoLink ?: video?.matchedLink?.takeUnless { row.videoEdited }
+            var link by remember(index, videoPrefill) {
+                mutableStateOf(videoPrefill?.takeIf { it.first == index }?.second ?: effective.orEmpty())
+            }
             val parsed = canonicalYoutubeVideo(link)
+            fun saveLink(value: String?) {
+                val latest = review?.rows?.getOrNull(index)?.takeIf { it.track == row.track } ?: return
+                change(index, latest.copy(videoLink = value, videoEdited = true))
+                videoRow = null
+            }
             AlertDialog(onDismissRequest = { videoRow = null }, title = { Text(row.track.title) },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Search for the recording in YouTube. You can save a public video link here. CardLAB does not download YouTube audio. Import files you are authorised to use separately.")
-                    OutlinedButton(onClick = { openPublicLink(youtubeSearchLink(row.track), search = index to link) }, modifier = Modifier.fillMaxWidth()) { Text("Search YouTube") }
-                    OutlinedTextField(link, { link = it.take(4096); videoFromClipboard = false }, label = { Text("Optional video link") }, singleLine = true)
+                    Text("A public video link opens separately. Choose an audio recording before approving this track.")
+                    video?.suggestions.orEmpty().forEach { suggestion ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text(listOf(suggestion.title, suggestion.artist).filter(String::isNotBlank).joinToString(" · "),
+                                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { openPublicLink(suggestion.url) }) { Text("Open") }
+                            TextButton(onClick = { saveLink(suggestion.url) }) { Text("Use link") }
+                        }
+                    }
+                    if (service.supportsPublicVideo && row.canDiscoverVideo(true, video)) TextButton(
+                        enabled = videoProgress == null, onClick = { startVideoDiscovery(retry = true, only = row.track) }) { Text("Look up matches") }
+                    OutlinedButton(onClick = { openPublicLink(youtubeSearchLink(row.track), search = index to link) },
+                        modifier = Modifier.fillMaxWidth()) { Text("Search YouTube") }
+                    OutlinedTextField(link, { link = it.take(4096); videoFromClipboard = false },
+                        label = { Text("Public video link") }, singleLine = true)
                     if (videoFromClipboard) Text("Copied video link filled in. Check it before saving.", style = MaterialTheme.typography.bodySmall)
                     if (link.isNotBlank() && parsed == null) Text("Enter a valid YouTube watch or share link.")
-                    if (parsed != null) {
-                        OutlinedButton(onClick = {
-                            change(index, row.copy(videoLink = parsed)); openPublicLink(parsed)
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Save and open link") }
-                        OutlinedButton(onClick = {
-                            change(index, row.copy(videoLink = parsed)); openPublicLink(parsed, share = true)
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Save and share link") }
-                        OutlinedButton(onClick = {
-                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Public video link", parsed))
-                            change(index, row.copy(videoLink = parsed)); videoRow = null
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Save and copy link") }
-                    }
-                } }, confirmButton = { TextButton(enabled = link.isBlank() || parsed != null, onClick = {
-                    change(index, row.copy(videoLink = parsed)); videoRow = null
-                }) { Text("Save") } }, dismissButton = { TextButton(onClick = { videoRow = null }) { Text("Close") } })
+                } }, confirmButton = { TextButton(enabled = parsed != null || (link.isBlank() && effective != null), onClick = { saveLink(parsed) }) {
+                    Text(if (link.isBlank() && effective != null) "Remove link" else "Save")
+                } }, dismissButton = { TextButton(onClick = { videoRow = null }) { Text("Close") } })
+        }
+    }
+    shareOptions?.let { url ->
+        PublicVideoShareDialog(url, onDismiss = { shareOptions = null }) { packageName ->
+            shareOptions = null
+            openPublicLink(url, share = true, target = packageName)
         }
     }
     choosing?.let { index ->
@@ -664,13 +760,22 @@ fun PlaylistWorkflowHost(
         AlertDialog(onDismissRequest = { closeChooser() }, title = { Text("Assign recording") },
             text = {
                 LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    folderControls?.let { controls ->
+                        item {
+                            OutlinedButton(enabled = !busy && !controls.refreshing, modifier = Modifier.fillMaxWidth(),
+                                onClick = { if (controls.configured) controls.refresh(true) else controls.chooseFolder() }) {
+                                Text(if (controls.refreshing) "Refreshing folder…" else if (controls.configured) "Refresh folder" else "Choose audio folder")
+                            }
+                            controls.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
                     if (service.supportsIndividualImport && row?.decision == ReviewDecision.UNREVIEWED) item {
                         OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                             val snapshot = review ?: return@OutlinedButton
                             closeChooser()
                             session.pendingFileAssignment = snapshot to index
                             audioPicker.launch(arrayOf("audio/*"))
-                        }) { Text("Choose audio file for this track") }
+                        }) { Text("Browse other files") }
                     }
                     if (choices.isEmpty()) item { Text("No imported recordings available. Choose a file for this track, or use the playlist import button to match multiple tracks.") }
                     itemsIndexed(choices) { _, candidate ->
@@ -735,8 +840,9 @@ fun PlaylistWorkflowHost(
                     try {
                         progress = "Submitting playlist…"
                         val proposed = session.submissionFor(current, session.artwork)
+                        val durableReview = session.draftWithVideos() ?: current
                         val submission = if (draftAccount == null) proposed else withContext(Dispatchers.IO) {
-                            draftStore.reserveSubmission(current, proposed, session.artwork)
+                            draftStore.reserveSubmission(durableReview, proposed, session.artwork)
                         }
                         val id = service.submit(current, session.artwork, submission)
                         session.clear()

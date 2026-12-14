@@ -11,7 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 
@@ -100,10 +99,9 @@ private fun ConnectedPlaylistScreen(
     }
     val audioLocation = remember(app) { AudioImportLocation(app) }
     val folder = remember(app, owner.account) { AudioImportFolder(app, owner.account) }
-    val folderScope = rememberCoroutineScope()
     var folderUri by remember(folder) { mutableStateOf(folder.selected()) }
     var folderNotice by remember { mutableStateOf<String?>(null) }
-    var scanningFolder by remember { mutableStateOf(false) }
+    val scanningFolder = owner.refreshingFolder
     var cleanupEnabled by remember(folder) { mutableStateOf(folder.cleanupEnabled()) }
     var requestCleanupAccess by remember { mutableStateOf(false) }
     val cleanupFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -117,10 +115,11 @@ private fun ConnectedPlaylistScreen(
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            try { folder.select(uri); folderUri = uri; cleanupEnabled = folder.cleanupEnabled(); folderNotice = "Audio folder saved." }
+            try { folder.select(uri); folderUri = uri; cleanupEnabled = folder.cleanupEnabled(); folderNotice = null }
             catch (_: Exception) { folderNotice = "Could not retain access to this folder." }
         }
     }
+    LaunchedEffect(owner, folderUri) { owner.scheduleFolderRefresh() }
     val catalogPicker = rememberLauncherForActivityResult(RememberedAudioDocuments(audioLocation)) {
         audioLocation.remember(it.firstOrNull())
         owner.addRecordings(it, create = false)
@@ -156,18 +155,7 @@ private fun ConnectedPlaylistScreen(
                 Button(enabled = enabled, modifier = Modifier.weight(1f), onClick = {
                     if (!hasReview) playlistPicker.launch(arrayOf("audio/*"))
                     else if (folderUri == null) catalogPicker.launch(arrayOf("audio/*"))
-                    else {
-                        scanningFolder = true
-                        folderScope.launch {
-                            try {
-                                val files = folder.scan()
-                                if (files.isEmpty()) folderNotice = "No audio files found in the selected folder."
-                                else { folderNotice = null; owner.addRecordings(files, create = false) }
-                            } catch (cancelled: CancellationException) { throw cancelled }
-                            catch (_: Exception) { folderNotice = "Could not scan folder. Choose it again or import individual files." }
-                            finally { scanningFolder = false }
-                        }
-                    }
+                    else { folderNotice = null; owner.refreshFolder(folder, explicit = true) }
                 }) {
                     Text(when {
                         scanningFolder -> "Scanning…"
@@ -179,27 +167,39 @@ private fun ConnectedPlaylistScreen(
                 Box {
                     OutlinedButton(onClick = { sourceOptions = true }, enabled = enabled) { Text("More") }
                     DropdownMenu(expanded = sourceOptions, onDismissRequest = { sourceOptions = false }) {
-                        if (session.review != null && folderUri != null) DropdownMenuItem(text = { Text("Choose audio files instead") }, onClick = {
-                            sourceOptions = false; catalogPicker.launch(arrayOf("audio/*"))
-                        })
-                        if (session.review == null) DropdownMenuItem(text = { Text("Add files to recording library") }, onClick = {
-                            sourceOptions = false; catalogPicker.launch(arrayOf("audio/*"))
-                        })
-                        DropdownMenuItem(text = { Text(if (folderUri == null) "Choose audio download folder" else "Change audio download folder") }, onClick = {
-                            sourceOptions = false; folderPicker.launch(folderUri)
-                        })
-                        if (folderUri != null) DropdownMenuItem(text = { Text(if (cleanupEnabled) "Disable folder cleanup access" else "Enable folder cleanup access") }, onClick = {
-                            sourceOptions = false
-                            if (cleanupEnabled) {
-                                try { folder.disableCleanup(); cleanupEnabled = false }
-                                catch (_: Exception) { folderNotice = "Could not revoke cleanup access." }
-                            } else requestCleanupAccess = true
-                        })
-                        if (folderUri != null) DropdownMenuItem(text = { Text("Forget audio folder") }, onClick = {
-                            sourceOptions = false
-                            try { folder.forget(); folderUri = null; cleanupEnabled = false }
-                            catch (_: Exception) { folderNotice = "Could not forget the folder." }
-                        })
+                        if (session.review != null && folderUri != null) {
+                            DropdownMenuItem(text = { Text("Choose audio files instead") }, onClick = {
+                                sourceOptions = false
+                                catalogPicker.launch(arrayOf("audio/*"))
+                            })
+                        }
+                        if (session.review == null) {
+                            DropdownMenuItem(text = { Text("Add files to recording library") }, onClick = {
+                                sourceOptions = false
+                                catalogPicker.launch(arrayOf("audio/*"))
+                            })
+                        }
+                        DropdownMenuItem(
+                            text = { Text(if (folderUri == null) "Choose audio download folder" else "Change audio download folder") },
+                            onClick = { sourceOptions = false; folderPicker.launch(folderUri) }
+                        )
+                        if (folderUri != null) {
+                            DropdownMenuItem(
+                                text = { Text(if (cleanupEnabled) "Disable folder cleanup access" else "Enable folder cleanup access") },
+                                onClick = {
+                                    sourceOptions = false
+                                    if (cleanupEnabled) {
+                                        try { folder.disableCleanup(); cleanupEnabled = false }
+                                        catch (_: Exception) { folderNotice = "Could not revoke cleanup access." }
+                                    } else requestCleanupAccess = true
+                                }
+                            )
+                            DropdownMenuItem(text = { Text("Forget audio folder") }, onClick = {
+                                sourceOptions = false
+                                try { folder.forget(); folderUri = null; cleanupEnabled = false }
+                                catch (_: Exception) { folderNotice = "Could not forget the folder." }
+                            })
+                        }
                         DropdownMenuItem(text = { Text("Add a permitted audio link") }, onClick = {
                             sourceOptions = false; addPermitted = true
                         })
@@ -213,22 +213,27 @@ private fun ConnectedPlaylistScreen(
                             DropdownMenuItem(text = { Text(if (session.artwork == null) "Choose cover artwork" else "Replace cover") }, onClick = {
                                 sourceOptions = false; chooseCover.launch(arrayOf("image/png", "image/jpeg"))
                             })
-                            if (session.artwork != null) DropdownMenuItem(text = { Text("Remove cover") }, onClick = {
-                                sourceOptions = false; session.artwork = null
-                            })
+                            if (session.artwork != null) {
+                                DropdownMenuItem(text = { Text("Remove cover") }, onClick = {
+                                    sourceOptions = false
+                                    session.artwork = null
+                                })
+                            }
                         }
                         Text("Spotify imports metadata only. Use permitted audio.", modifier = Modifier.widthIn(max = 240.dp).padding(12.dp), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
-            folderNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            (folderNotice ?: owner.folderStatus)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             coverError?.let { Text(it, color = MaterialTheme.colorScheme.error, maxLines = 2) }
             owner.notice?.let { Text(it, maxLines = 2) }
         }
         jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (owner.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
         PlaylistFlowScreen(owner.workflow, spotify, session, onExit, onOpenJobs, Modifier.weight(1f),
-            draftAccount = owner.account, onSettings = onSettings)
+            draftAccount = owner.account, onSettings = onSettings,
+            folderControls = FolderRecordingControls(folderUri != null, scanningFolder, owner.folderStatus,
+                { folderPicker.launch(folderUri) }, { explicit -> owner.refreshFolder(folder, explicit) }))
     }
     if (requestCleanupAccess) AlertDialog(onDismissRequest = { requestCleanupAccess = false },
         title = { Text("Allow source audio cleanup?") },

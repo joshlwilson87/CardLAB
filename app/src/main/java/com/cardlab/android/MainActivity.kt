@@ -311,6 +311,7 @@ class MainActivity : ComponentActivity() {
  }
  override fun onResume() {
   super.onResume()
+  playlistIntegration.active?.scheduleFolderRefresh()
   foreground = true
   nfcEnabled = adapter?.isEnabled == true
   enableReader()

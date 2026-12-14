@@ -2,7 +2,7 @@ package com.cardlab.android
 
 /** Metadata snapshot only; no streaming-service audio retrieval. */
 data class ImportedTrack(val title:String,val artists:List<String>,val durationMs:Long?,val sourceId:String?=null,
-    val album:String?=null,val isrc:String?=null,val composer:String?=null){
+    val album:String?=null,val isrc:String?=null,val composer:String?=null,val explicit:Boolean?=null){
     init {require(title.isNotBlank());require(durationMs==null || durationMs>=0)}
 }
 data class ImportedPlaylist(val title:String,val tracks:List<ImportedTrack>,val artwork:String?=null)
@@ -12,7 +12,8 @@ data class AudioCandidate(val title:String,val artists:List<String>,val duration
     val album:String?=null,val isrc:String?=null,val composer:String?=null,val provenance:RecordingProvenance?=null,
     val fileTitle:String?=null)
 enum class ReviewDecision { UNREVIEWED, APPROVED, SKIPPED }
-data class TrackReview(val track:ImportedTrack,val candidate:AudioCandidate?=null,val decision:ReviewDecision=ReviewDecision.UNREVIEWED, val videoLink:String?=null){
+data class TrackReview(val track:ImportedTrack,val candidate:AudioCandidate?=null,val decision:ReviewDecision=ReviewDecision.UNREVIEWED, val videoLink:String?=null,
+    val videoLookup:PublicVideoLookup?=null,val videoEdited:Boolean=false){
     init {require(decision!=ReviewDecision.APPROVED || candidate!=null)}
     fun select(value:AudioCandidate)=copy(candidate=value,decision=ReviewDecision.UNREVIEWED)
     fun approve()=copy(decision=ReviewDecision.APPROVED)

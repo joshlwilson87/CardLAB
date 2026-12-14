@@ -1,11 +1,14 @@
 package com.cardlab.android
 
 import android.content.Context
+import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -15,6 +18,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -126,6 +131,7 @@ class PlaylistAccountSession(
                 notice = "Saved audio access could not be restored. Select the files again."
             } finally {
                 importing = false
+                scheduleFolderRefresh()
             }
         }
     }
@@ -151,6 +157,119 @@ class PlaylistAccountSession(
         } finally { importing = false }
     }
 
+    var refreshingFolder by mutableStateOf(false)
+        private set
+    var folderStatus by mutableStateOf<String?>(null)
+        private set
+    private var inspectedTree: Uri? = null
+    private var folderInspection = emptyMap<String, FolderAudioFile>()
+    private var lastFolderRefresh = 0L
+
+    private var scheduledFolderRefresh: Job? = null
+
+    internal fun scheduleFolderRefresh() {
+        val folder = AudioImportFolder(app, account)
+        if (folder.selected() == null) return
+        scheduledFolderRefresh?.cancel()
+        scheduledFolderRefresh = scope.launch {
+            delay(350)
+            snapshotFlow { importing || review.busy }.first { !it }
+            refreshFolder(folder, explicit = false)
+        }
+    }
+
+    internal fun refreshFolder(folder: AudioImportFolder, explicit: Boolean) {
+        val tree = folder.selected() ?: return
+        if (importing || review.busy || review.pendingFileAssignment != null) return
+        val now = SystemClock.elapsedRealtime()
+        if (!explicit && inspectedTree == tree && now - lastFolderRefresh < 5_000L) return
+        importing = true
+        refreshingFolder = true
+        scope.launch {
+            try {
+                check(app.yoto.processingAccount.value == account)
+                val files = folder.scan()
+                val before = if (inspectedTree == tree) folderInspection else emptyMap()
+                val changed = changedFolderAudio(files, before, System.currentTimeMillis(), explicit)
+                val inspected = LocalAudioCatalog(app).inspect(changed.sortedBy { it.modified }.map { Uri.parse(it.reference) })
+                    .candidates.filter { it.durationMs != 0L }
+                check(app.yoto.processingAccount.value == account && folder.selected() == tree)
+                val present = files.map(FolderAudioFile::key).toSet()
+                val currentKeys = candidates.map { audioDocumentKey(it.reference) }.toSet()
+                val next = inspected.associateBy { audioDocumentKey(it.reference) }
+                val checked = changed.map(FolderAudioFile::key).toSet()
+                val treeId = DocumentsContract.getTreeDocumentId(tree)
+                val deleted = candidates.filter { candidate ->
+                    val uri = Uri.parse(candidate.reference)
+                    uri.authority == tree.authority && DocumentsContract.isTreeUri(uri) &&
+                        runCatching { DocumentsContract.getTreeDocumentId(uri) == treeId }.getOrDefault(false) &&
+                        audioDocumentKey(candidate.reference) !in present
+                }.map { audioDocumentKey(it.reference) }.toSet() + (before.keys - present)
+                val updated = candidates.filterNot { audioDocumentKey(it.reference) in checked || audioDocumentKey(it.reference) in deleted } +
+                    inspected.distinctBy { audioDocumentKey(it.reference) }
+                persistRecordings(updated)
+                check(app.yoto.processingAccount.value == account && folder.selected() == tree)
+                candidates = updated
+                review.removeLocalAlternatives(deleted + (checked - next.keys))
+                inspectedTree = tree
+                lastFolderRefresh = now
+                folderInspection = files.filter { entry ->
+                    entry.key in next || (entry.key !in checked && before[entry.key] == entry)
+                }.associateBy(FolderAudioFile::key)
+                val added = inspected.count { audioDocumentKey(it.reference) !in currentKeys }
+                val matched = if (inspected.isNotEmpty()) applyImportedMatches(updated) else 0
+                folderStatus = buildString {
+                    append(if (added == 1) "1 new recording found." else "$added new recordings found.")
+                    if (matched > 0) append(" $matched tracks filled for review.")
+                    if (deleted.isNotEmpty()) append(" ${deleted.size} unavailable recordings removed from the list.")
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                if (app.yoto.processingAccount.value == account && folder.selected() == tree) {
+                    val available = withContext(Dispatchers.IO) {
+                        if (AudioPicker.hasReadGrant(app, tree)) null
+                        else candidates.filter { AudioPicker.hasReadGrant(app, Uri.parse(it.reference)) }
+                    }
+                    if (available != null && app.yoto.processingAccount.value == account && folder.selected() == tree) {
+                        val retained = available.map { audioDocumentKey(it.reference) }.toSet()
+                        review.removeLocalAlternatives(candidates.map { audioDocumentKey(it.reference) }.toSet() - retained)
+                        candidates = available
+                        folderInspection = emptyMap()
+                    }
+                    folderStatus = "Could not read the saved folder. Choose it again or browse other files."
+                }
+            } finally {
+                importing = false
+                refreshingFolder = false
+            }
+        }
+    }
+
+    private suspend fun persistRecordings(recordings: List<AudioCandidate>) {
+        val refs = recordings.filter { it.origin == AudioOrigin.LOCAL_FILE }.map(AudioCandidate::reference)
+        withContext(Dispatchers.IO) {
+            check(catalog.edit().putString(account, JSONArray(refs).toString()).commit())
+        }
+    }
+
+    private suspend fun applyImportedMatches(recordings: List<AudioCandidate>): Int {
+        repeat(2) {
+            val expected = review.review ?: return 0
+            if (review.busy || review.pendingFileAssignment != null) return 0
+            val matches = withContext(Dispatchers.Default) {
+                expected.rows.map { row ->
+                    ensureActive()
+                    if (row.decision == ReviewDecision.UNREVIEWED) localReviewMatches(row.track, recordings)
+                    else emptyList()
+                }
+            }
+            check(app.yoto.processingAccount.value == account)
+            if (review.review === expected && !review.busy && review.pendingFileAssignment == null)
+                return review.applyLocalMatches(expected, matches)
+        }
+        return 0
+    }
+
     fun addRecordings(uris: List<Uri>, create: Boolean) {
         if (importing || review.busy || uris.isEmpty() || (create && review.review != null)) return
         importing = true
@@ -164,52 +283,17 @@ class PlaylistAccountSession(
                 val newDocuments = found.map { audioDocumentKey(it.reference) }.toSet()
                 val catalogSnapshot = candidates.filterNot { audioDocumentKey(it.reference) in newDocuments } +
                     found.distinctBy { audioDocumentKey(it.reference) }
+                persistRecordings(catalogSnapshot)
+                check(app.yoto.processingAccount.value == account)
                 candidates = catalogSnapshot
-                val refs = catalogSnapshot.filter { it.origin == AudioOrigin.LOCAL_FILE }.map(AudioCandidate::reference)
-                withContext(Dispatchers.IO) {
-                    check(catalog.edit().putString(account, JSONArray(refs).toString()).commit())
-                }
-                if (create && found.isNotEmpty()) {
-                    review.restore(localPlaylistReview(found))
-                }
-                var snapshot = review.review
-                var added = 0
-                var withAlternatives = 0
-                var applied = false
-                if (!create && catalogSnapshot.isNotEmpty()) {
-                    for (attempt in 0..1) {
-                        val expected = review.review ?: break
-                        snapshot = expected
-                        val matches = withContext(Dispatchers.Default) {
-                            expected.rows.map { row ->
-                                ensureActive()
-                                if (row.decision == ReviewDecision.UNREVIEWED) localReviewMatches(row.track, catalogSnapshot)
-                                else emptyList()
-                            }
-                        }
-                        check(app.yoto.processingAccount.value == account)
-                        if (review.review !== expected) continue
-                        added = review.applyLocalMatches(expected, matches)
-                        withAlternatives = expected.rows.indices.count { index ->
-                            expected.rows[index].candidate == null && matches[index].isNotEmpty() &&
-                                review.review?.rows?.get(index)?.candidate == null
-                        }
-                        applied = true
-                        break
-                    }
-                }
-                val missing = snapshot?.rows?.count { it.decision == ReviewDecision.UNREVIEWED && it.candidate == null }
+                if (create && found.isNotEmpty()) review.restore(localPlaylistReview(found))
+                val added = if (!create && catalogSnapshot.isNotEmpty()) applyImportedMatches(catalogSnapshot) else 0
                 val omitted = uris.size - found.size
                 notice = buildString {
                     append("${found.size} files imported.")
-                    if (!create && missing != null) {
-                        when {
-                            missing == 0 -> append(" No tracks waiting for audio.")
-                            !applied && catalogSnapshot.isNotEmpty() -> append(" Review changed during matching. Try Match local recordings.")
-                            added > 0 -> append(" $added tracks filled. Review before approving.")
-                            withAlternatives == 0 -> append(" No confident matches for tracks still missing audio.")
-                        }
-                        if (withAlternatives > 0) append(" Check Recordings for $withAlternatives tracks with possible matches.")
+                    if (!create && review.review != null) {
+                        if (added > 0) append(" $added tracks filled. Review before approving.")
+                        else append(" No empty tracks filled. Check Assign recording for alternatives.")
                     }
                     if (omitted > 0) append(" $omitted files could not be opened.")
                 }

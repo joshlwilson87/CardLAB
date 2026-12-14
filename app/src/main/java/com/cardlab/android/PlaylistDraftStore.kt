@@ -34,8 +34,11 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
                         put("album", row.track.album)
                         put("isrc", row.track.isrc)
                         put("composer", row.track.composer)
+                        put("explicit", row.track.explicit)
                         put("skipped", row.decision == ReviewDecision.SKIPPED)
                         put("videoLink", row.videoLink?.let(::canonicalYoutubeVideo))
+                        put("videoLookup", row.videoLookup?.draftJson())
+                        put("videoEdited", row.videoEdited)
                         row.candidate?.takeIf { candidate ->
                             hasAccess(candidate.origin, candidate.reference)
                         }?.let { candidate ->
@@ -64,7 +67,7 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
         return PlaylistReview(data.getString("title"), (0 until tracks.length()).map { index ->
             val row = tracks.getJSONObject(index)
             val track = ImportedTrack(row.getString("title"), row.artists(), row.duration(), row.recordingText("sourceId"),
-                row.recordingText("album"), row.recordingText("isrc"), row.recordingText("composer"))
+                row.recordingText("album"), row.recordingText("isrc"), row.recordingText("composer"), row.opt("explicit") as? Boolean)
             val candidate = row.optJSONObject("candidate")?.let {
                 val reference = it.getString("reference")
                 val origin = AudioOrigin.valueOf(it.optString("origin", AudioOrigin.LOCAL_FILE.name))
@@ -78,7 +81,8 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
                 candidate != null && row.optBoolean("approved") -> ReviewDecision.APPROVED
                 else -> ReviewDecision.UNREVIEWED
             }
-            TrackReview(track, candidate, decision, (row.opt("videoLink") as? String)?.let(::canonicalYoutubeVideo))
+            TrackReview(track, candidate, decision, (row.opt("videoLink") as? String)?.let(::canonicalYoutubeVideo),
+                readPublicVideoLookup(row.optJSONObject("videoLookup")), row.optBoolean("videoEdited"))
         })
     }
 

@@ -5,7 +5,26 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
+data class FolderRecordingControls(
+    val configured: Boolean,
+    val refreshing: Boolean,
+    val notice: String?,
+    val chooseFolder: () -> Unit,
+    val refresh: (Boolean) -> Unit
+)
+
+internal data class FolderAudioFile(val reference: String, val size: Long?, val modified: Long?, val name: String) {
+    val key get() = audioDocumentKey(reference)
+}
+
+internal fun changedFolderAudio(files: List<FolderAudioFile>, inspected: Map<String, FolderAudioFile>,
+    now: Long, explicit: Boolean): List<FolderAudioFile> = files.distinctBy(FolderAudioFile::key).filter { file ->
+    val stable = file.size != 0L && (file.modified == null || now - file.modified >= 2_000L)
+    stable && (inspected[file.key] != file || (explicit && (file.size == null || file.modified == null)))
+}
 
 /** Explicitly selected folder, read-only by default; optional cleanup write access. No broad storage permission or recursive scan. */
 internal class AudioImportFolder(private val context: Context, account: String) {
@@ -34,22 +53,30 @@ internal class AudioImportFolder(private val context: Context, account: String) 
         disableCleanup()
         prefs.edit().remove(key).apply()
     }
-    suspend fun scan(): List<Uri> = withContext(Dispatchers.IO) {
+    suspend fun scan(): List<FolderAudioFile> = withContext(Dispatchers.IO) {
         val tree = requireNotNull(selected())
+        check(AudioPicker.hasReadGrant(context, tree)) { "audio folder grant expired" }
         val parent = DocumentsContract.getTreeDocumentId(tree)
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-        val results = mutableListOf<Uri>()
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+        val results = mutableListOf<FolderAudioFile>()
         requireNotNull(context.contentResolver.query(children, columns, null, null, null)).use { cursor ->
+            val sizeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+            val modifiedColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
             var inspected = 0
             while (cursor.moveToNext()) {
+                ensureActive()
                 check(++inspected <= 2000) { "Choose a smaller audio folder." }
                 val mime = cursor.getString(1).orEmpty()
                 val name = cursor.getString(2).orEmpty().lowercase(java.util.Locale.ROOT)
                 if (mime.startsWith("audio/") || (mime != DocumentsContract.Document.MIME_TYPE_DIR &&
                     name.substringAfterLast('.') in setOf("mp3","m4a","aac","wav","flac","ogg","opus","webm"))) {
-                    results.add(DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0)))
+                    val uri = DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0))
+                    val size = if (sizeColumn < 0 || cursor.isNull(sizeColumn)) null else cursor.getLong(sizeColumn).takeIf { it >= 0 }
+                    val modified = if (modifiedColumn < 0 || cursor.isNull(modifiedColumn)) null else cursor.getLong(modifiedColumn).takeIf { it > 0 }
+                    results.add(FolderAudioFile(uri.toString(), size, modified, cursor.getString(2).orEmpty()))
                     check(results.size <= 250) { "Choose a smaller audio folder." }
                 }
             }

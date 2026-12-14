@@ -45,7 +45,8 @@ class PlaylistWorkflowAdapter(
 
     override suspend fun select(candidate: AudioCandidate) = register(candidate)
     override fun replacementCandidates() = replacements()
-    override suspend fun findPublicVideo(track: ImportedTrack) = MusicBrainzVideoLinks.find(track)
+    override val supportsPublicVideo = true
+    override suspend fun findPublicVideo(track: ImportedTrack, retry: Boolean) = MusicBrainzVideoLinks.find(track, retry)
     private fun matchScore(track: ImportedTrack, candidate: AudioCandidate): RankedAudio =
         if (candidate.origin == AudioOrigin.LOCAL_FILE) localReviewScore(track, candidate)
         else AudioMatcher.score(track, candidate)

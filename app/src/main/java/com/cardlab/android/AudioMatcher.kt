@@ -27,7 +27,7 @@ object AudioMatcher {
     private val versions = listOf("live", "acoustic", "remix", "instrumental", "karaoke", "demo", "radio edit", "clean", "explicit", "remaster", "cover", "vocal", "vocalist", "bagpipe", "piano", "organ", "arrangement", "alternate take")
     internal fun normalized(value: String) = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFKD)
         .replace(Regex("\\p{M}+"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-    private fun tags(value: String): Set<String> {
+    internal fun tags(value: String): Set<String> {
         val suffix = value.substringAfter(" - ", "") + " " +
             Regex("\\([^)]*\\)|\\[[^]]*\\]").findAll(value).joinToString(" ") { it.value }
         val text = normalized(suffix)

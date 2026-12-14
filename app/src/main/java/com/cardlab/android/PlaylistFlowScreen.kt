@@ -23,7 +23,8 @@ fun PlaylistFlowScreen(
     onOpenJobs: () -> Unit,
     modifier: Modifier = Modifier,
     draftAccount: String? = null,
-    onSettings: (() -> Unit)? = null
+    onSettings: (() -> Unit)? = null,
+    folderControls: FolderRecordingControls? = null
 ) {
     var page by session::page
     BackHandler {
@@ -45,7 +46,7 @@ fun PlaylistFlowScreen(
                 }, spotifyPlaylist = selection, onExit = onExit, onJob = {
                     spotify.clearSelection()
                     onOpenJobs()
-                }, modifier = Modifier.weight(1f), session = session, draftAccount = draftAccount, onOpenJobs = onOpenJobs, onSettings = onSettings)
+                }, modifier = Modifier.weight(1f), session = session, draftAccount = draftAccount, onOpenJobs = onOpenJobs, onSettings = onSettings, folderControls = folderControls)
             }
         }
     }

@@ -1,3 +1,10 @@
+## v0.2.4
+
+- Persist verified NFC destination records before reporting success.
+- Journal authorised NFC writes for restart recovery and migrate existing UID-bound records.
+- Show hardware checks, donor protection, destination evidence and residual data in Technical details.
+- Missing historical destination records cannot be reconstructed from playlist history alone; genuine donor protection remains in place.
+
 # CardLAB 0.2.3
 
 - Reuse a compatible generic NFC card that CardLAB previously verified writing to and another app subsequently erased. CardLAB checks the tag's hardware and its saved destination record, then asks you to confirm before writing if the card was previously marked as a donor. Use Reset reusable card if you want to clear the whole user area before writing again.

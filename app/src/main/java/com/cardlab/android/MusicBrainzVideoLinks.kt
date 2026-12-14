@@ -40,12 +40,13 @@ internal object MusicBrainzVideoLinks {
             val isrc = key.isrc
             val exact = isrc?.let {
                 lookup(base.newBuilder().addPathSegment("isrc").addPathSegment(it)
-                    .addQueryParameter("inc", "url-rels+artist-credits").addQueryParameter("fmt", "json").build())
+                    .addEncodedQueryParameter("inc", "url-rels+artist-credits").addQueryParameter("fmt", "json").build())
             }
             val exactResult = exact?.let { videoLinksForRecordings(track, recordings(it), byIsrc = true) }
             if (exactResult != null && exactResult.suggestions.isNotEmpty()) exactResult
             else search(track)
         } catch (_: IOException) {
+            blockedUntil = maxOf(blockedUntil, now() + 15_000)
             PublicVideoLookup(failed = true)
         } catch (_: org.json.JSONException) {
             PublicVideoLookup(failed = true)
@@ -70,7 +71,7 @@ internal object MusicBrainzVideoLinks {
         val details = mutableListOf<JSONObject>()
         for ((recording, _) in candidates.take(3)) {
             lookup(base.newBuilder().addPathSegment("recording").addPathSegment(recording.optString("id"))
-                .addQueryParameter("inc", "url-rels+artist-credits").addQueryParameter("fmt", "json").build())
+                .addEncodedQueryParameter("inc", "url-rels+artist-credits").addQueryParameter("fmt", "json").build())
                 ?.let(details::add)
         }
         val ambiguous = candidates.count { it.second >= 90 } > 1 || candidates.size > details.size

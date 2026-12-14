@@ -188,13 +188,14 @@ public final class CardEngine implements AutoCloseable {
         if (response.length != 1 || (response[0] & 15) != 10) throw new IOException("Card refused a write.");
     }
 
-    public CardWrite.Result writeVerified(byte[] message, boolean protectedSource, boolean allowOverwrite,
+    public CardWrite.Result writeVerified(byte[] message, boolean protectedSource, boolean allowOverwrite, String verifiedFingerprint,
             CardWrite.Permission overwrite, CardWrite.Permission recovery, BooleanSupplier active,
             Consumer<CardWrite.Permission> onSnapshot, Consumer<CardWrite.Permission> beforeMutation) throws IOException {
         chip.requireWritable();
         validate(message);
         return CardWrite.run(transport(), uid, message, protectedSource, allowOverwrite, overwrite, recovery,
-                active, CardEngine::canReplace, onSnapshot, beforeMutation);
+                active, CardEngine::canReplace, memory -> matchesVerifiedWrite(memory, verifiedFingerprint),
+                onSnapshot, beforeMutation);
     }
 
     public CardMaintenance.Result maintain(CardMaintenance.Operation operation, boolean protectedSource,
@@ -203,9 +204,13 @@ public final class CardEngine implements AutoCloseable {
             Consumer<CardMaintenance.Permission> beforeMutation) throws IOException {
         chip.requireWritable();
         return CardMaintenance.run(transport(), uid, operation, protectedSource, permission, recovery, active,
-                memory -> canReplace(memory) && verifiedFingerprint != null
-                    && verifiedFingerprint.equals(fingerprint(MemoryPolicy.message(memory))),
+                memory -> matchesVerifiedWrite(memory, verifiedFingerprint),
                 onSnapshot, beforeMutation);
+    }
+
+    private static boolean matchesVerifiedWrite(byte[] memory, String fingerprint) {
+        return fingerprint != null && canReplace(memory)
+                && fingerprint.equals(fingerprint(MemoryPolicy.message(memory)));
     }
 
     private CardWrite.Transport transport() {

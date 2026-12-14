@@ -247,6 +247,7 @@ fun PlaylistWorkflowHost(
     var videoPrefill by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var videoFromClipboard by remember { mutableStateOf(false) }
     var videoJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var searchingVideo by remember { mutableStateOf<VideoTrackKey?>(null) }
     var videoProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var shareOptions by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(choosing) { if (choosing != null) folderControls?.refresh?.invoke(false) }
@@ -264,11 +265,14 @@ fun PlaylistWorkflowHost(
         videoJob = scope.launch {
             try {
                 var done = 0
-                discoverPublicVideos(tracks, { service.findPublicVideo(it, retry) }) { track, result ->
+                discoverPublicVideos(tracks, {
+                    searchingVideo = it.videoKey()
+                    service.findPublicVideo(it, retry)
+                }) { track, result ->
                     session.applyVideoResult(generation, track, result)
                     videoProgress = ++done to tracks.size
                 }
-            } finally { videoProgress = null }
+            } finally { searchingVideo = null; videoProgress = null }
         }
     }
     var editingName by remember { mutableStateOf(false) }
@@ -424,7 +428,7 @@ fun PlaylistWorkflowHost(
             catch (e: Exception) { error = "Review could not be saved for restart." }
         }
     }
-    fun openPublicLink(url: String, share: Boolean = false, target: String? = null, search: Pair<Int, String>? = null) {
+    fun openPublicLink(url: String, share: Boolean = false, target: String? = null, rememberNative: Boolean = false, search: Pair<Int, String>? = null) {
         stopPreview()
         // Persist the review before leaving CardLAB, including a newly saved video reference.
         videoRow = null
@@ -443,7 +447,7 @@ fun PlaylistWorkflowHost(
             if (search != null && snapshot != null) {
                 session.pendingVideoSearch = PendingVideoSearch(snapshot, search.first, search.second, System.currentTimeMillis())
             }
-            val opened = if (share) shareVideo(context, intent, target)
+            val opened = if (share) shareVideo(context, intent, target, rememberNative)
             else runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
             if (!opened) {
                 session.pendingVideoSearch = null
@@ -659,18 +663,23 @@ fun PlaylistWorkflowHost(
                                 if (row.decision == ReviewDecision.UNREVIEWED) {
                                     val edit = { videoPrefill = null; videoFromClipboard = false; videoRow = index }
                                     if (link != null) {
-                                        Text("Public video link", style = MaterialTheme.typography.labelMedium)
+                                        Text(if (row.videoEdited) "Selected public video link" else "Public video link · Reliable match",
+                                            style = MaterialTheme.typography.labelMedium)
                                         Row {
                                             TextButton(onClick = { openPublicLink(link) }, enabled = !busy) { Text("Open video") }
                                             TextButton(onClick = edit, enabled = !busy) { Text("Change match") }
                                         }
-                                        TextButton(onClick = {
-                                            val recipient = preferredVideoRecipient(context)
+                                        ShareVideoButton(enabled = !busy) { recipient ->
                                             if (recipient == null) shareOptions = link else openPublicLink(link, share = true, target = recipient)
-                                        }, enabled = !busy) { Text("Share link") }
-                                    } else TextButton(onClick = edit, enabled = !busy) {
-                                        Text(if (!video?.suggestions.isNullOrEmpty() && !row.videoEdited)
-                                            "Review suggested matches" else "Find video")
+                                        }
+                                    } else {
+                                        val diagnostic = if (searchingVideo == row.track.videoKey()) "Searching for video"
+                                            else video?.diagnostic?.takeUnless { row.videoEdited }
+                                        diagnostic?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+                                        TextButton(onClick = edit, enabled = !busy) {
+                                            Text(if (!video?.suggestions.isNullOrEmpty() && !row.videoEdited)
+                                                "Review suggested matches" else "Find video")
+                                        }
                                     }
                                 }
                                 var trackMenu by remember { mutableStateOf(false) }
@@ -724,6 +733,11 @@ fun PlaylistWorkflowHost(
             AlertDialog(onDismissRequest = { videoRow = null }, title = { Text(row.track.title) },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("A public video link opens separately. Choose an audio recording before approving this track.")
+                    if (searchingVideo == row.track.videoKey()) Text("Searching for video…")
+                    else if (!row.videoEdited) {
+                        video?.diagnostic?.let { Text(it) }
+                        if (!video?.suggestions.isNullOrEmpty()) video?.status?.let { Text(it.label) }
+                    }
                     video?.suggestions.orEmpty().forEach { suggestion ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text(listOf(suggestion.title, suggestion.artist).filter(String::isNotBlank).joinToString(" · "),
@@ -746,9 +760,9 @@ fun PlaylistWorkflowHost(
         }
     }
     shareOptions?.let { url ->
-        PublicVideoShareDialog(url, onDismiss = { shareOptions = null }) { packageName ->
+        PublicVideoShareDialog(url, onDismiss = { shareOptions = null }) { target, rememberNative ->
             shareOptions = null
-            openPublicLink(url, share = true, target = packageName)
+            openPublicLink(url, share = true, target = target, rememberNative = rememberNative)
         }
     }
     choosing?.let { index ->

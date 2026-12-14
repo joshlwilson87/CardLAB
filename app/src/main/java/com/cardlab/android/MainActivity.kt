@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
  private val adapter by lazy { NfcAdapter.getDefaultAdapter(this) }
  private val protectedCards by lazy { getSharedPreferences("protected_cards", MODE_PRIVATE) }
  private val genericCards by lazy { getSharedPreferences("verified_generic_cards", MODE_PRIVATE) }
+ private val resetJournal by lazy { SessionStore(this, "nfc_reset_journal") }
  private val historyPrefs by lazy { getSharedPreferences("write_history", MODE_PRIVATE) }
  private val generation = AtomicInteger()
  private var foreground = false
@@ -102,7 +103,7 @@ class MainActivity : ComponentActivity() {
    "source" -> "Personal Yoto card"
    "inspect" -> "Read only"
    "format" -> "Format a blank card"
-   "erase" -> "Erase a CardLAB-written card"
+   "reset" -> "Reset reusable card"
    else -> selected?.title ?: "Personal MYO playlist"
   }
   scan.method = if (mode == "source") "Donor copy" else "Experimental direct"
@@ -111,8 +112,21 @@ class MainActivity : ComponentActivity() {
    "source" -> "Scan a card linked to your personal Yoto content."
    "inspect" -> "Scan a supported card."
    "format" -> "Scan a blank generic card to check compatibility."
-   "erase" -> "Scan a generic card previously written by CardLAB."
+   "reset" -> "Scan a reusable generic card to check whether it can be reset."
    else -> "Scan a blank generic card. Initializing a blank card permanently sets its format bits."
+  }
+  if (mode == "reset") {
+   try {
+    scan.maintenanceRecovery.set(resetJournal.load()?.let(CardMaintenance::restoreReset))
+    if (scan.maintenanceRecovery.get() != null) {
+     scan.status = "A confirmed reset was interrupted. Continue with the same card."
+     scan.retryRequired = true
+    }
+   } catch (_: Exception) {
+    stopScan()
+    message = "Could not open saved reset recovery. No card was changed."
+    return
+   }
   }
   enableReader()
  }
@@ -171,29 +185,38 @@ class MainActivity : ComponentActivity() {
    var mutated = recovery != null
    try {
     val outcome = withContext(Dispatchers.IO) {
-     CardEngine(tag, mode in setOf("write", "format", "erase")).use { card ->
+     CardEngine(tag, mode in setOf("write", "format", "reset")).use { card ->
       when (mode) {
        "source" -> {
         val source = card.source()
-        check(protectedCards.edit().putBoolean(card.uid, true).commit()) { "Could not protect this source card." }
+        if (genericCards.getString(card.uid, null) != CardEngine.fingerprint(source))
+         check(protectedCards.edit().putBoolean(card.uid, true).commit()) { "Could not protect this source card." }
         source
        }
        "inspect" -> card.inspect().let { details ->
         ScannedContent(details, knownGeneric = details.fingerprint != null &&
          genericCards.getString(card.uid, null) == details.fingerprint)
        }
-       "format", "erase" -> {
-        val operation = if (mode == "format") CardMaintenance.Operation.FORMAT else CardMaintenance.Operation.ERASE
+       "format", "reset" -> {
+        val operation = if (mode == "format") CardMaintenance.Operation.FORMAT else CardMaintenance.Operation.RESET
         val result = card.maintain(operation, protectedCards.getBoolean(card.uid, false),
          genericCards.getString(card.uid, null), maintenancePermission, maintenanceRecovery,
-         { epoch == generation.get() }, { maintenanceOffer = it }, { scan.maintenanceRecovery.set(it) })
-        if (result == CardMaintenance.Result.VERIFIED && mode == "erase") genericCards.edit().remove(card.uid).apply()
+         { epoch == generation.get() }, { maintenanceOffer = it }, {
+          if (operation == CardMaintenance.Operation.RESET && maintenanceRecovery == null)
+           resetJournal.save(it.resetRecoverySnapshot())
+          scan.maintenanceRecovery.set(it)
+         })
+        if (result == CardMaintenance.Result.VERIFIED && mode == "reset") {
+         check(genericCards.edit().remove(card.uid).commit() &&
+          protectedCards.edit().remove(card.uid).commit()) { "Could not update local card associations." }
+         if (scan.maintenanceRecovery.get() != null) resetJournal.clear()
+        }
         result
        }
        "write" -> {
         check(card.uid !in written) { "Already verified in this session. Present a different card." }
         val result = card.writeVerified(requireNotNull(bytes),
-         protectedCards.getBoolean(card.uid, false), donorsOnlyOverwrite, allowedOverwrite, recovery,
+         protectedCards.getBoolean(card.uid, false), donorsOnlyOverwrite, genericCards.getString(card.uid, null), allowedOverwrite, recovery,
          { epoch == generation.get() }, { overwriteOffer = it }, { mutated = true; scan.recovery.set(it) })
         if (result == CardWrite.Result.VERIFIED) {
          if (mutated) genericCards.edit().putString(card.uid, CardEngine.fingerprint(bytes)).apply()
@@ -209,12 +232,12 @@ class MainActivity : ComponentActivity() {
       scan.maintenanceRecovery.set(null)
       scan.maintenancePermission = null
       scan.verified = true
-      scan.status = if (mode == "format") "Blank generic card formatted and verified." else "Content erased and empty memory verified."
+      scan.status = if (mode == "format") "Blank generic card formatted and verified." else "All 48 user bytes checked. Empty NDEF verified."
      }
      maintenanceOffer != null && epoch == generation.get() -> {
       generation.incrementAndGet()
       scan.maintenanceOffer = maintenanceOffer
-      scan.status = "Compatible generic card detected. No changes made."
+      scan.status = "MIFARE Ultralight EV1 · 48 user bytes · hardware checks passed. No changes made."
      }
      mode == "write" && outcome is String -> {
       scan.recovery.set(null)
@@ -266,7 +289,8 @@ class MainActivity : ComponentActivity() {
     }
    } catch (error: Exception) {
     if (scan.maintenanceRecovery.get() != null) {
-     scan.status = "Maintenance incomplete. Remove the card, then retry with the same card."
+     val reason = if (error is android.nfc.TagLostException) "NFC contact lost." else error.message ?: "NFC check failed."
+     scan.status = "$reason Maintenance incomplete. Remove the card, then retry with the same card."
      scan.retryRequired = true
      generation.incrementAndGet()
     } else if (scan.recovery.get() != null) {
@@ -587,7 +611,10 @@ class MainActivity : ComponentActivity() {
       scan.retryRequired = false
      },
      { generation.incrementAndGet(); scan.verified=false; scan.status="Remove the previous card and present a different blank card."; enableReader() },
-     ::showLibraryAfterScan, ::finishScan)
+     ::showLibraryAfterScan, ::finishScan, if (scan.mode == "reset" && scan.maintenanceRecovery.get() != null) ({
+      if (runCatching { resetJournal.clear() }.isSuccess) stopScan()
+      else scan.status = "Could not discard the saved reset recovery. No card was changed."
+     }) else null)
    } else {
     val ownsHeader = page in setOf(Review, Podcasts, Jobs)
     if (page == Home) HomeHeader { navigate(Settings) }
@@ -651,8 +678,8 @@ class MainActivity : ComponentActivity() {
       CardManagement -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(12.dp)) {
        Text("Use compatible generic NFC cards. Each operation checks the card again after confirmation.")
        Button(onClick={arm("format")},modifier=Modifier.fillMaxWidth()){Text("Format blank card")}
-       OutlinedButton(onClick={arm("erase")},modifier=Modifier.fillMaxWidth()){Text("Erase CardLAB-written card")}
-       Text("Erase is available for cards verified by this build after writing. Existing links can also be replaced through the copy workflow.")
+       OutlinedButton(onClick={arm("reset")},modifier=Modifier.fillMaxWidth()){Text("Reset reusable card")}
+       Text("Reset clears the user area on eligible 48-byte Ultralight EV1 cards. CardLAB checks its prior write before resetting a card with existing content.")
       }
       History -> Column(Modifier.fillMaxSize()) {
        TextButton(onClick={clear=true},enabled=scan.history.isNotEmpty()){Text("Clear history")}
@@ -676,6 +703,8 @@ class MainActivity : ComponentActivity() {
          }
         }
        }
+       YouTubeVideoSettings()
+       PublicVideoShareSettings()
        Text("Overwrite protection: scan and confirm each eligible card")
        updates.SettingsPanel(::startActivity) { updateInstaller.launch(it) }
        CompanionStatusPanel()
@@ -713,14 +742,14 @@ class MainActivity : ComponentActivity() {
    val formatting = scan.mode == "format"
    fun cancelMaintenance() { scan.maintenanceOffer = null; scan.maintenancePermission = null; scan.retryRequired = true }
    AlertDialog(onDismissRequest={cancelMaintenance()},
-    title={Text(if (formatting) "Format this blank card?" else "Erase this card?")},
+    title={Text(if (formatting) "Format this blank card?" else "Reset this reusable card?")},
     text={Text(if (formatting) "Formatting permanently sets this generic card’s NFC format bits."
-     else "This permanently removes the current link from this specific generic card.")},
+     else "I own this generic card and want to clear all 48 user bytes. CardLAB will restore and verify an empty NDEF area.")},
     confirmButton={TextButton(onClick={
      scan.maintenancePermission = permission
      scan.maintenanceOffer = null
      scan.status = "Remove the card, then present the same card to continue."
-    }){Text(if (formatting) "Confirm format" else "Confirm erase")}},
+    }){Text(if (formatting) "Confirm format" else "Confirm reset")}},
     dismissButton={TextButton(onClick={cancelMaintenance()}){Text("Cancel")}})
   }
   scan.offer?.let { permission ->

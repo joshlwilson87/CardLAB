@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.Arrays;
 
 public final class CardMaintenanceTest {
+    private static final String UID = "04123456789ABC";
     private static final byte[] LINK = Payload.pack(Payload.candidate("Myo12"));
 
     private static final class Tag implements CardWrite.Transport {
@@ -56,7 +57,7 @@ public final class CardMaintenanceTest {
 
     public static void main(String[] args) throws IOException {
         var format = CardMaintenance.Operation.FORMAT;
-        var erase = CardMaintenance.Operation.ERASE;
+        var erase = CardMaintenance.Operation.RESET;
         Tag blank = new Tag();
         Session prepared = new Session();
         check(prepared.run(blank, "a", format, false, false, null) == CardMaintenance.Result.CONFIRM);
@@ -80,20 +81,35 @@ public final class CardMaintenanceTest {
             written.content = LINK.clone();
             Session removal = new Session();
             rejects(() -> removal.run(written, "a", erase, false, false, null));
-            check(removal.run(written, "a", erase, false, true, null) == CardMaintenance.Result.CONFIRM);
+            rejects(() -> removal.run(written, "a", erase, true, false, null));
+            check(removal.run(written, UID, erase, true, true, null) == CardMaintenance.Result.CONFIRM);
             written.failOn = interruptedAt;
-            rejects(() -> removal.run(written, "a", erase, false, true, removal.offer));
+            rejects(() -> removal.run(written, UID, erase, true, true, removal.offer));
             int writes = written.writes;
-            rejects(() -> removal.run(written, "b", erase, false, true, removal.offer));
+            Session restarted = new Session();
+            restarted.recovery = CardMaintenance.restoreReset(removal.recovery.resetRecoverySnapshot());
+            rejects(() -> removal.run(written, "b", erase, true, true, removal.offer));
             check(written.writes == writes);
-            check(removal.run(written, "a", erase, false, false, removal.offer) == CardMaintenance.Result.VERIFIED);
+            check(restarted.run(written, UID, erase, true, false, null) == CardMaintenance.Result.VERIFIED);
             check(MemoryPolicy.blank(written.content));
+            check(Arrays.equals(Arrays.copyOfRange(written.header, 12, 16), TagMemory.CC));
+            check(written.config[3] == (byte) 255);
         }
+        Tag unknown = new Tag();
+        unknown.formatHeader();
+        unknown.content[0] = 3;
+        unknown.content[1] = (byte) 0xff; // Malformed TLV length, without a confirmed recovery snapshot.
+        rejects(() -> new Session().run(unknown, UID, erase, false, false, null));
+        check(unknown.writes == 0);
         Tag altered = new Tag();
         altered.formatHeader();
         altered.content = LINK.clone();
         Session stale = new Session();
         check(stale.run(altered, "a", erase, false, true, null) == CardMaintenance.Result.CONFIRM);
+        altered.header[11] = 1;
+        rejects(() -> stale.run(altered, "a", erase, true, true, stale.offer));
+        check(altered.writes == 0);
+        altered.header[11] = 0;
         altered.content[30] = 1;
         rejects(() -> stale.run(altered, "a", erase, false, true, stale.offer));
         check(altered.writes == 0);

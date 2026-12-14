@@ -17,6 +17,7 @@ class PlaylistWorkflowAdapter(
     private val previewDirectory: File? = null,
     private val replacements: () -> List<AudioCandidate> = { emptyList() },
     private val individualImport: (suspend (String) -> AudioCandidate)? = null,
+    private val publicVideoLookup: suspend (ImportedTrack, Boolean) -> PublicVideoLookup = MusicBrainzVideoLinks::find,
     private val submitCollection: suspend (AudioCollection, String) -> String
 ) : PlaylistWorkflowService {
     // Until account-scoped draft persistence is wired, do not share drafts between accounts.
@@ -46,7 +47,7 @@ class PlaylistWorkflowAdapter(
     override suspend fun select(candidate: AudioCandidate) = register(candidate)
     override fun replacementCandidates() = replacements()
     override val supportsPublicVideo = true
-    override suspend fun findPublicVideo(track: ImportedTrack, retry: Boolean) = MusicBrainzVideoLinks.find(track, retry)
+    override suspend fun findPublicVideo(track: ImportedTrack, retry: Boolean) = publicVideoLookup(track, retry)
     private fun matchScore(track: ImportedTrack, candidate: AudioCandidate): RankedAudio =
         if (candidate.origin == AudioOrigin.LOCAL_FILE) localReviewScore(track, candidate)
         else AudioMatcher.score(track, candidate)

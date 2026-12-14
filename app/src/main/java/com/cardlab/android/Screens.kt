@@ -30,10 +30,10 @@ data class WriteEntry(val title:String,val id:String?,val time:Long,val method:S
   }
  }
 }
-@Composable fun ScanPanel(mode:String,title:String,status:String,busy:Boolean,verified:Boolean,diagnostics:String?,count:Int,available:Boolean,enabled:Boolean,retryRequired:Boolean,enableNfc:()->Unit,scanDestination:()->Unit,retry:()->Unit,another:()->Unit,choose:()->Unit,finish:()->Unit) {
+@Composable fun ScanPanel(mode:String,title:String,status:String,busy:Boolean,verified:Boolean,diagnostics:String?,count:Int,available:Boolean,enabled:Boolean,retryRequired:Boolean,enableNfc:()->Unit,scanDestination:()->Unit,retry:()->Unit,another:()->Unit,choose:()->Unit,finish:()->Unit,discardRecovery:(()->Unit)? = null) {
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-  val maintenance = mode == "format" || mode == "erase"
-  Text(when(mode){"source","sourceRead"->"Copy a card · Step 1 of 2";"inspect"->"Read a card";"format"->"Format card";"erase"->"Erase card";else->"Write card"},style=MaterialTheme.typography.titleLarge)
+  val maintenance = mode == "format" || mode == "reset"
+  Text(when(mode){"source","sourceRead"->"Copy a card · Step 1 of 2";"inspect"->"Read a card";"format"->"Format card";"reset"->"Reset reusable card";else->"Write card"},style=MaterialTheme.typography.titleLarge)
   Text(title)
   Surface(color=if(verified||mode=="inspect") Mint else if(mode=="source"||mode=="sourceRead") Color(0xFFF6B5A8) else Butter,shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth()) {
    Canvas(Modifier.fillMaxWidth().height(220.dp).padding(24.dp)) {
@@ -46,7 +46,7 @@ data class WriteEntry(val title:String,val id:String?,val time:Long,val method:S
     if(verified){drawLine(Color(0xFF397D69),pt(65f,78f),pt(78f,91f),7*u,StrokeCap.Round);drawLine(Color(0xFF397D69),pt(78f,91f),pt(99f,63f),7*u,StrokeCap.Round)}else{drawLine(Ink,pt(cx+18,60f),pt(cx+38,80f),4*u,StrokeCap.Round);drawLine(Ink,pt(cx+38,80f),pt(cx+18,100f),4*u,StrokeCap.Round)}
    }
   }
-  Text(if(verified) (if(maintenance) "Complete and verified" else "Written and verified") else if(diagnostics!=null) "Card detected" else if(busy) "Checking card…" else if(retryRequired) "Scan paused" else if(mode=="sourceRead") "Source card read" else if(mode=="source") "Scan your original" else if(mode=="inspect") "Scan your card" else "Ready to write!",style=MaterialTheme.typography.headlineMedium)
+  Text(if(verified) (if(maintenance) "Complete and verified" else "Written and verified") else if(diagnostics!=null) "Card detected" else if(busy) "Checking card…" else if(retryRequired) "Scan paused" else if(mode=="sourceRead") "Source card read" else if(mode=="source") "Scan your original" else if(mode=="inspect" || maintenance) "Scan your card" else "Ready to write!",style=MaterialTheme.typography.headlineMedium)
   Text(status)
   if (diagnostics != null) {
    var expanded by androidx.compose.runtime.remember(diagnostics) { androidx.compose.runtime.mutableStateOf(false) }
@@ -58,7 +58,17 @@ data class WriteEntry(val title:String,val id:String?,val time:Long,val method:S
   if(!available) Text("NFC unavailable on this phone") else if(!enabled) Button(onClick=enableNfc){Text("Enable NFC")}
   if(mode=="sourceRead" && enabled && !busy) Button(onClick=scanDestination,modifier=Modifier.fillMaxWidth()){Text("Scan destination")}
   if(retryRequired && enabled && !busy) Button(onClick=retry,modifier=Modifier.fillMaxWidth()){Text("Try again")}
+  if (verified && maintenance) Button(onClick=choose,modifier=Modifier.fillMaxWidth()){Text("Choose a playlist to write")}
   if(verified && !maintenance){Button(onClick=another,modifier=Modifier.fillMaxWidth()){Text("Write another copy")};OutlinedButton(onClick=choose,modifier=Modifier.fillMaxWidth()){Text("Choose another playlist")}}
+  if (discardRecovery != null && retryRequired && !busy) {
+   var confirmDiscard by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+   TextButton(onClick={confirmDiscard=true}){Text("Discard reset recovery")}
+   if (confirmDiscard) AlertDialog(onDismissRequest={confirmDiscard=false},
+    title={Text("Discard this reset recovery?")},
+    text={Text("The card may still contain partial data. Discarding recovery leaves the card as it is.")},
+    confirmButton={TextButton(onClick={confirmDiscard=false;discardRecovery()}){Text("Discard recovery")}},
+    dismissButton={TextButton(onClick={confirmDiscard=false}){Text("Keep recovery")}})
+  }
   OutlinedButton(onClick=finish,enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(verified||diagnostics!=null)"Done" else "Finish / cancel")}
  }
 }

@@ -58,8 +58,16 @@ public final class CardWrite {
                       BooleanSupplier active, Predicate<byte[]> canReplace,
                       java.util.function.Consumer<Permission> onSnapshot,
                       java.util.function.Consumer<Permission> beforeMutation) throws IOException {
+        return run(tag, uid, message, protectedSource, allowOverwrite, overwrite, recovery,
+                active, canReplace, memory -> false, onSnapshot, beforeMutation);
+    }
+
+    static Result run(Transport tag, String uid, byte[] message, boolean protectedSource,
+                      boolean allowOverwrite, Permission overwrite, Permission recovery,
+                      BooleanSupplier active, Predicate<byte[]> canReplace, Predicate<byte[]> verifiedGeneric,
+                      java.util.function.Consumer<Permission> onSnapshot,
+                      java.util.function.Consumer<Permission> beforeMutation) throws IOException {
         requireActive(active);
-        if (protectedSource) throw new IOException("Protected source card. Use a generic destination.");
         if (recovery != null && !recovery.matches(uid, message)) {
             throw new IOException("Present the same card to recover the interrupted write.");
         }
@@ -73,13 +81,16 @@ public final class CardWrite {
         byte[] packed = Payload.pack(message);
         Snapshot current = new Snapshot(cc, tag.memory());
         requireActive(active);
+        boolean known = verifiedGeneric.test(current.memory);
+        if (protectedSource && !known && recovery == null)
+            throw new IOException("CardLAB protects this donor. No matching verified generic write was found.");
         if (current.sameAs(new Snapshot(TagMemory.CC, packed))) return Result.VERIFIED;
         if (recovery != null && !couldBeInterrupted(recovery.snapshot, current, packed)) {
             throw new IOException("Card content no longer matches the interrupted write.");
         }
         if (recovery == null && !MemoryPolicy.blank(current.memory)) {
             if (!current.isClearedNdef()) {
-                if (!allowOverwrite) throw new IOException("This card needs a blank generic destination.");
+                if (!allowOverwrite && !known) throw new IOException("This card needs a blank or previously verified generic destination.");
                 if (!canReplace.test(current.memory)) {
                     throw new IOException("This card has unrecognized data. Use a blank generic destination.");
                 }

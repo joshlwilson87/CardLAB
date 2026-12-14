@@ -109,7 +109,8 @@ class PlaylistAccountSession(
         },
         previewDirectory = app.cacheDir,
         replacements = { candidates },
-        individualImport = ::importIndividualRecording
+        individualImport = ::importIndividualRecording,
+        publicVideoLookup = { track, retry -> YouTubeVideoLinks.find(app, track, retry) }
     ) { collection, submissionId -> app.playlistProcessing.submission.submit(account, collection, submissionId) }
 
     init {

@@ -1,6 +1,6 @@
-# CardLAB 0.2.1
+# CardLAB 0.2.2
 
-- CardLAB checks public video links across the playlist. MusicBrainz recording identifiers, or title, artist, duration and version metadata, help distinguish reliable links from suggestions that need review. You can cancel lookup or retry missing links. Manual link choices are kept.
-- Track controls now show **Find video**, **Review suggested matches**, or **Open video**, **Change match** and **Share link** as appropriate. Android sharing can remember a compatible app. The standard share sheet remains available.
-- The saved audio folder refreshes when you return to CardLAB and when the recording chooser may be out of date. **Refresh folder** checks for new or changed recordings without closing the chooser. Newly found files appear first, and eligible matches fill empty tracks for review.
-- Public video links and audio recordings are separate. Imports still require approval before processing. Folder refresh never deletes source files.
+- Playlist review can use the official YouTube Data API v3 when MusicBrainz has no reliable public video link. Add and test your optional key in Settings. CardLAB shows reliable matches, suggestions, missing results and provider errors, including rejected keys and quota limits. Manual links remain intact. Video links and approved audio recordings remain separate.
+- Share a public link through the Android share sheet or remember a compatible receiving app. The preferred app appears by name and icon on the share control. Change or reset it in Settings.
+- Use **Cards → Card management → Reset reusable card** to clear and verify the user area of an eligible 48-byte MIFARE Ultralight EV1 card. CardLAB checks the card against its verified write before correcting a stale donor flag. Confirm the reset and present the same card again. If contact is lost, resume with that card, even after restarting CardLAB.
+- After reset, choose a new playlist. CardLAB keeps hardware security and source protections in place and leaves unknown or changed card data untouched.

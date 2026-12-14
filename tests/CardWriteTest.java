@@ -144,6 +144,21 @@ public final class CardWriteTest {
         rejects(() -> new Session().run(source, UID, MESSAGE, true, true, null, () -> true));
         require(source.writes == 0);
 
+        FakeTag knownDonor = new FakeTag();
+        knownDonor.memory = Payload.pack(OTHER);
+        System.arraycopy(TagMemory.CC, 0, knownDonor.header, 12, 4);
+        AtomicReference<CardWrite.Permission> knownOffer = new AtomicReference<>();
+        require(CardWrite.run(knownDonor, UID, MESSAGE, true, false, null, null, () -> true,
+                memory -> Arrays.equals(memory, Payload.pack(OTHER)), memory -> Arrays.equals(memory, Payload.pack(OTHER)),
+                knownOffer::set, ignored -> {}) == CardWrite.Result.CONFIRM_OVERWRITE);
+        require(knownDonor.writes == 0);
+        rejects(() -> CardWrite.run(knownDonor, UID, MESSAGE, true, false, knownOffer.get(), null, () -> true,
+                memory -> true, memory -> false, ignored -> {}, ignored -> {}));
+        require(knownDonor.writes == 0);
+        require(CardWrite.run(knownDonor, UID, MESSAGE, true, false, knownOffer.get(), null, () -> true,
+                memory -> Arrays.equals(memory, Payload.pack(OTHER)), memory -> Arrays.equals(memory, Payload.pack(OTHER)),
+                ignored -> {}, ignored -> {}) == CardWrite.Result.VERIFIED);
+
         FakeTag overwrite = new FakeTag();
         overwrite.memory = Payload.pack(OTHER);
         System.arraycopy(TagMemory.CC, 0, overwrite.header, 12, 4);

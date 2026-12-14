@@ -188,6 +188,13 @@ public final class CardWriteTest {
                     memory -> false, memory -> false, true, clearedOffer::set, ignored -> {}) == CardWrite.Result.VERIFIED);
             require(Arrays.equals(externallyCleared.memory, Payload.pack(MESSAGE)));
         }
+        byte[] emptyTail = Payload.pack(new byte[]{(byte) 0xd0, 0, 0});
+        require(MemoryPolicy.logicallyEmptyNdef(emptyTail) && !MemoryPolicy.residualAfterEmptyNdef(emptyTail));
+        emptyTail[30] = 42;
+        require(MemoryPolicy.logicallyEmptyNdef(emptyTail) && MemoryPolicy.residualAfterEmptyNdef(emptyTail));
+        emptyTail[5] = 0;
+        require(!MemoryPolicy.logicallyEmptyNdef(emptyTail));
+        require(!MemoryPolicy.logicallyEmptyNdef(new byte[48]));
         require(GenericCardProvenance.isRecorded("a".repeat(64)));
         require(GenericCardProvenance.isRecorded(GenericCardProvenance.VERIFIED_EMPTY));
         require(!GenericCardProvenance.isRecorded("unverified"));
@@ -229,6 +236,23 @@ public final class CardWriteTest {
         rejects(() -> stopped.run(cancel, UID, MESSAGE, true, false, null, () -> cancel.writes < 2));
         require(cancel.writes == 2 && stopped.retry.get() != null);
         require(stopped.run(cancel) == CardWrite.Result.VERIFIED);
+
+        FakeTag restart = new FakeTag();
+        String physicalUid = "04123456789ABC";
+        Session beforeRestart = new Session();
+        restart.failOn = 5;
+        rejects(() -> beforeRestart.run(restart, physicalUid, MESSAGE, false, false, null, () -> true));
+        CardWrite.Permission restored = CardWrite.restore(beforeRestart.retry.get().journalSnapshot());
+        Session afterRestart = new Session();
+        afterRestart.retry.set(restored);
+        int interruptedWrites = restart.writes;
+        rejects(() -> afterRestart.run(restart, "04123456789ABD", MESSAGE, false, false, null, () -> true));
+        require(restart.writes == interruptedWrites);
+        require(afterRestart.run(restart, physicalUid, MESSAGE, false, false, null, () -> true) == CardWrite.Result.VERIFIED);
+        int completedWrites = restart.writes;
+        afterRestart.retry.set(restored);
+        require(afterRestart.run(restart, physicalUid, MESSAGE, false, false, null, () -> true) == CardWrite.Result.VERIFIED);
+        require(restart.writes == completedWrites);
 
         FakeTag mismatch = new FakeTag();
         mismatch.corruptReadback = true;

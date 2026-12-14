@@ -66,11 +66,52 @@ class MainActivity : ComponentActivity() {
  private val adapter by lazy { NfcAdapter.getDefaultAdapter(this) }
  private val protectedCards by lazy { getSharedPreferences("protected_cards", MODE_PRIVATE) }
  private val genericCards by lazy { getSharedPreferences("verified_generic_cards", MODE_PRIVATE) }
+ private val writeJournalStore by lazy { SessionStore(applicationContext, "nfc_write_journal") }
+ private val writeJournal by lazy { NfcWriteJournal(writeJournalStore::load, writeJournalStore::save, writeJournalStore::clear) }
  private val resetJournal by lazy { SessionStore(this, "nfc_reset_journal") }
  private val historyPrefs by lazy { getSharedPreferences("write_history", MODE_PRIVATE) }
  private val generation = AtomicInteger()
  private var foreground = false
  private var topResumed = false
+
+ private fun destinationRecord(uid: String): String? {
+  val stored = try { genericCards.getString(uid, null) } catch (_: ClassCastException) { null }
+  val current = GenericCardProvenance.migrate(stored) ?: return null
+  if (current != stored) genericCards.edit().putString(uid, current).commit()
+  return current
+ }
+
+ private fun saveVerifiedDestination(permission: CardWrite.Permission) {
+  val record = GenericCardProvenance.verifiedWrite(CardEngine.fingerprint(permission.payload()))
+  check(genericCards.edit().putString(permission.destinationUid(), record).commit()) {
+   "Card data verified, but the destination record could not be saved. Retry saving the record."
+  }
+ }
+
+ private fun prepareWriteRecovery() {
+  val pending = try { writeJournal.pending() } catch (_: Exception) {
+   scan.writeRecoveryPending = true
+   scan.retryRequired = true
+   scan.status = "Could not open saved write recovery. Discard it to start a new write."
+   return
+  } ?: return
+  scan.writeRecoveryPending = true
+  scan.retryRequired = true
+  if (pending.verified) {
+   try {
+    writeJournal.reconcile(::saveVerifiedDestination)
+    scan.writeRecoveryPending = false
+    scan.retryRequired = false
+    scan.status = "Saved the previously verified destination record. Present a generic card to write."
+   } catch (_: Exception) {
+    scan.status = "The card data was verified. Tap Try again to retry saving its destination record."
+   }
+  } else {
+   scan.status = if (pending.permission.matchesPayload(scan.payload))
+    "A confirmed write was interrupted. Retry with the same destination card."
+   else "To recover the interrupted write, reopen the original playlist or use the original donor link. You can also discard the saved recovery."
+  }
+ }
 
  private fun saveHistory(entries: List<WriteEntry>) {
   scan.history = entries.take(200)
@@ -127,6 +168,7 @@ class MainActivity : ComponentActivity() {
     return
    }
   }
+  if (mode == "write") prepareWriteRecovery()
   enableReader()
  }
 
@@ -137,7 +179,7 @@ class MainActivity : ComponentActivity() {
   scan.donorTagId = null
   scan.overwrite = null
   scan.offer = null
-  scan.recovery.set(null)
+  scan.writeRecoveryPending = false
   scan.maintenanceOffer = null
   scan.maintenancePermission = null
   scan.maintenanceRecovery.set(null)
@@ -173,7 +215,6 @@ class MainActivity : ComponentActivity() {
   val donorsOnlyOverwrite = scan.method == "Donor copy"
   val allowedOverwrite = scan.overwrite
   scan.overwrite = null
-  val recovery = scan.recovery.get()
   val maintenancePermission = scan.maintenancePermission
   val maintenanceRecovery = scan.maintenanceRecovery.get()
   val written = scan.written.toSet()
@@ -181,26 +222,45 @@ class MainActivity : ComponentActivity() {
   app.scope.launch {
    var overwriteOffer: CardWrite.Permission? = null
    var maintenanceOffer: CardMaintenance.Permission? = null
-   var mutated = recovery != null
+   var writeRecoveryPending = scan.writeRecoveryPending
+   var writeVerified = false
    try {
     val outcome = withContext(Dispatchers.IO) {
      CardEngine(tag, mode in setOf("write", "format", "reset")).use { card ->
       when (mode) {
        "source" -> {
         val source = card.source()
-        if (genericCards.getString(card.uid, null) != CardEngine.fingerprint(source))
+        if (GenericCardProvenance.fingerprint(destinationRecord(card.uid)) != CardEngine.fingerprint(source))
          check(protectedCards.edit().putBoolean(card.uid, true).commit()) { "Could not protect this source card." }
         source
        }
        "inspect" -> card.inspect().let { details ->
-        val record = genericCards.getString(card.uid, null)
-        ScannedContent(details, knownGeneric = !details.legacy &&
-         (details.fingerprint != null && details.fingerprint == record ||
-          details.formattedCleared && GenericCardProvenance.isRecorded(record)))
+        val record = destinationRecord(card.uid)
+        val matchesWrite = details.fingerprint != null && details.fingerprint == GenericCardProvenance.fingerprint(record)
+        val hasRecord = GenericCardProvenance.isRecorded(record)
+        val pending = runCatching { writeJournal.pending() }.getOrNull()
+           ?.takeIf { it.permission.destinationUid() == card.uid }
+        ScannedContent(details, knownGeneric = !details.legacy && (matchesWrite || details.formattedCleared && hasRecord),
+         protectedDonor = protectedCards.getBoolean(card.uid, false),
+         destinationEvidence = when {
+          matchesWrite -> "Verified destination; current payload matches"
+          details.formattedCleared && hasRecord -> "Verified destination; currently cleared"
+          hasRecord -> "Verified destination; current payload differs"
+          else -> "No UID-bound verified destination record on this installation"
+         },
+         writeRecovery = when (pending?.verified) {
+          true -> "Read-back verified; destination record still being saved"
+          false -> "Interrupted write; repeat the original write with this destination"
+          null -> null
+         })
        }
        "format", "reset" -> {
         val operation = if (mode == "format") CardMaintenance.Operation.FORMAT else CardMaintenance.Operation.RESET
-        val record = genericCards.getString(card.uid, null)
+        val write = writeJournal.reconcile(::saveVerifiedDestination)
+        check(write?.permission?.destinationUid() != card.uid) {
+         "This card has an interrupted write. Resume the original write or discard its recovery before maintenance."
+        }
+        val record = destinationRecord(card.uid)
         val result = card.maintain(operation, protectedCards.getBoolean(card.uid, false),
          record, maintenancePermission, maintenanceRecovery,
          { epoch == generation.get() }, { maintenanceOffer = it }, {
@@ -219,15 +279,27 @@ class MainActivity : ComponentActivity() {
        }
        "write" -> {
         check(card.uid !in written) { "Already verified in this session. Present a different card." }
-        val result = card.writeVerified(requireNotNull(bytes),
-         protectedCards.getBoolean(card.uid, false), donorsOnlyOverwrite, genericCards.getString(card.uid, null), allowedOverwrite, recovery,
-         { epoch == generation.get() }, { overwriteOffer = it }, { mutated = true; scan.recovery.set(it) })
+        val payload = requireNotNull(bytes)
+        val pending = writeJournal.reconcile(::saveVerifiedDestination)
+        writeRecoveryPending = pending != null
+        val recovery = pending?.permission
+        check(recovery == null || recovery.matchesPayload(payload)) {
+         "Reopen the original playlist or use the original donor link to recover this write. You can also discard the saved recovery."
+        }
+        var permission = recovery
+        val result = card.writeVerified(payload,
+         protectedCards.getBoolean(card.uid, false), donorsOnlyOverwrite, destinationRecord(card.uid), allowedOverwrite, recovery,
+         { epoch == generation.get() }, { overwriteOffer = it }, {
+          // Re-persist the original authorization if this is a retry, never a partially written image.
+          val original = permission ?: it
+          writeJournal.begin(original)
+          permission = original
+          writeRecoveryPending = true
+         })
         if (result == CardWrite.Result.VERIFIED) {
-         if (mutated || recovery != null) {
-          check(genericCards.edit().putString(card.uid, CardEngine.fingerprint(bytes)).commit()) {
-           "Card data verified, but destination record could not be saved. Retry with the same card."
-          }
-         }
+         writeVerified = true
+         permission?.let { writeJournal.finish(it, ::saveVerifiedDestination) }
+         writeRecoveryPending = false
          card.uid
         } else null
        }
@@ -248,7 +320,7 @@ class MainActivity : ComponentActivity() {
       scan.status = "MIFARE Ultralight EV1 · 48 user bytes · hardware checks passed. No changes made."
      }
      mode == "write" && outcome is String -> {
-      scan.recovery.set(null)
+      scan.writeRecoveryPending = false
       scan.verified = true
       scan.status = "Card memory verified. Test playback separately on your Yoto."
       if (scan.written.add(outcome)) {
@@ -301,8 +373,11 @@ class MainActivity : ComponentActivity() {
      scan.status = "$reason Maintenance incomplete. Remove the card, then retry with the same card."
      scan.retryRequired = true
      generation.incrementAndGet()
-    } else if (scan.recovery.get() != null) {
-     scan.status = "Write incomplete. Remove the card, then retry with the same card to recover it."
+    } else if (mode == "write" && writeRecoveryPending) {
+     scan.writeRecoveryPending = true
+     val reason = if (error is android.nfc.TagLostException) "NFC contact lost." else error.message.orEmpty()
+     scan.status = if (writeVerified) reason.ifBlank { "Card data verified. Retry saving the destination record." }
+      else reason.ifBlank { "Write interrupted." } + " Remove the card, then retry with the same card."
      scan.retryRequired = true
      generation.incrementAndGet()
     } else if (epoch == generation.get()) {
@@ -608,17 +683,26 @@ class MainActivity : ComponentActivity() {
        generation.incrementAndGet()
        scan.mode = "write"
        scan.status = "Scan a blank generic card. Initialization permanently sets its format bits."
+       prepareWriteRecovery()
       }
      },
      {
-      scan.status = if (scan.recovery.get() != null || scan.maintenanceRecovery.get() != null) "Present the same card to recover the operation."
-       else "Present a card and hold it in place until the scan finishes."
-      scan.retryRequired = false
+      if (scan.mode == "write" && scan.writeRecoveryPending &&
+          runCatching { writeJournal.pending()?.verified == true }.getOrDefault(false)) {
+       prepareWriteRecovery()
+      } else {
+       scan.status = if (scan.writeRecoveryPending || scan.maintenanceRecovery.get() != null) "Present the same card to recover the operation."
+        else "Present a card and hold it in place until the scan finishes."
+       scan.retryRequired = false
+      }
      },
      { generation.incrementAndGet(); scan.verified=false; scan.status="Remove the previous card and present a different blank card."; enableReader() },
      ::showLibraryAfterScan, ::finishScan, if (scan.mode == "reset" && scan.maintenanceRecovery.get() != null) ({
       if (runCatching { resetJournal.clear() }.isSuccess) stopScan()
       else scan.status = "Could not discard the saved reset recovery. No card was changed."
+     }) else if (scan.mode == "write" && scan.writeRecoveryPending) ({
+      if (runCatching { writeJournal.discard() }.isSuccess) stopScan()
+      else scan.status = "Could not discard the saved write recovery. No card was changed."
      }) else null)
    } else {
     val ownsHeader = page in setOf(Review, Podcasts, Jobs)

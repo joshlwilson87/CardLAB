@@ -29,7 +29,7 @@ class NfcSession : ViewModel() {
     var maintenanceOffer by mutableStateOf<CardMaintenance.Permission?>(null)
     var maintenancePermission: CardMaintenance.Permission? = null
     val maintenanceRecovery = AtomicReference<CardMaintenance.Permission?>()
-    val recovery = AtomicReference<CardWrite.Permission?>()
+    var writeRecoveryPending by mutableStateOf(false)
     val written = mutableSetOf<String>()
     var history by mutableStateOf(emptyList<WriteEntry>())
 }

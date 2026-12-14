@@ -11,8 +11,18 @@ internal data class ScannedContent(
     val libraryMatch: Boolean = false,
     val cached: Boolean = false,
     val source: String = "NFC record",
-    val knownGeneric: Boolean = false
+    val knownGeneric: Boolean = false,
+    val protectedDonor: Boolean = false,
+    val destinationEvidence: String = "",
+    val writeRecovery: String? = null
 ) {
+    val diagnostics: String get() = listOfNotNull(
+        card.diagnostics,
+        "CardLAB donor flag: " + if (protectedDonor) "Present" else "Absent",
+        "Destination evidence: $destinationEvidence",
+        writeRecovery?.let { "Write recovery: $it" }
+    ).joinToString("\n")
+
     val type: String
         get() = when {
             card.blank -> "Blank or cleared NFC card"

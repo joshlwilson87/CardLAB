@@ -86,10 +86,10 @@ public final class CardEngine implements AutoCloseable {
     }
 
     public static final class Inspection {
-        public final boolean blank, formattedCleared, legacy, yotoLink, parameterized;
+        public final boolean blank, formattedCleared, legacy, yotoLink, parameterized, hardwareWritable;
         public final String contentId, fingerprint, diagnostics;
 
-        private Inspection(boolean blank, boolean formattedCleared, boolean legacy, java.net.URI link, byte[] message, String diagnostics) {
+        private Inspection(boolean blank, boolean formattedCleared, boolean legacy, java.net.URI link, byte[] message, boolean hardwareWritable, String diagnostics) {
             this.blank = blank;
             this.formattedCleared = formattedCleared;
             this.legacy = legacy;
@@ -97,6 +97,7 @@ public final class CardEngine implements AutoCloseable {
             this.parameterized = link != null && link.getRawQuery() != null;
             this.contentId = link == null || parameterized ? null : link.getRawPath().substring(1);
             this.fingerprint = message == null ? null : fingerprint(message);
+            this.hardwareWritable = hardwareWritable;
             this.diagnostics = diagnostics;
         }
     }
@@ -123,9 +124,18 @@ public final class CardEngine implements AutoCloseable {
         boolean legacy = chip == UltralightProbe.Chip.LEGACY_LAYOUT;
         String access = legacy ? "Read only" : ev1Access();
         String model = legacy ? "Legacy-compatible Ultralight layout (read only)" : "MIFARE Ultralight EV1 (MF0UL11)";
-        String diagnostics = model + "\nUser capacity 48 bytes\nFormat " + format
-                + "\nStatic locks " + (header[10] == 0 && header[11] == 0 ? "Clear" : "Set") + "\nAccess " + access;
-        return new Inspection(blank, formattedCleared, legacy, link, message, diagnostics);
+        boolean unlocked = header[10] == 0 && header[11] == 0;
+        boolean hardwareWritable = !legacy && unlocked && access.equals("Default") && !format.equals("Unrecognized");
+        boolean emptyNdef = format.equals("NFC Forum Type 2") && MemoryPolicy.logicallyEmptyNdef(bytes);
+        String ndef = emptyNdef ? "Logically empty" : blank ? "Blank memory without a recognized empty NDEF"
+                : message != null ? "Supported Yoto link" : "Unknown, unsupported, or malformed";
+        String residual = emptyNdef ? (MemoryPolicy.residualAfterEmptyNdef(bytes) ? "Present after NDEF terminator" : "None detected")
+                : blank ? "None detected" : "Not assessed for non-empty or unknown content";
+        String diagnostics = model + "\nUser capacity: 48 bytes\nFormat: " + format
+                + "\nHardware write checks: " + (hardwareWritable ? "Passed" : "Unavailable or restricted")
+                + "\nStatic locks: " + (unlocked ? "Clear" : "Set") + "\nAccess: " + access
+                + "\nNDEF: " + ndef + "\nResidual user data: " + residual;
+        return new Inspection(blank, formattedCleared, legacy, link, message, hardwareWritable, diagnostics);
     }
 
     public static String contentId(byte[] message) {
@@ -210,8 +220,9 @@ public final class CardEngine implements AutoCloseable {
     }
 
     private static boolean matchesVerifiedWrite(byte[] memory, String fingerprint) {
-        return fingerprint != null && canReplace(memory)
-                && fingerprint.equals(fingerprint(MemoryPolicy.message(memory)));
+        String verified = GenericCardProvenance.fingerprint(fingerprint);
+        return verified != null && canReplace(memory)
+                && verified.equals(fingerprint(MemoryPolicy.message(memory)));
     }
 
     private CardWrite.Transport transport() {

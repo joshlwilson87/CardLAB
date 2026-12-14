@@ -3,6 +3,7 @@ package com.cardlab.android.nfc;
 import dev.dovie.yotocopy.TagMemory;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -48,9 +49,35 @@ public final class CardWrite {
             return snapshot.isClearedNdef();
         }
 
+        public String destinationUid() { return uid; }
+
+        public byte[] payload() { return message.clone(); }
+
+        public boolean matchesPayload(byte[] payload) { return Arrays.equals(message, payload); }
+
+        public String journalSnapshot() {
+            Base64.Encoder encoder = Base64.getEncoder();
+            return uid + ":" + encoder.encodeToString(message) + ":"
+                    + encoder.encodeToString(snapshot.cc) + ":" + encoder.encodeToString(snapshot.memory);
+        }
+
         boolean matches(String uid, byte[] message) {
             return this.uid.equals(uid) && Arrays.equals(this.message, message);
         }
+    }
+
+    public static Permission restore(String encoded) {
+        String[] fields = encoded.split(":", -1);
+        if (fields.length != 4 || !fields[0].matches("[0-9A-F]{14}"))
+            throw new IllegalArgumentException("Invalid saved write recovery.");
+        Base64.Decoder decoder = Base64.getDecoder();
+        byte[] message = decoder.decode(fields[1]);
+        byte[] cc = decoder.decode(fields[2]);
+        byte[] memory = decoder.decode(fields[3]);
+        if (message.length == 0 || message.length > 46 || memory.length != 48
+                || !(Arrays.equals(cc, TagMemory.CC) || Arrays.equals(cc, new byte[4])))
+            throw new IllegalArgumentException("Invalid saved write recovery.");
+        return new Permission(fields[0], message, new Snapshot(cc, memory));
     }
 
     static Result run(Transport tag, String uid, byte[] message, boolean protectedSource,

@@ -62,10 +62,10 @@ data class WriteEntry(val title:String,val id:String?,val time:Long,val method:S
   if(verified && !maintenance){Button(onClick=another,modifier=Modifier.fillMaxWidth()){Text("Write another copy")};OutlinedButton(onClick=choose,modifier=Modifier.fillMaxWidth()){Text("Choose another playlist")}}
   if (discardRecovery != null && retryRequired && !busy) {
    var confirmDiscard by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-   TextButton(onClick={confirmDiscard=true}){Text("Discard reset recovery")}
+   TextButton(onClick={confirmDiscard=true}){Text("Discard saved recovery")}
    if (confirmDiscard) AlertDialog(onDismissRequest={confirmDiscard=false},
-    title={Text("Discard this reset recovery?")},
-    text={Text("The card may still contain partial data. Discarding recovery leaves the card as it is.")},
+    title={Text("Discard this saved recovery?")},
+    text={Text("Discarding leaves the card as it is and may prevent recovery of its destination record.")},
     confirmButton={TextButton(onClick={confirmDiscard=false;discardRecovery()}){Text("Discard recovery")}},
     dismissButton={TextButton(onClick={confirmDiscard=false}){Text("Keep recovery")}})
   }
@@ -115,11 +115,11 @@ internal fun ReadCardResult(
             OutlinedButton(onClick = onCopy, modifier = Modifier.fillMaxWidth()) { Text("Copy personal content") }
         }
         if (playlist != null) OutlinedButton(onClick = onDesign, modifier = Modifier.fillMaxWidth()) { Text("Design a label") }
-        if (result.card.blank || result.knownGeneric) {
+        if (result.card.hardwareWritable && (!result.protectedDonor && result.card.blank || result.knownGeneric)) {
             OutlinedButton(onClick = onWrite, modifier = Modifier.fillMaxWidth()) { Text("Choose new content") }
         }
         TextButton(onClick = { details = !details }) { Text(if (details) "Hide technical details" else "Technical details") }
-        if (details) Text(result.card.diagnostics, style = MaterialTheme.typography.bodySmall)
+        if (details) Text(result.diagnostics, style = MaterialTheme.typography.bodySmall)
         Button(onClick = onAgain, modifier = Modifier.fillMaxWidth()) { Text("Scan another card") }
         OutlinedButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) { Text("Done") }
     }

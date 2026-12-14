@@ -19,10 +19,25 @@ public final class MemoryPolicy {
  // An explicit terminator separates an empty NDEF area from any remaining physical bytes.
  // Callers must still obtain permission before replacing those bytes.
  static boolean terminatedEmptyNdef(byte[] b) {
-  int end = emptyNdefEnd(b);
+  return emptyTerminator(b) >= 0;
+ }
+
+ static boolean logicallyEmptyNdef(byte[] b) {
+  return emptyNdefEnd(b) >= 0 && (blank(b) || terminatedEmptyNdef(b));
+ }
+
+ static boolean residualAfterEmptyNdef(byte[] b) {
+  int end = emptyTerminator(b);
   if (end < 0) return false;
+  while (++end < b.length) if (b[end] != 0) return true;
+  return false;
+ }
+
+ private static int emptyTerminator(byte[] b) {
+  int end = emptyNdefEnd(b);
+  if (end < 0) return -1;
   while (end < b.length && b[end] == 0) end++;
-  return end < b.length && b[end] == (byte) 0xfe;
+  return end < b.length && b[end] == (byte) 0xfe ? end : -1;
  }
 
  private static int emptyNdefEnd(byte[] b) {

@@ -223,7 +223,11 @@ class MainActivity : ComponentActivity() {
          protectedCards.getBoolean(card.uid, false), donorsOnlyOverwrite, genericCards.getString(card.uid, null), allowedOverwrite, recovery,
          { epoch == generation.get() }, { overwriteOffer = it }, { mutated = true; scan.recovery.set(it) })
         if (result == CardWrite.Result.VERIFIED) {
-         if (mutated) genericCards.edit().putString(card.uid, CardEngine.fingerprint(bytes)).apply()
+         if (mutated || recovery != null) {
+          check(genericCards.edit().putString(card.uid, CardEngine.fingerprint(bytes)).commit()) {
+           "Card data verified, but destination record could not be saved. Retry with the same card."
+          }
+         }
          card.uid
         } else null
        }

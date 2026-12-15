@@ -451,6 +451,7 @@ class MainActivity : ComponentActivity() {
   if (savedInstanceState == null || scan.history.isEmpty()) loadHistory()
   navigation = AppNavigation.restore(savedInstanceState?.getStringArrayList("navigation"))
   appearance = CardLabAppearance.fromPreference(getSharedPreferences("appearance", MODE_PRIVATE).getString("theme", null))
+  if (isCanvaReturnHint(intent)) studioSession.canvaReturnRequested = true
   setContent {
    CardLabTheme(appearance) {
     val background = MaterialTheme.colorScheme.background
@@ -465,6 +466,11 @@ class MainActivity : ComponentActivity() {
   }
   updates.check()
   if (client.connected.value) task { client.refreshLibrary() }
+ }
+
+ override fun onNewIntent(intent: android.content.Intent) {
+  super.onNewIntent(intent)
+  if (isCanvaReturnHint(intent)) studioSession.canvaReturnRequested = true
  }
 
  override fun onSaveInstanceState(outState: Bundle) {
@@ -574,6 +580,12 @@ class MainActivity : ComponentActivity() {
   fun showLibraryAfterScan() { if (!scanning.get()) { finishScan(); navigate(Library) } }
   BackHandler(scan.mode.isNotEmpty() || navigation.canGoBack) {
    if (scan.mode.isNotEmpty()) finishScan() else back()
+  }
+  LaunchedEffect(studioSession.canvaReturnRequested, page, scan.mode) {
+   if (studioSession.canvaReturnRequested && page != Studio && scan.mode.isEmpty()) {
+    studioReturnsToOrigin = true
+    navigate(Studio)
+   }
   }
   if (page == Studio && scan.mode.isEmpty()) {
    screens.SaveableStateProvider(Studio.name) {

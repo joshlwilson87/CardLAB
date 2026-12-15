@@ -1,9 +1,10 @@
 import {CanvaHttpError} from './canva.mjs';
 import {CanvaWorkflowError,templateBodyLimit} from './templates.mjs';
 import {digest,opaqueId} from './security.mjs';
+import {returnPage} from './returns.mjs';
 import {readJson} from './body.mjs';
 
-export function router({sessions,oauth,designs,store,download,ownerLimit=async()=>true,clock=Date.now}){
+export function router({sessions,oauth,designs,returns,store,download,ownerLimit=async()=>true,clock=Date.now}){
   async function body(req,limit=16384){
     if(req.headers.get('content-type')?.split(';')[0]!=='application/json')throw Error('Expected JSON');
     return readJson(req,limit);
@@ -11,6 +12,11 @@ export function router({sessions,oauth,designs,store,download,ownerLimit=async()
   return async req=>{
     try{
       const url=new URL(req.url),path=url.pathname,method=req.method;
+      if(returns&&method==='GET'&&path==='/canva/return'){
+        if(url.searchParams.getAll('correlation_jwt').length!==1)return json(400,{error:'Invalid Canva return'});
+        await returns.callback(url.searchParams.get('correlation_jwt'));
+        return returnPage();
+      }
       if(method==='GET'&&path==='/oauth/callback'){
         const ticket=await oauth.callback(url.searchParams.get('state'),url.searchParams.get('code'));
         if(ticket)return json(200,{ticket});
@@ -42,7 +48,10 @@ export function router({sessions,oauth,designs,store,download,ownerLimit=async()
         return json(200,await designs.templates.fields(owner,url.searchParams.get('id')));
       }
       if(method==='POST'&&path==='/autofills')return json(202,await designs.templates.start(owner,await body(req,templateBodyLimit)));
-      let match=/^\/autofills\/([A-Za-z0-9_-]{43})$/.exec(path);
+      if(returns&&method==='POST'&&path==='/returns/status')return json(200,await returns.status(owner,session,await body(req)));
+      let match=/^\/designs\/([A-Za-z0-9_-]{43})\/return$/.exec(path);
+      if(returns&&method==='POST'&&match)return json(201,await returns.begin(owner,session,match[1],await body(req)));
+      match=/^\/autofills\/([A-Za-z0-9_-]{43})$/.exec(path);
       if(method==='GET'&&match)return json(200,await designs.templates.status(owner,match[1]));
       match=/^\/designs\/([A-Za-z0-9_-]{43})\/editor$/.exec(path);
       if(method==='GET'&&match)return json(200,await designs.editor(owner,match[1]));

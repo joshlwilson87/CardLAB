@@ -130,6 +130,21 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
     suspend fun editor(designId: String): String =
         editorUrl(call("designs", designId, "editor").getString("editUrl"))
 
+    internal data class ReturnLaunch(val id: String, val editUrl: String, val expires: Long)
+    internal data class ReturnStatus(val ready: Boolean, val projectId: String, val back: Boolean, val designId: String)
+
+    internal suspend fun beginReturn(designId: String, projectId: String, back: Boolean, attempt: String): ReturnLaunch {
+        val result = call("designs", designId, "return",
+            body = JSONObject().put("projectId", projectId).put("back", back).put("attempt", attempt))
+        return ReturnLaunch(result.getString("id"), editorUrl(result.getString("editUrl")), result.getLong("expires"))
+    }
+
+    internal suspend fun returnStatus(id: String, attempt: String): ReturnStatus {
+        val result = call("returns", "status", body = JSONObject().put("id", id).put("attempt", attempt))
+        return ReturnStatus(result.getBoolean("ready"), result.getString("projectId"),
+            result.getBoolean("back"), result.getString("designId"))
+    }
+
     private fun readDesign(result: JSONObject) =
         Design(result.getString("id"), editorUrl(result.getString("editUrl")))
 

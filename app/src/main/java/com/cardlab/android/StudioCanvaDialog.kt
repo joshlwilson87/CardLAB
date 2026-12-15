@@ -19,11 +19,13 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
+enum class StudioCanvaEntry { Design, Edit, Update, Settings }
+
 @Composable
 fun StudioCanvaDialog(
     design: StudioDesign, back: Boolean, store: StudioStore, playlist: Playlist?,
     loadCover: suspend (String) -> android.graphics.Bitmap?,
-    onChange: (StudioDesign) -> Unit, onClose: () -> Unit
+    onChange: (StudioDesign) -> Unit, onClose: () -> Unit, entry: StudioCanvaEntry = StudioCanvaEntry.Design
 ) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -33,9 +35,9 @@ fun StudioCanvaDialog(
     var ticket by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
-    var replace by remember{mutableStateOf(false)}
+    var replace by rememberSaveable{mutableStateOf(false)}
     var confirmUnlink by remember { mutableStateOf(false) }
-    var advanced by remember { mutableStateOf(false) }
+    var advanced by remember { mutableStateOf(entry == StudioCanvaEntry.Settings) }
     var profile by remember { mutableStateOf("") }
     var connected by remember { mutableStateOf<Boolean?>(null) }
     var attempt by rememberSaveable { mutableStateOf<String?>(null) }
@@ -53,6 +55,9 @@ fun StudioCanvaDialog(
     var running by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var manual by remember{mutableStateOf(false)}
+    var entryHandled by rememberSaveable { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }
+    var exportReady by remember(activeProfile, linkedDesign) { mutableStateOf(false) }
     val manualPicker=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()){uri->
         if(uri!=null && !busy){
             busy=true
@@ -71,7 +76,7 @@ fun StudioCanvaDialog(
         try{
             val saved=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.load()}
             if(saved!=null && activeProfile==null) activeProfile=saved
-        }catch(e:CancellationException){throw e}catch(e:Exception){message="Saved connection unavailable. Enter credentials again."}
+        }catch(e:CancellationException){throw e}catch(e:Exception){message="Saved connection unavailable. Enter credentials again."}finally{loaded=true}
     }
     LaunchedEffect(activeProfile, design.id, design.dimensions, back) {
         val saved = activeProfile
@@ -100,6 +105,7 @@ fun StudioCanvaDialog(
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: CanvaGatewayError) { if (error.code == 401) message = "Gateway session expired. Import a new connection profile." }
             catch (_: Exception) { message = "Gateway status unavailable. Check the connection and try again." }
+            finally { exportReady = true }
         }
     }
     LaunchedEffect(attempt, activeProfile) {
@@ -142,7 +148,7 @@ fun StudioCanvaDialog(
     }
     fun open(url:String){
         val parsed=url.toHttpUrl()
-        require(parsed.isHttps && parsed.host=="www.canva.com" && parsed.username.isEmpty() && parsed.password.isEmpty())
+        require(parsed.isHttps && parsed.host=="www.canva.com" && parsed.port == 443 && parsed.username.isEmpty() && parsed.password.isEmpty())
         context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(parsed.toString())))
     }
     fun run(action:suspend (CanvaGateway)->Unit){
@@ -186,11 +192,60 @@ fun StudioCanvaDialog(
             finally{busy=false;exporting=false;autofilling=false}
         }
     }
-    suspend fun linkAndOpen(created: CanvaGateway.Design) {
+    suspend fun openEditor(gateway: CanvaGateway, linked: StudioDesign) {
+        val settings = requireNotNull(activeProfile)
+        val id = requireNotNull(linked.canvaId(back))
+        val attempt = canvaNonce()
+        withContext(Dispatchers.IO) { connection.returnCheckpoint.clear() }
+        val launch = try { gateway.beginReturn(id, linked.id, back, attempt) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
+        if (launch != null) {
+            val checkpoint = StudioCanvaReturn(
+                launch.id, attempt, linked.id, back, id, connection.fingerprint(settings), launch.expires
+            )
+            withContext(Dispatchers.IO) { connection.returnCheckpoint.save(checkpoint.encode()) }
+            open(launch.editUrl)
+            return
+        }
+        // Older and offline gateways still support manual Update artwork.
+        val url = try { gateway.editor(id) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { linked.canvaUrl(back) ?: throw failure }
+        open(url)
+    }
+    fun editInCanva() {
+        val cached = design.canvaUrl(back)
+        if (activeProfile != null && connected != false) run { gateway ->
+            openEditor(gateway, design)
+            onClose()
+        } else if (cached != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { connection.returnCheckpoint.clear() }
+                    open(cached)
+                    onClose()
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { message = "Cannot open Canva editor." }
+            }
+        } else message = "Connect Canva to open this design."
+    }
+    LaunchedEffect(loaded, exportReady, connected) {
+        if (!loaded || entryHandled || linkedDesign == null) return@LaunchedEffect
+        if (entry == StudioCanvaEntry.Edit) {
+            entryHandled = true
+            editInCanva()
+        } else if (entry == StudioCanvaEntry.Update && exportReady && activeProfile != null && connected != false) {
+            entryHandled = true
+            replace = true
+        }
+    }
+    suspend fun linkAndOpen(gateway: CanvaGateway, created: CanvaGateway.Design) {
         val linked = design.linkCanva(back, created.id, created.editUrl)
         store.save(linked)
         onChange(linked)
-        open(created.editUrl)
+        openEditor(gateway, linked)
+        onClose()
     }
 
     suspend fun finishAutofill(gateway: CanvaGateway, id: String) {
@@ -205,13 +260,14 @@ fun StudioCanvaDialog(
         store.save(linked)
         onChange(linked)
         saveAutofill(null)
-        open(created.editUrl)
+        openEditor(gateway, linked)
+        onClose()
     }
     fun saveProfile(settings: StudioCanvaConnection.Settings) {
         busy=true
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { connection.save(settings) }
+                withContext(Dispatchers.IO) { connection.returnCheckpoint.clear(); connection.save(settings) }
                 attempt=null;exportJobId=null;connected=null;manualConnection=false
                 showTemplates=false;templatePage=null;selectedTemplate=null
                 activeProfile=settings
@@ -225,13 +281,6 @@ fun StudioCanvaDialog(
     AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text(if(back)"Canva · rear cover" else "Canva · front cover")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             val pixels=CanvaGeometry.pixels(design.dimensions)
-            Text("Manual Canva workflow")
-            Text("Create a custom design: ${pixels.width} × ${pixels.height} px. Export one page as PNG, including the cutting allowance.")
-            OutlinedButton(enabled=!busy,onClick={
-                try{open("https://www.canva.com/")}catch(e:Exception){message="Cannot open Canva"}
-            }){Text("Open Canva")}
-            OutlinedButton(enabled=!busy,onClick={manual=true}){Text("Import finished PNG")}
-            HorizontalDivider()
             val ready=!busy && activeProfile!=null
             TextButton(enabled=!busy,onClick={advanced=!advanced}){Text(if(advanced)"Hide connection settings" else "Connected Canva settings")}
             if(advanced){
@@ -251,7 +300,7 @@ fun StudioCanvaDialog(
                 }){Text("Save connection")}
                 TextButton(enabled=!busy,onClick={
                     scope.launch{
-                        try{kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.clear()};activeProfile=null;showTemplates=false;templatePage=null;selectedTemplate=null;endpoint="";session="";ticket="";attempt=null;manualConnection=false;connected=null;exportJobId=null;message="Local connection removed"}
+                        try{kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.clear();connection.returnCheckpoint.clear()};activeProfile=null;showTemplates=false;templatePage=null;selectedTemplate=null;endpoint="";session="";ticket="";attempt=null;manualConnection=false;connected=null;exportJobId=null;message="Local connection removed"}
                         catch(e:CancellationException){throw e}catch(e:Exception){message="Could not remove saved connection"}
                     }
                 }){Text("Forget")}
@@ -259,8 +308,7 @@ fun StudioCanvaDialog(
             }
             if (ready) {
                 OutlinedButton(enabled=attempt==null,onClick={run{
-                    val request=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
-                        ByteArray(32).also { bytes -> java.security.SecureRandom().nextBytes(bytes) })
+                    val request = canvaNonce()
                     val authorization=it.beginAuthorization(request)
                     open(authorization.url)
                     manualConnection=!authorization.automatic
@@ -283,7 +331,7 @@ fun StudioCanvaDialog(
             if(design.canvaId(back)==null){
                 Button(enabled=ready && connected != false,onClick={run{
                     val created=it.create(design.title+if(back)" · rear" else " · front",design.dimensions)
-                    linkAndOpen(created)
+                    linkAndOpen(it, created)
                 }}){Text("Create sized design")}
                 if (autofillJobId != null) {
                     OutlinedButton(enabled = ready && connected != false, onClick = {
@@ -328,22 +376,19 @@ fun StudioCanvaDialog(
                     }
                 }
             }else{
-                OutlinedButton(enabled=!busy,onClick={
-                    val cached = design.canvaUrl(back)
-                    if (ready && connected != false) run { gateway ->
-                        val editUrl = try { gateway.editor(requireNotNull(linkedDesign)) }
-                        catch (cancelled: CancellationException) { throw cancelled }
-                        catch (error: Exception) { cached ?: throw error }
-                        open(editUrl)
-                    } else if (cached != null) {
-                        try { open(cached) } catch (_: Exception) { message = "Cannot open Canva editor." }
-                    } else message = "Connect Canva to open this design."
-                }){Text("Open Canva design")}
-                Button(enabled=ready && connected != false,onClick={replace=true}){Text(if(exportJobId == null) "Retrieve artwork" else "Resume export")}
+                OutlinedButton(enabled = !busy, onClick = ::editInCanva) { Text("Edit in Canva") }
+                Button(enabled=ready && exportReady && connected != false,onClick={replace=true}){Text(if(exportJobId == null) "Retrieve artwork" else "Resume export")}
                 if (exportJobId != null) TextButton(enabled=ready,onClick={run{saveCheckpoint(null);message="Ready to start a fresh export."}}){Text("Discard export checkpoint")}
                 TextButton(enabled = !busy, onClick = { confirmUnlink = true }) { Text("Unlink Canva design") }
             }
             }
+            Text("Manual Canva workflow")
+            Text("Create a custom design: ${pixels.width} × ${pixels.height} px. Export one page as PNG, including the cutting allowance.")
+            OutlinedButton(enabled=!busy,onClick={
+                try{open("https://www.canva.com/")}catch(e:Exception){message="Cannot open Canva"}
+            }){Text("Open Canva")}
+            OutlinedButton(enabled=!busy,onClick={manual=true}){Text("Import finished PNG")}
+            HorizontalDivider()
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(autofilling)TextButton(onClick={running?.cancel();message="Template job paused."}){Text("Pause template job")}
             if(exporting)TextButton(onClick={running?.cancel();message="Export paused. Resume to continue checking it."}){Text("Pause export")}
@@ -428,7 +473,7 @@ fun StudioCanvaDialog(
     )
     if(manual)AlertDialog(onDismissRequest={manual=false},title={Text("Replace selected cover?")},text={Text("Choose a PNG exported from Canva. Undo restores the previous layers.")},
         confirmButton={TextButton(onClick={manual=false;manualPicker.launch("image/png")}){Text("Choose PNG")}},dismissButton={TextButton(onClick={manual=false}){Text("Cancel")}})
-    if(replace)AlertDialog(onDismissRequest={replace=false},title={Text(if(back)"Replace rear layers?" else "Replace front layers?")},text={Text("The exported Canva image replaces the selected side's artwork. Undo restores the previous layers.")},
+    if(replace)AlertDialog(onDismissRequest={replace=false},title={Text(if(back)"Update rear artwork?" else "Update front artwork?")},text={Text("Import the latest saved Canva artwork for this face. Undo restores the previous layers.")},
         confirmButton={TextButton(onClick={replace=false;run{
             exporting = true
             val job = exportJobId ?: it.startExport(requireNotNull(linkedDesign)).also { id -> saveCheckpoint(id) }
@@ -440,5 +485,8 @@ fun StudioCanvaDialog(
             onChange(if(back)design.copy(backLayers=layers) else design.copy(layers=layers))
             saveCheckpoint(null)
             message="Artwork imported"
-        }}){Text("Import")}},dismissButton={TextButton(onClick={replace=false}){Text("Cancel")}})
+        }}){Text("Import")}},dismissButton={TextButton(onClick={
+            replace=false
+            if (entry == StudioCanvaEntry.Update) onClose()
+        }){Text("Cancel")}})
 }

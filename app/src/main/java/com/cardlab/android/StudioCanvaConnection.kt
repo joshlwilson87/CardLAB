@@ -61,6 +61,11 @@ class StudioCanvaConnection(context:Context){
     }
     fun clear(){file.delete()}
 
+    internal val returnCheckpoint = SessionStore(appContext, "canva_return")
+
+    internal fun fingerprint(settings: Settings): String =
+        opaqueAudioId(settings.endpoint + "\n" + settings.session)
+
     internal fun exportCheckpoint(settings: Settings, designId: String): SessionStore {
         val key = opaqueAudioId(settings.endpoint + "\n" + settings.session + "\n" + designId)
         return SessionStore(appContext, "canva_export_$key")

@@ -3,11 +3,14 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {digest,opaqueId,sessions,vault} from '../security.mjs';
 import {d1Store} from './d1.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
+const bundle=await build({entryPoints:[root+'worker/index.mjs'],bundle:true,write:false,
+  platform:'neutral',format:'esm',external:['node:*']});
 const config=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
 const migration=await readFile(new URL('../migrations/0001_gateway.sql',import.meta.url),'utf8');
 const base='https://gateway.example.org';
@@ -41,9 +44,7 @@ function pngBytes(size,declared){
 
 async function gateway(t,outboundService,limits={}){
   const mf=new Miniflare(convertV4MiniflareOptions({
-    modulesRoot:root,
-    modules:['worker/index','worker/d1','config','canva','security','oauth','designs','download',
-      'router','templates','body','locks'].map(name=>({type:'ESModule',path:root+name+'.mjs'})),
+    modules:true,script:bundle.outputFiles[0].text,
     compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
     bindings:{
       CANVA_REDIRECT_URI:base+'/oauth/callback',CANVA_CLIENT_ID:'client',

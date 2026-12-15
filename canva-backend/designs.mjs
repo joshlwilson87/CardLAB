@@ -58,6 +58,12 @@ export function designs({store,vault,adapter,clock=Date.now,brandTemplates=false
       const design=await adapter.create(await token(owner),{title,width,height});
       return saveDesign(owner,opaqueId(),design,{width,height});
     });},
+    returnContext(owner,id){return authenticated(owner,async()=>{
+      const design=await own(owner,'design',id);
+      const access=await token(owner);
+      const user=await adapter.currentUser(access);
+      return {editUrl:editorUrl(await adapter.editor(access,design.upstreamId)),upstreamId:design.upstreamId,user};
+    });},
     editor(owner,id){return authenticated(owner,async()=>{
       const design=await own(owner,'design',id);
       return {editUrl:editorUrl(await adapter.editor(await token(owner),design.upstreamId))};

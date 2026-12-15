@@ -60,6 +60,10 @@ export function adapter({clientId,clientSecret,redirectUri,fetcher=fetch}){
       const {job}=await request('autofills/'+encodeURIComponent(id),{token});
       return job;
     },
+    async currentUser(token){
+      const {team_user}=await request('users/me',{token});
+      return team_user;
+    },
     async editor(token,id){
       const {design}=await request('designs/'+encodeURIComponent(id),{token});
       return design.urls.edit_url;

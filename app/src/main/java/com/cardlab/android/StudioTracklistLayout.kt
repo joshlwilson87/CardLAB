@@ -60,29 +60,45 @@ object StudioTracklistLayout {
                     val availableHeight = h - 2 * margin - headerHeight
                     val lh = metrics.lineHeight(size)
                     if (!lh.isFinite() || lh <= 0 || availableHeight <= 0) continue
-                    val indent = metrics.width("${tracks.size}. ", size)
+                    val indent = tracks.indices.maxOf { metrics.width("${it + 1}. ", size) }
                     if (!indent.isFinite() || cw <= indent) continue
                     val wrapped = tracks.map { wrap(it, cw - indent, size, metrics) }
                     if (wrapped.any { it == null }) continue
                     val rows = wrapped.filterNotNull()
                     for (spacing in listOf(size * .4, size * .2, 0.0)) {
-                        // Partition into contiguous columns greedily, respecting
-                        // full wrapped-track height. Never split a track across columns.
+                        // Find the minimum feasible maximum column height, then
+                        // distribute contiguous tracks without splitting wrapped rows.
+                        val heights = rows.map { it.size * lh + spacing }
+                        val limit = availableHeight + spacing
+                        fun required(cap: Double): Int {
+                            var groups = 1
+                            var used = 0.0
+                            for (height in heights) {
+                                if (height > cap + 1e-7) return Int.MAX_VALUE
+                                if (used + height > cap + 1e-7) { groups++; used = 0.0 }
+                                used += height
+                            }
+                            return groups
+                        }
+                        if (required(limit) > columns) continue
+                        var low = heights.maxOrNull()!!
+                        var high = limit
+                        repeat(40) {
+                            val mid = (low + high) / 2
+                            if (required(mid) <= columns) high = mid else low = mid
+                        }
                         val groups = mutableListOf<MutableList<Int>>()
                         var used = 0.0
-                        for (i in rows.indices) {
-                            val height = rows[i].size * lh
-                            if (height > availableHeight) { groups.clear(); break }
-                            if (groups.isEmpty() || used + spacing + height > availableHeight) {
+                        for (i in heights.indices) {
+                            if (groups.isEmpty() || used + heights[i] > high + 1e-7 ||
+                                (groups.last().isNotEmpty() && tracks.size - i == columns - groups.size)) {
                                 groups.add(mutableListOf())
                                 used = 0.0
                             }
-                            if (groups.size > columns) break
-                            if (groups.last().isNotEmpty()) used += spacing
                             groups.last().add(i)
-                            used += height
+                            used += heights[i]
                         }
-                        if (groups.size > columns || groups.sumOf { it.size } != tracks.size) continue
+                        if (groups.size != columns || groups.any { group -> group.sumOf { heights[it] } > limit + 1e-7 }) continue
                         val lines = mutableListOf<Line>()
                         headingLines.forEachIndexed { i, line ->
                             lines.add(Line(line, margin, margin + i * metrics.lineHeight(headingSize), headingSize))

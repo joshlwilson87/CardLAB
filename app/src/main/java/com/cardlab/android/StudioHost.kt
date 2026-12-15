@@ -35,7 +35,8 @@ fun StudioHost(
     returnAfterEditor: Boolean,
     onClose: () -> Unit,
     hubHeader: @Composable () -> Unit,
-    hubNavigation: @Composable () -> Unit
+    hubNavigation: @Composable () -> Unit,
+    loadTrackTitles: suspend (String) -> List<String> = { emptyList() }
 ) {
     val context=LocalContext.current
     val store=remember{StudioStore(context)}
@@ -227,6 +228,21 @@ fun StudioHost(
         else if(editor!=null){
             val state=editor!!
             var options by remember { mutableStateOf(false) }
+            var tracklist by remember(state.design.id) { mutableStateOf(false) }
+            if (tracklist && state.back) {
+                key(state.design.id) {
+                    StudioTracklistDialog(state.design,
+                        loadTitles = { state.design.playlistId?.let { loadTrackTitles(it) }.orEmpty() },
+                        onApply = { layers ->
+                            if (editor === state && state.back) {
+                                state.endGesture()
+                                state.change(state.design.copy(backLayers = layers))
+                                state.select(null)
+                            }
+                            tracklist = false
+                        }, onClose = { tracklist = false })
+                }
+            }
             var queueOptions by remember { mutableStateOf(false) }
             fun addToQueue() {
                 if (queue.sumOf { it.copies } < 200) {
@@ -275,7 +291,8 @@ fun StudioHost(
                 },
                 onDesignInCanva = { canva = StudioCanvaEntry.Design },
                 onEditInCanva = { canva = StudioCanvaEntry.Edit },
-                onUpdateArtwork = { canva = StudioCanvaEntry.Update }
+                onUpdateArtwork = { canva = StudioCanvaEntry.Update },
+                onGenerateTracklist = { tracklist = true }
             )
             if (editorSettings) AlertDialog(
                 onDismissRequest = { editorSettings = false },

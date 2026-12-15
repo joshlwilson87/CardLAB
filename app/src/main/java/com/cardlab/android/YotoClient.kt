@@ -22,7 +22,8 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class Playlist(val id: String, val title: String, val artwork: String?, val seconds: Long?)
+data class Playlist(val id: String, val title: String, val artwork: String?, val seconds: Long?,
+    val podcast: Boolean = false, val updatedAt: Long? = null)
 data class Library(val playlists: List<Playlist> = emptyList(), val cached: Boolean = false)
 
 class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
@@ -364,14 +365,16 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         (0 until rows.length()).map { i ->
             val row = rows.getJSONObject(i)
             Playlist(row.getString("id"), row.getString("title"), row.opt("artwork") as? String,
-                (row.opt("seconds") as? Number)?.toLong())
+                (row.opt("seconds") as? Number)?.toLong(), row.optBoolean("podcast"),
+                (row.opt("updatedAt") as? Number)?.toLong())
         }
     }.getOrDefault(emptyList())
 
     private fun encode(playlists: List<Playlist>) = JSONArray().apply {
         playlists.forEach {
             put(JSONObject().put("id", it.id).put("title", it.title)
-                .put("artwork", it.artwork).put("seconds", it.seconds))
+                .put("artwork", it.artwork).put("seconds", it.seconds)
+                .put("podcast", it.podcast).put("updatedAt", it.updatedAt))
         }
     }.toString()
 
@@ -395,7 +398,10 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
                     .firstOrNull()
                 val duration = (metadata?.optJSONObject("media")?.opt("duration") as? Number)
                     ?.toDouble()?.takeIf { it.isFinite() && it >= 0 }?.toLong()
-                Playlist(id, (card.opt("title") as? String)?.takeIf(String::isNotBlank) ?: "Untitled", artwork, duration)
+                val podcast = metadata?.optString("category")?.equals("podcast", ignoreCase = true) == true ||
+                    !(metadata?.opt("feedUrl") as? String).isNullOrBlank()
+                val updated = runCatching { java.time.Instant.parse(card.optString("updatedAt")).toEpochMilli() }.getOrNull()
+                Playlist(id, (card.opt("title") as? String)?.takeIf(String::isNotBlank) ?: "Untitled", artwork, duration, podcast, updated)
             }.distinctBy(Playlist::id)
         }
     }

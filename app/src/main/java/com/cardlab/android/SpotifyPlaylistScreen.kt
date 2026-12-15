@@ -17,7 +17,8 @@ data class SpotifyBrowserState(
     val busy: Boolean = false,
     val playlists: List<SpotifyPlaylistChoice> = emptyList(),
     val error: String? = null,
-    val hasMore: Boolean = false
+    val hasMore: Boolean = false,
+    val accountName: String? = null
 )
 
 /** Authentication, pagination and metadata retrieval belong to the Spotify engine. */
@@ -35,7 +36,7 @@ fun SpotifyPlaylistScreen(source: SpotifyBrowserSource, onBack: () -> Unit, modi
     var query by rememberSaveable { mutableStateOf("") }
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HubHeader("Import from Spotify", onBack, onSettings)
-        Text("Import playlist names and track details. Audio recordings are matched separately.")
+        state.accountName?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (!state.connected) {

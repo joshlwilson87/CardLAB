@@ -63,6 +63,11 @@ class SpotifyMetadataClient(
         }
         error("Unreachable")
     }
+    internal suspend fun accountName(): String? {
+        val profile = get("https://api.spotify.com/v1/me")
+        return (profile.opt("display_name") as? String)?.takeIf(String::isNotBlank)
+    }
+
     internal suspend fun podcast(link: SpotifyPodcastLink): SpotifyPodcast {
         val item = get("https://api.spotify.com/v1/${link.kind}s/${link.id}")
         val show = if (link.kind == "episode") item.getJSONObject("show") else item

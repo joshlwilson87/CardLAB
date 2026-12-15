@@ -203,7 +203,10 @@ fun PlaylistWorkflowHost(
     draftAccount: String? = null,
     onOpenJobs: () -> Unit = {},
     onSettings: (() -> Unit)? = null,
-    folderControls: FolderRecordingControls? = null
+    folderControls: FolderRecordingControls? = null,
+    creationSource: String? = null,
+    onCreationSourceHandled: () -> Unit = {},
+    onStartAudio: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var review by session::review
@@ -412,6 +415,14 @@ fun PlaylistWorkflowHost(
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = "Saved review could not be restored." }
         finally { draftReady = true }
+    }
+    LaunchedEffect(draftReady, creationSource, busy) {
+        if (!draftReady || creationSource == null || busy) return@LaunchedEffect
+        onCreationSourceHandled()
+        if (review == null) {
+            if (creationSource == "spotify") onSpotify()
+            if (creationSource == "audio") onStartAudio()
+        }
     }
     val draftSnapshot = session.draftWithVideos()
     LaunchedEffect(session.videoGeneration, draftReady, review != null) {

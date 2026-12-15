@@ -30,11 +30,12 @@ class SpotifyAuth(context: Context, redirectUri: String = "com.cardlab.android:/
         Uri.parse("https://accounts.spotify.com/api/token")
     )
     val connected: Boolean get() = state.isAuthorized
-    fun authorizationIntent(): Intent {
+    fun authorizationIntent(switchAccount: Boolean = false): Intent {
         check(!closed)
         generation++
         val request = AuthorizationRequest.Builder(config, CLIENT_ID, ResponseTypeValues.CODE, redirect)
             .setScope("playlist-read-private playlist-read-collaborative")
+            .apply { if (switchAccount) setAdditionalParameters(mapOf("show_dialog" to "true")) }
             .build() // AppAuth generates state and S256 PKCE verifier.
         pendingState = requireNotNull(request.state)
         return service.getAuthorizationRequestIntent(request)

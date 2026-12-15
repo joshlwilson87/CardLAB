@@ -24,10 +24,11 @@ internal class YotoAudioGateway(
         .followSslRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(60, TimeUnit.SECONDS).build()
 
-    private suspend fun request(path: HttpUrl, payload: JSONObject? = null): JSONObject {
+    private suspend fun request(path: HttpUrl, payload: JSONObject? = null, delete: Boolean = false): JSONObject {
         require(path.host == base.host && path.scheme == "https")
         val builder = Request.Builder().url(path).header("Authorization", "Bearer ${token()}")
             .header("Accept", "application/json")
+        if (delete) builder.delete()
         if (payload != null) builder.post(payload.toString().toRequestBody("application/json".toMediaType()))
         return suspendCancellableCoroutine { continuation ->
             val call = client.newCall(builder.build())
@@ -53,7 +54,7 @@ internal class YotoAudioGateway(
         }
     }
     private fun contentUrl(id: String? = null): HttpUrl = base.newBuilder().addPathSegment("content").apply {
-        id?.let { require(it.matches(Regex("[A-Za-z0-9]{5}"))); addPathSegment(it) }
+        id?.let { require(it.matches(Regex("[A-Za-z0-9_-]{1,128}"))); addPathSegment(it) }
     }.build()
 
     override suspend fun upload(file: File, progress: (Long, Long?) -> Unit) = transport.upload(file, progress)
@@ -99,15 +100,39 @@ internal class YotoAudioGateway(
         return CloudPlaylistReceipt(result)
     }
 
+    private suspend fun requireOwned(id: String) {
+        contentUrl(id)
+        val owned = request(base.newBuilder().addPathSegments("content/mine").build()).getJSONArray("cards")
+        check((0 until owned.length()).any {
+            owned.getJSONObject(it).let { card -> card.optString("cardId") == id && !card.optBoolean("deleted") }
+        }) { "This item is unavailable in your Yoto library." }
+    }
+
+    suspend fun rename(id: String, title: String) {
+        require(title.isNotBlank() && title == title.trim() && title.length <= MYO_TITLE_MAX)
+        requireOwned(id)
+        val previous = request(contentUrl(id)).getJSONObject("card")
+        check(previous.optString("cardId") == id && !previous.optBoolean("deleted"))
+        // Keep the original content, including podcast feed metadata and streaming tracks.
+        val payload = JSONObject().put("cardId", id).put("title", title)
+            .put("content", previous.getJSONObject("content"))
+            .put("metadata", previous.optJSONObject("metadata") ?: JSONObject())
+        val saved = request(contentUrl(), payload).getJSONObject("card")
+        check(saved.optString("cardId") == id && saved.optString("title") == title) {
+            "Yoto could not confirm the new title. Refresh your library before retrying."
+        }
+    }
+
+    suspend fun delete(id: String) {
+        requireOwned(id)
+        check(request(contentUrl(id), delete = true).optString("status") == "ok") {
+            "Yoto could not confirm deletion. Refresh your library before retrying."
+        }
+    }
+
     /** Artwork-only update: retain the existing content and metadata, never rebuild tracks. */
     suspend fun updateArtwork(id: String, localReference: String) {
-        val owned = artworkStage("Checking playlist ownership") {
-            request(base.newBuilder().addPathSegments("content/mine").build()).getJSONArray("cards")
-        }
-        check((0 until owned.length()).any {
-            owned.getJSONObject(it).optString("cardId") == id &&
-                !owned.getJSONObject(it).optBoolean("deleted")
-        }) { "Target is not an owned MYO playlist" }
+        artworkStage("Checking playlist ownership") { requireOwned(id) }
         val cover = artworkStage("Uploading cover image") { coverFor(localReference) }
         val previous = artworkStage("Reading existing playlist") { request(contentUrl(id)).getJSONObject("card") }
         check(previous.optString("cardId") == id && !previous.optBoolean("deleted"))

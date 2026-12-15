@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -27,7 +29,9 @@ import androidx.compose.ui.unit.dp
 internal fun HubHeader(title: String, onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null, showTitle: Boolean = true) {
     if (!showTitle && onBack == null && onSettings == null) return
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
+        if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back" }) {
+            Text("←", style = MaterialTheme.typography.titleLarge)
+        }
         if (showTitle) Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         else Spacer(Modifier.weight(1f))
@@ -105,64 +109,54 @@ private fun HubContent(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun HomeHub(draftTitle: String?, jobs: List<PlaylistJobUi>, history: List<WriteEntry>,
-    onCreate: () -> Unit, onWrite: () -> Unit, onRead: () -> Unit, onStudio: () -> Unit,
-    onJobs: () -> Unit, onPodcasts: () -> Unit, onHistory: () -> Unit, historyRow: @Composable (WriteEntry) -> Unit
+internal fun HomeHub(draftTitle: String?, jobs: List<PlaylistJobUi>, recent: List<Playlist>,
+    onCreate: () -> Unit, onWrite: () -> Unit, onStudio: () -> Unit,
+    onJobs: () -> Unit, onPodcasts: () -> Unit, onResume: () -> Unit, onOpen: (Playlist) -> Unit
 ) = HubContent {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ActionTile("Make a music playlist", "Choose your music", Sky, onCreate, Modifier.weight(1f).fillMaxHeight(), compact = true)
+        ActionTile("Podcasts", "Find a show", Mint, onPodcasts, Modifier.weight(1f).fillMaxHeight(), compact = true)
+    }
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ActionTile("Write a card", "Choose from Library", Butter, onWrite, Modifier.weight(1f).fillMaxHeight(), compact = true)
+        ActionTile("Design a label", "Open Studio", Lavender, onStudio, Modifier.weight(1f).fillMaxHeight(), compact = true)
+    }
     val unfinished = jobs.filter { it.canRetry || it.canCancel || it.canReconcile }
     if (draftTitle != null || unfinished.isNotEmpty()) {
-        Text("Continue making", style = MaterialTheme.typography.titleLarge)
-        if (draftTitle != null) ActionTile("Resume playlist", draftTitle, Sky, onCreate, Modifier.fillMaxWidth(), compact = true)
+        Text("Continue", style = MaterialTheme.typography.titleLarge)
+        if (draftTitle != null) ActionTile("Resume playlist", draftTitle, Sky, onResume, Modifier.fillMaxWidth(), compact = true)
         if (unfinished.isNotEmpty()) {
-            val description = if (unfinished.size == 1) unfinished.first().title else "${unfinished.size} jobs need attention"
-            ActionTile("Playlist jobs", description, Lavender, onJobs, Modifier.fillMaxWidth(), compact = true)
+            val description = if (unfinished.size == 1) unfinished.first().title else "${unfinished.size} playlists in progress"
+            ActionTile("Check playlist progress", description, Lavender, onJobs, Modifier.fillMaxWidth(), compact = true)
         }
     }
-    Text("Quick actions", style = MaterialTheme.typography.titleLarge)
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (draftTitle == null) ActionTile("Create a playlist", "Use your audio", Sky, onCreate, Modifier.weight(1f).fillMaxHeight(), compact = true)
-        else ActionTile("Manage podcasts", "Feeds and episodes", Sky, onPodcasts, Modifier.weight(1f).fillMaxHeight(), compact = true)
-        ActionTile("Make a card", "Choose a playlist", Butter, onWrite, Modifier.weight(1f).fillMaxHeight(), compact = true)
-    }
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ActionTile("Design a label", "Open Studio", Lavender, onStudio, Modifier.weight(1f).fillMaxHeight(), compact = true)
-        ActionTile("Read a card", "Identify content", Mint, onRead, Modifier.weight(1f).fillMaxHeight(), compact = true)
-    }
-    if (history.isNotEmpty() || jobs.any { it.canOpenPlaylist }) {
-        Text("Recent activity", style = MaterialTheme.typography.titleLarge)
-        jobs.firstOrNull { it.canOpenPlaylist }?.let {
-            TextButton(onClick = onJobs) { Text("Playlist verified · ${it.title}") }
-        }
-        history.take(2).forEach { historyRow(it) }
-        if (history.isNotEmpty()) TextButton(onClick = onHistory) { Text("View write history") }
+    if (recent.isNotEmpty()) {
+        Text("Recent in your library", style = MaterialTheme.typography.titleLarge)
+        recent.forEach { item -> PlaylistRow(item) { onOpen(item) } }
     }
 }
 
 @Composable
 internal fun CreateHubContent(draftTitle: String?, jobs: List<PlaylistJobUi>,
-    onPlaylist: () -> Unit, onPodcasts: () -> Unit, onJobs: () -> Unit
+    onSpotify: () -> Unit, onAudio: () -> Unit, onPlaylist: () -> Unit, onPodcasts: () -> Unit, onJobs: () -> Unit
 ) = HubContent {
-    ActionTile(if (draftTitle == null) "Create a playlist" else "Resume playlist",
-        draftTitle ?: "Start with Spotify, a track list or local audio", Sky, onPlaylist, Modifier.fillMaxWidth())
-    ActionTile("Podcasts", "Manage feeds and episodes", Mint, onPodcasts, Modifier.fillMaxWidth())
-    ActionTile("Playlist jobs", if (jobs.isEmpty()) "Track playlist processing" else "${jobs.size} saved jobs",
-        Lavender, onJobs, Modifier.fillMaxWidth())
+    ActionTile("Spotify playlists", "Choose a playlist to import", Mint, onSpotify, Modifier.fillMaxWidth(), compact = true)
+    ActionTile("Podcasts", "Find a show or add an RSS feed", Sky, onPodcasts, Modifier.fillMaxWidth(), compact = true)
+    ActionTile("Local audio", "Choose files from your phone", Butter, onAudio, Modifier.fillMaxWidth(), compact = true)
+    if (draftTitle != null) {
+        ActionTile("Resume playlist", draftTitle, Lavender, onPlaylist, Modifier.fillMaxWidth(), compact = true)
+    } else OutlinedButton(onClick = onPlaylist, modifier = Modifier.fillMaxWidth()) { Text("Other playlist sources") }
+    OutlinedButton(onClick = onJobs, modifier = Modifier.fillMaxWidth()) {
+        Text(if (jobs.isEmpty()) "Playlist jobs" else "Playlist jobs (${jobs.size})")
+    }
 }
 
 @Composable
-internal fun CardsHub(onWrite: () -> Unit, onRead: () -> Unit, onCopy: () -> Unit,
-    onManage: () -> Unit, onReset: () -> Unit, onHistory: () -> Unit
-) = HubContent {
-    ActionTile("Write a card", "Choose a playlist", Butter, onWrite, Modifier.fillMaxWidth())
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ActionTile("Read a card", "Identify content", Mint, onRead, Modifier.weight(1f).fillMaxHeight(), compact = true)
-        ActionTile("Copy a card", "Use a linked personal card", Coral, onCopy, Modifier.weight(1f).fillMaxHeight(), compact = true)
-    }
-    HorizontalDivider()
-    Text("Card maintenance", style = MaterialTheme.typography.titleMedium)
+internal fun CardsHub(onWrite: () -> Unit, onRead: () -> Unit, onManage: () -> Unit, onReset: () -> Unit) = HubContent {
+    ActionTile("Write a card", "Choose from Library", Butter, onWrite, Modifier.fillMaxWidth())
+    ActionTile("Read a card", "See what’s on a card", Mint, onRead, Modifier.fillMaxWidth(), compact = true)
     OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text("Reset reusable card") }
-    TextButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) { Text("More card tools") }
-    OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth()) { Text("Write history") }
+    OutlinedButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) { Text("More card tools") }
 }
 
 @Composable
@@ -176,35 +170,39 @@ internal fun CreationStage(step: Int) {
 
 @Composable
 internal fun PlaylistDetailContent(playlist: Playlist, chapters: List<String>, history: List<WriteEntry>,
-    designs: List<StudioDesign>, cardActions: PlaylistCardActions, canEditArtwork: Boolean, onArtwork: () -> Unit,
-    onNewDesign: () -> Unit, onDesign: (StudioDesign) -> Unit, onDirect: () -> Unit, onDonor: () -> Unit
+    designs: List<StudioDesign>, cardActions: PlaylistCardActions, canEdit: Boolean,
+    onLibraryAction: (LibraryAction) -> Unit, onNewDesign: () -> Unit,
+    onDesign: (StudioDesign) -> Unit, onDirect: () -> Unit, onDonor: () -> Unit,
+    onHistory: () -> Unit
 ) = HubContent {
-    PlaylistRow(playlist)
-    HorizontalDivider()
-    Text("Cards", style = MaterialTheme.typography.titleLarge)
-    val writes = verifiedPlaylistWrites(history, playlist.id)
-    Text(if (writes.isEmpty()) "No verified writes recorded for this playlist."
-        else "${writes.size} verified ${if (writes.size == 1) "write" else "writes"} in local history. Verification checks the data stored on the card.",
-        style = MaterialTheme.typography.bodyMedium)
-    if (cardActions.canUseDonor) {
-        Button(onClick = onDonor, modifier = Modifier.fillMaxWidth()) { Text("Write with a linked donor card") }
+    var more by rememberSaveable(playlist.id) { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { PlaylistRow(playlist) }
+        Box {
+            OverflowButton("Playlist options") { more = true }
+            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                if (cardActions.canUseDonor) DropdownMenuItem(text = { Text("Write using a linked card") },
+                    onClick = { more = false; onDonor() })
+                if (canEdit) listOf(LibraryAction.RENAME, LibraryAction.ARTWORK, LibraryAction.DELETE).forEach { action ->
+                    DropdownMenuItem(text = { Text(action.label) }, onClick = { more = false; onLibraryAction(action) })
+                }
+                val writes = verifiedPlaylistWrites(history, playlist.id)
+                DropdownMenuItem(text = { Text(if (writes.isEmpty()) "Write history" else "Write history (${writes.size})") },
+                    onClick = { more = false; onHistory() })
+            }
+        }
     }
     if (cardActions.directPayload != null) {
-        Text("Experimental direct write supports compatible generic cards you own. Test playback separately.",
-            style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onDirect, modifier = Modifier.fillMaxWidth()) { Text("Write to a generic card") }
+        Button(onClick = onDirect, modifier = Modifier.fillMaxWidth()) { Text("Write to card") }
+    } else if (cardActions.canUseDonor) {
+        Button(onClick = onDonor, modifier = Modifier.fillMaxWidth()) { Text("Write using a linked card") }
     }
 
-    HorizontalDivider()
-    Text("Labels", style = MaterialTheme.typography.titleLarge)
-    designs.forEach { design -> TextButton(onClick = { onDesign(design) }) { Text(design.title) } }
     OutlinedButton(onClick = onNewDesign, modifier = Modifier.fillMaxWidth()) { Text("Design a label") }
-
-    HorizontalDivider()
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Playlist content", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        if (canEditArtwork) TextButton(onClick = onArtwork) { Text("Change artwork") }
+    designs.forEach { design ->
+        OutlinedButton(onClick = { onDesign(design) }, modifier = Modifier.fillMaxWidth()) { Text(design.title) }
     }
+    HorizontalDivider()
     var expanded by rememberSaveable(playlist.id) { mutableStateOf(false) }
     if (chapters.isEmpty()) Text("Chapter details are unavailable.", style = MaterialTheme.typography.bodyMedium)
     else {

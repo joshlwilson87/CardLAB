@@ -27,7 +27,9 @@ fun ProductionPlaylistScreen(
     onExit: () -> Unit,
     onWriteCard: (String) -> Unit,
     onDesignCard: (String) -> Unit,
-    sharedPodcast: String? = null
+    sharedPodcast: String? = null,
+    creationSource: String? = null,
+    onCreationSourceHandled: () -> Unit = {}
 ) {
     val account by app.yoto.processingAccount.collectAsState()
     val owner = model.active?.takeIf { it.account == account }
@@ -84,7 +86,7 @@ fun ProductionPlaylistScreen(
             }
             PodcastsScreen(app, owner.account, onExit, onOpenJobs, onSettings, owner.spotify, sharedPodcast)
         } else {
-            ConnectedPlaylistScreen(app, owner, onExit, onOpenJobs, onSettings)
+            ConnectedPlaylistScreen(app, owner, onExit, onOpenJobs, onSettings, creationSource, onCreationSourceHandled)
         }
     }
 }
@@ -95,7 +97,9 @@ private fun ConnectedPlaylistScreen(
     owner: PlaylistAccountSession,
     onExit: () -> Unit,
     onOpenJobs: () -> Unit,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
+    creationSource: String?,
+    onCreationSourceHandled: () -> Unit
 ) {
     val session = owner.review
     val spotify = owner.spotify
@@ -240,7 +244,9 @@ private fun ConnectedPlaylistScreen(
         jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (owner.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
         PlaylistFlowScreen(owner.workflow, spotify, session, onExit, onOpenJobs, Modifier.weight(1f),
-            draftAccount = owner.account, onSettings = onSettings,
+            draftAccount = owner.account, onSettings = onSettings, creationSource = creationSource,
+            onCreationSourceHandled = onCreationSourceHandled,
+            onStartAudio = { playlistPicker.launch(arrayOf("audio/*")) },
             folderControls = FolderRecordingControls(folderUri != null, scanningFolder, owner.folderStatus,
                 { folderPicker.launch(folderUri) }, { explicit -> owner.refreshFolder(folder, explicit) }))
     }

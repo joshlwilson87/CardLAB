@@ -30,7 +30,7 @@ class SpotifyImportService(context: Context, accountKey: String? = null) : AutoC
         }
     })
     val connected get() = auth.connected
-    fun authorizationIntent(): Intent { generation++; cache.clear(); return auth.authorizationIntent() }
+    fun authorizationIntent(switchAccount: Boolean = false): Intent { generation++; cache.clear(); return auth.authorizationIntent(switchAccount) }
     suspend fun complete(data: Intent?) = withContext(Dispatchers.Main.immediate) {
         generation++
         cache.clear()
@@ -40,6 +40,10 @@ class SpotifyImportService(context: Context, accountKey: String? = null) : AutoC
                     { continuation.resume(Unit) }, { continuation.resumeWithException(it) })
             }
         }
+    }
+    internal suspend fun accountName() = withContext(Dispatchers.Main.immediate) {
+        val session = generation
+        client(session).accountName().also { check(session == generation) }
     }
     internal suspend fun podcast(link: SpotifyPodcastLink) = withContext(Dispatchers.Main.immediate) {
         val session = generation

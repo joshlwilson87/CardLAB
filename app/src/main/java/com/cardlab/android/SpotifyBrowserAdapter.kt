@@ -31,11 +31,15 @@ class SpotifyBrowserAdapter(
             finally { mutable.value = mutable.value.copy(busy = false, connected = service.connected) }
         }
     }
-    override fun connect() {
+    override fun connect() = authorize(false)
+
+    internal fun switchAccount() = authorize(true)
+
+    private fun authorize(switchAccount: Boolean) {
         if (mutable.value.busy) return
         mutable.value = mutable.value.copy(busy = true, error = null)
         authorizing = true
-        try { launchAuthorization(service.authorizationIntent()) }
+        try { launchAuthorization(service.authorizationIntent(switchAccount)) }
         catch (_: Exception) {
             authorizing = false
             mutable.value = mutable.value.copy(busy = false, error = "Could not open Spotify sign-in.")
@@ -45,8 +49,26 @@ class SpotifyBrowserAdapter(
         if (!authorizing) return
         authorizing = false
         mutable.value = mutable.value.copy(busy = false)
-        run { service.complete(data); fetchPlaylists() }
+        run {
+            service.complete(data)
+            clearSelection()
+            summaries = emptyList()
+            mutable.value = mutable.value.copy(playlists = emptyList(), accountName = null)
+            loadAccountName()
+            fetchPlaylists()
+        }
     }
+    internal fun refreshAccountName() {
+        if (service.connected && mutable.value.accountName == null) run { loadAccountName() }
+    }
+
+    private suspend fun loadAccountName() {
+        val name = try { service.accountName() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null }
+        mutable.value = mutable.value.copy(accountName = name)
+    }
+
     internal suspend fun podcast(link: SpotifyPodcastLink) = service.podcast(link)
     private suspend fun fetchPlaylists() {
         summaries = service.playlists()

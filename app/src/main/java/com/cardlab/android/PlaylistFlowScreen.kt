@@ -24,13 +24,19 @@ fun PlaylistFlowScreen(
     modifier: Modifier = Modifier,
     draftAccount: String? = null,
     onSettings: (() -> Unit)? = null,
-    folderControls: FolderRecordingControls? = null
+    folderControls: FolderRecordingControls? = null,
+    creationSource: String? = null,
+    onCreationSourceHandled: () -> Unit = {},
+    onStartAudio: () -> Unit = {}
 ) {
     var page by session::page
     BackHandler {
         if (!session.busy) {
             if (page == "spotify") page = "review" else onExit()
         }
+    }
+    LaunchedEffect(page, creationSource) {
+        if (page == "spotify" && creationSource != null) onCreationSourceHandled()
     }
     val selection by spotify.selectedPlaylist.collectAsState()
     LaunchedEffect(selection, page) {
@@ -46,7 +52,8 @@ fun PlaylistFlowScreen(
                 }, spotifyPlaylist = selection, onExit = onExit, onJob = {
                     spotify.clearSelection()
                     onOpenJobs()
-                }, modifier = Modifier.weight(1f), session = session, draftAccount = draftAccount, onOpenJobs = onOpenJobs, onSettings = onSettings, folderControls = folderControls)
+                }, modifier = Modifier.weight(1f), session = session, draftAccount = draftAccount, onOpenJobs = onOpenJobs, onSettings = onSettings, folderControls = folderControls,
+                    creationSource = creationSource, onCreationSourceHandled = onCreationSourceHandled, onStartAudio = onStartAudio)
             }
         }
     }

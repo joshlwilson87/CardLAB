@@ -53,6 +53,7 @@ fun ProductionPlaylistScreen(
         BackHandler(onBack = onExit)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HubHeader(when { jobsOnly -> "Playlist jobs"; podcastsOnly -> "Podcasts"; else -> "Create a playlist" }, onExit, onSettings)
+            if (podcastsOnly) YotoPodcastHandoff()
             Text("Connect Yoto with permission to create personal playlists.")
             (signInError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (preparing) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -95,7 +95,8 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
         if (busy.isNotEmpty()) { Text(busy); LinearProgressIndicator(Modifier.fillMaxWidth()) }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (recipe == null) {
-            Text("Manage familiar episodes or refresh a rolling MYO playlist from a podcast RSS feed.")
+            YotoPodcastHandoff()
+            Text("Curated collections")
             Button(onClick = { adding = true }, enabled = saved && busy.isEmpty() && recipes.size < 12) { Text("Add RSS feed") }
             if (recipes.isEmpty() && saved) Text("No podcast feeds saved yet.")
             recipes.forEach { savedFeed ->
@@ -105,6 +106,7 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
         }
 
         Text(recipe.title, style = MaterialTheme.typography.titleLarge)
+        YotoPodcastHandoff(recipe.url)
         Text("Episodes saved from the last successful refresh.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { refresh(recipe) }, enabled = busy.isEmpty()) { Text("Refresh episodes") }

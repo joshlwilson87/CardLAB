@@ -123,6 +123,7 @@ internal class PodcastFeeds {
     private fun parse(stream: InputStream, base: HttpUrl): PodcastFeed {
         val parser = Xml.newPullParser().apply { setInput(stream, null) }
         var feedTitle = ""
+        var channel = false
         var itemDepth = -1
         var title = ""
         var guid = ""
@@ -138,7 +139,9 @@ internal class PodcastFeeds {
                 XmlPullParser.START_TAG -> {
                     check(parser.depth <= 32) { "Podcast feed nesting is too deep." }
                     val name = parser.name
-                    if (name == "item") {
+                    if (parser.depth == 1) require(name == "rss") { "Expected an RSS feed." }
+                    if (parser.depth == 2) channel = name == "channel"
+                    if (channel && parser.depth == 3 && name == "item") {
                         itemDepth = parser.depth
                         title = ""
                         guid = ""
@@ -151,7 +154,7 @@ internal class PodcastFeeds {
                             enclosure = raw?.let(base::resolve)?.takeIf(::publicDownloadUrl)?.toString()
                         }
                     } else if ((itemDepth > 0 && parser.depth == itemDepth + 1 && name in setOf("title", "guid", "pubDate"))
-                        || (itemDepth < 0 && parser.depth == 3 && name == "title" && feedTitle.isEmpty())) {
+                        || (channel && itemDepth < 0 && parser.depth == 3 && name == "title" && feedTitle.isEmpty())) {
                         textTag = name
                         text = StringBuilder()
                     }

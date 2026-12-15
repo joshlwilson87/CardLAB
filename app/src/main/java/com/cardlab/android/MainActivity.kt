@@ -544,6 +544,20 @@ class MainActivity : ComponentActivity() {
   }
  }
 
+ private var sharedPodcast by mutableStateOf<String?>(null)
+
+ private fun receivePodcast(intent: Intent) {
+  if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+  val link = spotifyPodcastLink(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()) ?: return
+  sharedPodcast = "https://open.spotify.com/${link.kind}/${link.id}"
+  navigation = navigation.select(CreateHub).open(Podcasts)
+ }
+
+ override fun onNewIntent(intent: Intent) {
+  super.onNewIntent(intent)
+  receivePodcast(intent)
+ }
+
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
   studioReturnsToOrigin = savedInstanceState?.getBoolean("studioReturnsToOrigin") ?: false
@@ -554,6 +568,8 @@ class MainActivity : ComponentActivity() {
   playlistIntegration.attach(app)
   if (savedInstanceState == null || scan.history.isEmpty()) loadHistory()
   navigation = AppNavigation.restore(savedInstanceState?.getStringArrayList("navigation"))
+  sharedPodcast = savedInstanceState?.getString("sharedPodcast")
+  if (savedInstanceState == null) receivePodcast(intent)
   appearance = CardLabAppearance.fromPreference(getSharedPreferences("appearance", MODE_PRIVATE).getString("theme", null))
   setContent {
    CardLabTheme(appearance) {
@@ -573,6 +589,7 @@ class MainActivity : ComponentActivity() {
 
  override fun onSaveInstanceState(outState: Bundle) {
   outState.putStringArrayList("navigation", navigation.save())
+  outState.putString("sharedPodcast", sharedPodcast)
   outState.putBoolean("studioReturnsToOrigin", studioReturnsToOrigin)
   outState.putString("artworkTarget", artworkTarget)
   outState.putString("artworkAccount", artworkAccount)
@@ -758,7 +775,7 @@ class MainActivity : ComponentActivity() {
        onCopy = { selected = null; confirmDonor = true }, onManage = { navigate(CardManagement) },
        onReset = { selected = null; arm("reset") }, onHistory = { navigate(History) })
       Review, Jobs, Podcasts -> ProductionPlaylistScreen(app, playlistIntegration, jobsOnly = page == Jobs,
-       podcastsOnly = page == Podcasts, onOpenJobs = { navigate(Jobs) }, onSettings = { navigate(Settings) },
+       podcastsOnly = page == Podcasts, sharedPodcast = sharedPodcast, onOpenJobs = { navigate(Jobs) }, onSettings = { navigate(Settings) },
        onAuthorize = { message = ""; startLogin(true) }, signInError = message.takeIf { it.isNotEmpty() },
        onExit = ::back, onWriteCard = { openVerifiedPlaylist(it, false) }, onDesignCard = { openVerifiedPlaylist(it, true) })
       Library -> {

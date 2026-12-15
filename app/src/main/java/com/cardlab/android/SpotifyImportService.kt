@@ -41,6 +41,10 @@ class SpotifyImportService(context: Context, accountKey: String? = null) : AutoC
             }
         }
     }
+    internal suspend fun podcast(link: SpotifyPodcastLink) = withContext(Dispatchers.Main.immediate) {
+        val session = generation
+        client(session).podcast(link).also { check(session == generation) { "Spotify session changed" } }
+    }
     suspend fun playlists(): List<SpotifyPlaylistSummary> = withContext(Dispatchers.Main.immediate) {
         val session = generation
         val result = client(session).playlists()

@@ -47,6 +47,7 @@ class SpotifyBrowserAdapter(
         mutable.value = mutable.value.copy(busy = false)
         run { service.complete(data); fetchPlaylists() }
     }
+    internal suspend fun podcast(link: SpotifyPodcastLink) = service.podcast(link)
     private suspend fun fetchPlaylists() {
         summaries = service.playlists()
         mutable.value = mutable.value.copy(playlists = summaries.map {

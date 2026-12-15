@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
-internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit, onJobs: () -> Unit, onSettings: (() -> Unit)? = null) {
+internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit, onJobs: () -> Unit, onSettings: (() -> Unit)? = null, spotify: SpotifyBrowserAdapter, sharedLink: String?) {
     val store = remember(account) { PodcastStore(app, account) }
     val feeds = remember { PodcastFeeds() }
     val snapshots by app.playlistProcessing.manager.snapshots.collectAsState()
@@ -96,6 +96,19 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (recipe == null) {
             YotoPodcastHandoff()
+            key(sharedLink) {
+            SpotifyPodcastImport(spotify, sharedLink, feeds, saved && busy.isEmpty() && recipes.size < 12) { match ->
+                task("Saving feed…", "Could not save the discovered feed.") {
+                    val existing = recipes.firstOrNull { it.url == match.url }
+                    if (existing != null) selectedId = existing.id else {
+                        val added = PodcastRecipe(match.url, match.feed.title, match.feed.episodes,
+                            refreshedAt = System.currentTimeMillis())
+                        persist(recipes + added)
+                        selectedId = added.id
+                    }
+                }
+            }
+            }
             Text("Curated collections")
             Button(onClick = { adding = true }, enabled = saved && busy.isEmpty() && recipes.size < 12) { Text("Add RSS feed") }
             if (recipes.isEmpty() && saved) Text("No podcast feeds saved yet.")

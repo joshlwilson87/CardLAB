@@ -26,7 +26,8 @@ fun ProductionPlaylistScreen(
     signInError: String? = null,
     onExit: () -> Unit,
     onWriteCard: (String) -> Unit,
-    onDesignCard: (String) -> Unit
+    onDesignCard: (String) -> Unit,
+    sharedPodcast: String? = null
 ) {
     val account by app.yoto.processingAccount.collectAsState()
     val owner = model.active?.takeIf { it.account == account }
@@ -74,7 +75,14 @@ fun ProductionPlaylistScreen(
                     })
             }
         } else if (podcastsOnly) {
-            PodcastsScreen(app, owner.account, onExit, onOpenJobs, onSettings)
+            val spotifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                owner.spotify.authorizationResult(it.data)
+            }
+            DisposableEffect(owner, spotifyLauncher) {
+                owner.launchSpotify = { spotifyLauncher.launch(it) }
+                onDispose { owner.launchSpotify = null }
+            }
+            PodcastsScreen(app, owner.account, onExit, onOpenJobs, onSettings, owner.spotify, sharedPodcast)
         } else {
             ConnectedPlaylistScreen(app, owner, onExit, onOpenJobs, onSettings)
         }

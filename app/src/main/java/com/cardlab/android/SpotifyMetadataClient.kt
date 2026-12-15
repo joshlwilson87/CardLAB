@@ -63,6 +63,17 @@ class SpotifyMetadataClient(
         }
         error("Unreachable")
     }
+    internal suspend fun podcast(link: SpotifyPodcastLink): SpotifyPodcast {
+        val item = get("https://api.spotify.com/v1/${link.kind}s/${link.id}")
+        val show = if (link.kind == "episode") item.getJSONObject("show") else item
+        val title = show.getString("name").trim()
+        require(title.isNotEmpty())
+        val artwork = show.optJSONArray("images")?.optJSONObject(0)?.optString("url")
+            ?.takeIf { it.startsWith("https://i.scdn.co/") }
+        return SpotifyPodcast(title, show.optString("publisher"), artwork,
+            if (link.kind == "episode") item.optString("name") else null)
+    }
+
     private suspend fun pages(start: String, consume: (JSONObject?) -> Unit) {
         var next: String? = start
         val visited = mutableSetOf<String>()

@@ -2,65 +2,48 @@
 
 The provisioned Worker is `cardlab-canva` and the D1 database is `cardlab-canva-db`. The Android profile uses `https://cardlab-canva.joshlwilson87.workers.dev`. The Canva redirect URI remains `https://cardlab-canva.joshlwilson87.workers.dev/oauth/callback`. The Worker shares the standalone gateway's API, including bearer authentication, browser callback and claim, template discovery, Autofill jobs, editor links and PNG retrieval.
 
-## Cloudflare dashboard setup
+## From your Android phone
 
-1. Open the account that owns both resources. Under **Workers & Pages > Plans**, confirm **Workers Free**. Use the existing `workers.dev` route under **Workers & Pages > cardlab-canva > Settings > Domains & Routes**. The Wrangler configuration enables that route and disables version preview URLs.
-2. Open **Storage & databases > D1 SQL Database > cardlab-canva-db** and copy the **Database ID** UUID from its details. Copy the **Account ID** from the Workers & Pages overview. In **Workers & Pages > cardlab-canva > Bindings**, the D1 connection must point to `cardlab-canva-db` with variable name `DB`. Wrangler sets this binding from the UUID during deployment. If adding it manually, use **Add binding > D1 database**, enter `DB`, and select the existing database. Use the repository migration to create the schema.
-3. Open the Worker's **Settings > Variables and Secrets > Add**. Set the following values. Wrangler retains dashboard text variables through `keep_vars` and deploys the callback and feature switch from the repository.
+1. **Cloudflare.** In the account that owns the Worker, confirm **Workers Free** and copy the **Account ID** from **Workers & Pages**. Under **My Profile > API Tokens > Create Token > Create Custom Token**, grant **Account > Workers Scripts > Edit** and **Account > D1 > Edit**, restricted to that account. Copy the token privately. [Cloudflare token setup](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)
+2. **GitHub.** In **CardLAB > Settings > Environments**, open or create `canva-gateway`. Under **Deployment branches and tags**, use **Selected branches and tags** and add the branch rule `studio/v0.2.3`. Add the values below to that environment. Use Chrome's **Desktop site** option if the mobile layout hides the editor or settings. [Open GitHub environments](https://github.com/joshlwilson87/CardLAB/settings/environments)
 
-   | Name | Type | Value |
+   | Add as | Name | Value |
    | --- | --- | --- |
-   | `CANVA_CLIENT_ID` | Secret | Client ID of the registered Canva integration |
-   | `CANVA_CLIENT_SECRET` | Secret | Client secret from Canva |
-   | `CARDLAB_VAULT_KEY` | Secret | Stable 64-character hex key for AES-256-GCM. Generate privately with `openssl rand -hex 32` for a new database. Reuse the exact old key when importing encrypted credentials. |
-   | `CANVA_EXPORT_HOSTS` | Text | Start with `export-download.canva.com`, the documented example. Add any other independently verified exact Canva export hostnames, comma-separated. |
-   | `CANVA_REDIRECT_URI` | Wrangler text variable | `https://cardlab-canva.joshlwilson87.workers.dev/oauth/callback` |
-   | `CANVA_BRAND_TEMPLATES` | Wrangler text variable | `true` |
+   | Variable | `CLOUDFLARE_ACCOUNT_ID` | Account ID from Cloudflare |
+   | Secret | `CLOUDFLARE_API_TOKEN` | Scoped Cloudflare token |
+   | Variable | `CANVA_CLIENT_ID` | Client ID from the Canva Developer Portal, if the Worker does not already have it as a secret |
+   | Secret | `CANVA_CLIENT_SECRET` | Client secret from Canva, if the Worker does not already have it as a secret |
+   | Secret | `CARDLAB_PROFILE_TOKEN` | For provisioning, generate a fresh random 43-character password using letters and digits in your phone's password manager. Keep it there for Card Studio. |
+   | Variable, optional | `CARDLAB_OWNER_ID` | Existing owner ID to retain that owner's Canva design links. New gateways can use the default `cardlab-studio`. |
 
-   Save the dashboard values and back up the vault key privately. A replacement key cannot decrypt existing Canva credentials. Keep Worker invocation logs and tracing disabled to avoid recording OAuth callback URLs. The deployment supplies the three Worker rate-limit bindings and a ten-minute cleanup trigger. [Canva export reference](https://www.canva.dev/docs/connect/api-reference/exports/get-design-export-job/) · [Worker rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+3. **Authorize.** Open the [operator request editor](https://github.com/joshlwilson87/CardLAB/edit/studio/v0.2.3/canva-backend/operator-request.txt). For the first deployment and phone profile, change the line from `none 0` to `deploy-and-provision 1`. If a request already exists, use the next number. Commit only that file directly to `studio/v0.2.3` with the exact title **Authorize Canva gateway operation** and leave the description blank. This commit is the authorization. **CardLAB Canva Worker** runs verification before the operation. [Open Actions](https://github.com/joshlwilson87/CardLAB/actions/workflows/canva-worker.yml)
+4. **Connect.** Once the operation succeeds, open **Card Studio > Canva > Connected Canva settings > Manual gateway settings**. Enter `https://cardlab-canva.joshlwilson87.workers.dev` as **HTTPS gateway** and paste the same 43 characters into **Gateway session**. Tap **Save connection**, then **Connect Canva**. After verifying the profile, remove `CARDLAB_PROFILE_TOKEN` from GitHub and retain it privately in your password manager if you need to revoke it later.
 
-## GitHub deployment
+A first deployment uses `deploy-and-provision` for both steps, or `deploy` for deployment alone. To activate a fresh bearer later, update the environment secret and request `provision` with the next number. To revoke a bearer, set that same secret to the bearer you want to revoke and request `revoke` with the next number. These two operations write to D1 without redeploying the Worker. Each profile starts with a 24-hour window and can renew on use for up to 30 days.
 
-In Cloudflare **My Profile > API Tokens > Create Token > Create Custom Token**, grant account permissions **Workers Scripts > Edit** and **D1 > Edit**. Restrict resources to the account above. In **CardLAB > Settings > Environments**, create `canva-gateway`. In its deployment branches policy, allow `studio/v0.2.3`. Add the environment secret `CLOUDFLARE_API_TOKEN` and the two environment variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_DATABASE_ID`. Use the D1 UUID and Worker account ID from the same Cloudflare account. [API token setup](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) · [GitHub environment configuration](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+Use a phone password manager with a cryptographic generator. If it cannot generate exactly 43 characters, generate a longer random string using letters and digits and keep its first 43 characters. The bearer belongs in the environment **secret** and the phone's password manager. The request file contains only an action and a number. The workflow sends only the bearer hash to D1 and does not publish a downloadable profile. A failed profile smoke check after a successful write may leave the profile registered. Try the bearer in Card Studio or use `revoke` before replacing it.
 
-The **CardLAB Canva Worker** workflow tests the Worker, applies the migration to local D1 and dry-runs Wrangler on pushes to this branch. Production deploy requires a separate, explicit push on that branch with the exact head commit message below. This works during the pilot while the workflow lives on the Studio branch. The deploy job reruns verification first, then applies remote migrations and deploys the exact tested commit using environment credentials. The Android workflows are separate.
+## What the workflow configures
 
-```sh
-git switch studio/v0.2.3
-git pull --ff-only origin studio/v0.2.3
-git commit --allow-empty -m "Deploy CardLAB Canva gateway"
-git push origin studio/v0.2.3
-```
+The workflow discovers the database UUID by its exact name in the configured Cloudflare account, sets the `DB` binding, applies remote D1 migrations, and deploys with Wrangler. It sets the registered callback, Brand Template flag, rate limits and cleanup trigger, and checks that the live Worker can read a disposable bearer from D1. It uses Canva's documented `export-download.canva.com` when no export host allowlist exists. Calling the D1 control plane keeps provisioning out of the Worker API. The legacy workstation CLI remains available for SQLite cutover.
 
-On the deployment run, check that both **verify** and **deploy** finish successfully. Confirm the Worker shows `DB`, the three rate-limit bindings and the cleanup cron. The repository's all-zero D1 UUID is for local tests only. The workflow renders the actual UUID into a gitignored Wrangler config and checks it before the remote migration. The Worker files, Android release jobs and Canva credentials have separate configuration.
+On a new gateway, the runner generates a cryptographically random 32-byte vault key and passes it to Wrangler in a private, temporary secrets file. The resulting key lives in the Cloudflare Worker secret `CARDLAB_VAULT_KEY`. The file is removed after the deploy and the key never appears in GitHub input, logs, artifacts or chat. Subsequent deployments inherit that secret. If encrypted D1 data exists and the key is missing, deployment stops until the original key is restored. A Cloudflare Worker secret is write-only. Retain the Worker and its deployments to preserve this key. For an existing gateway with a separately held key, keep that backup in your password manager. [Canva export host](https://www.canva.dev/docs/connect/api-reference/exports/get-design-export-job/)
 
-## Operator profiles and optional SQLite cutover
+GitHub requires the workflow to exist on the default branch to show the manual **Run workflow** control. The branch-local request file provides phone authorization while development stays on `studio/v0.2.3`. Only a current single-commit edit to that file with the exact title and next request number can reach the operator job. Usual code pushes run verification only. [GitHub workflow event requirements](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
 
-Run on a trusted workstation with Node 22 or newer. Use the same D1 UUID entered in the GitHub environment.
+## Optional SQLite cutover
+
+If a previous standalone gateway already holds Canva links, finish its jobs, stop it and back up its SQLite database. Keep the original vault key. Restore that key directly as the Worker secret before deploying, so the import's encrypted credentials remain readable. After the D1 migration, use the existing trusted-workstation import if that database needs migrating.
 
 ```sh
 cd canva-backend
 npm ci
 npx --no-install wrangler login
 export CLOUDFLARE_D1_DATABASE_ID='paste-the-d1-database-uuid'
-node worker/operator.mjs profile owner-id 24
-```
-
-Keep the one-line profile private and paste it into Card Studio's **Canva > Connected Canva settings > Import profile**. The command writes only the bearer hash and ownership/expiry data through Cloudflare's authenticated D1 control plane. Profiles renew on use up to 30 days, subject to the initial 1–168 hour window. Use the same stable owner ID when issuing replacement profiles to retain stored design access. To revoke one, pass its bearer token on stdin in a private terminal.
-
-```sh
-read -rs cardlab_session
-printf '%s\n' "$cardlab_session" | node worker/operator.mjs revoke
-unset cardlab_session
-```
-
-For an existing Node gateway, finish in-progress jobs, stop the old gateway and back up its SQLite database. Set the Worker vault secret to the original key. After D1 migrations, import into D1 before connecting phones or creating new designs there.
-
-```sh
 node worker/operator.mjs migrate-sqlite /absolute/path/to/gateway.sqlite
 ```
 
-The import preserves durable design IDs, encrypted credentials and unexpired profiles. It skips existing D1 keys so a retry cannot replace live records. Review any pre-existing D1 data before cutover. Import a new Worker profile using the original owner ID on Android. Pending OAuth, export, download and Autofill jobs are tied to the old session or gateway. Restart those jobs on the Worker if needed. Local Studio projects, artwork and links stay on-device.
+The import preserves durable design IDs, encrypted credentials and unexpired profiles and skips existing D1 keys. Provision the phone against the Worker using the same owner ID. Restart any pending OAuth, export, download and Autofill jobs.
 
 ## Free plan budget
 

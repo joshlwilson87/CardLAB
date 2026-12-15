@@ -100,7 +100,7 @@ public final class CardWriteTest {
         cleared.memory = Payload.pack(new byte[]{(byte) 0xd8, 0, 0, 0});
         cleared.memory[10] = 7;
         Session reuse = new Session();
-        rejects(() -> reuse.run(cleared, UID, MESSAGE, false, false, null, () -> true));
+        require(reuse.run(cleared, UID, MESSAGE, false, false, null, () -> true) == CardWrite.Result.CONFIRM_OVERWRITE);
         require(reuse.run(cleared, UID, MESSAGE, true, false, null, () -> true)
                 == CardWrite.Result.CONFIRM_OVERWRITE);
         CardWrite.Permission reuseApproved = reuse.offer.get();
@@ -160,7 +160,7 @@ public final class CardWriteTest {
         byte[] externalNdef = Payload.pack(OTHER);
         System.arraycopy(externalNdef, 0, external.memory, 2, 46);
         Session repeat = new Session();
-        rejects(() -> repeat.run(external, UID, MESSAGE, false, false, null, () -> true));
+        require(repeat.run(external, UID, MESSAGE, false, false, null, () -> true) == CardWrite.Result.CONFIRM_OVERWRITE);
         require(repeat.run(external, UID, MESSAGE, legacyRecord, true, null, () -> true)
                 == CardWrite.Result.CONFIRM_OVERWRITE);
         require(external.writes == 0);
@@ -218,7 +218,7 @@ public final class CardWriteTest {
         overwrite.memory = Payload.pack(OTHER);
         System.arraycopy(TagMemory.CC, 0, overwrite.header, 12, 4);
         Session session = new Session();
-        rejects(() -> session.run(overwrite, UID, MESSAGE, false, false, null, () -> true));
+        require(session.run(overwrite, UID, MESSAGE, false, false, null, () -> true) == CardWrite.Result.CONFIRM_OVERWRITE);
         require(session.run(overwrite) == CardWrite.Result.CONFIRM_OVERWRITE);
         CardWrite.Permission accepted = session.offer.get();
         require(session.run(overwrite, "TWO", MESSAGE, true, false, accepted, () -> true)

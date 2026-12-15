@@ -80,7 +80,7 @@ public final class CardMaintenanceTest {
             written.formatHeader();
             written.content = LINK.clone();
             Session removal = new Session();
-            rejects(() -> removal.run(written, "a", erase, false, false, null));
+            check(removal.run(written, "a", erase, false, false, null) == CardMaintenance.Result.CONFIRM);
             rejects(() -> removal.run(written, "a", erase, true, false, null));
             check(removal.run(written, UID, erase, true, true, null) == CardMaintenance.Result.CONFIRM);
             written.failOn = interruptedAt;
@@ -114,10 +114,10 @@ public final class CardMaintenanceTest {
         externalPopulated.formatHeader();
         System.arraycopy(LINK, 0, externalPopulated.content, 2, 46);
         Session externalReset = new Session();
-        rejects(() -> externalReset.run(externalPopulated, UID, erase, false, false, null));
+        check(externalReset.run(externalPopulated, UID, erase, false, false, null) == CardMaintenance.Result.CONFIRM);
         check(externalReset.run(externalPopulated, UID, erase, true, true, null) == CardMaintenance.Result.CONFIRM);
         check(externalPopulated.writes == 0);
-        check(externalReset.run(externalPopulated, UID, erase, true, true, externalReset.offer) == CardMaintenance.Result.VERIFIED);
+        check(externalReset.run(externalPopulated, UID, erase, false, false, externalReset.offer) == CardMaintenance.Result.VERIFIED);
         check(MemoryPolicy.blank(externalPopulated.content));
 
         Tag unknown = new Tag();

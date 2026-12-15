@@ -1,5 +1,7 @@
 ## v0.2.6
 
+- Manage compatible, unprotected generic cards with existing NDEF content after confirmation, even without a prior write record. Experimental playlist writing checks the current connected MYO library.
+
 - Shared hardware, destination and NDEF read-back checks for format, reset and assignment, with Yoto link validation kept at the content boundary.
 - Keep verified destination evidence by card UID without storing or comparing old content fingerprints for authorization. Existing records and recovery journals are supported.
 

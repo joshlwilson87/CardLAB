@@ -5,9 +5,8 @@ import java.io.IOException;
 /** Shared user-area assignment policy. Hardware is checked independently before using it. */
 enum DestinationPolicy {
     BLANK("Blank generic destination"),
-    CONFIRM("Verified destination; confirmation required to replace existing data"),
+    CONFIRM("Confirmation required to replace existing data on this generic card"),
     PROTECTED_DONOR("CardLAB protects this donor. No verified destination record exists for this card. Use another generic destination."),
-    NEEDS_PROVENANCE("This populated or partially cleared card has no verified destination record. Use a blank generic card previously unmarked as a donor."),
     UNSUPPORTED_CONTENT("Unrecognized or restricted user-area layout. CardLAB left the card unchanged.");
 
     final String description;
@@ -18,7 +17,7 @@ enum DestinationPolicy {
         if (donor && !verifiedDestination) return PROTECTED_DONOR;
         return switch (layout) {
             case BLANK -> donor ? CONFIRM : BLANK;
-            case NDEF, CLEARED_WITH_RESIDUAL -> verifiedDestination ? CONFIRM : NEEDS_PROVENANCE;
+            case NDEF, CLEARED_WITH_RESIDUAL -> CONFIRM;
             case UNSUPPORTED -> UNSUPPORTED_CONTENT;
         };
     }

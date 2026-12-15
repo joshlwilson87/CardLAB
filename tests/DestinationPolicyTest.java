@@ -46,7 +46,7 @@ public final class DestinationPolicyTest {
         for (MemoryPolicy.Layout layout : MemoryPolicy.Layout.values())
             check(DestinationPolicy.assess(layout, true, false) == DestinationPolicy.PROTECTED_DONOR);
         check(DestinationPolicy.assess(MemoryPolicy.Layout.BLANK, false, false) == DestinationPolicy.BLANK);
-        check(DestinationPolicy.assess(MemoryPolicy.Layout.NDEF, false, false) == DestinationPolicy.NEEDS_PROVENANCE);
+        check(DestinationPolicy.assess(MemoryPolicy.Layout.NDEF, false, false) == DestinationPolicy.CONFIRM);
         check(DestinationPolicy.assess(MemoryPolicy.Layout.NDEF, true, true) == DestinationPolicy.CONFIRM);
         check(DestinationPolicy.assess(MemoryPolicy.Layout.UNSUPPORTED, false, true) == DestinationPolicy.UNSUPPORTED_CONTENT);
 

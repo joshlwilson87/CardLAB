@@ -190,7 +190,7 @@ internal fun PlaylistDetailContent(playlist: Playlist, chapters: List<String>, h
         Button(onClick = onDonor, modifier = Modifier.fillMaxWidth()) { Text("Write with a linked donor card") }
     }
     if (cardActions.directPayload != null) {
-        Text("Experimental direct write supports blank and previously verified generic cards. Test playback separately.",
+        Text("Experimental direct write supports compatible generic cards you own. Test playback separately.",
             style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = onDirect, modifier = Modifier.fillMaxWidth()) { Text("Write to a generic card") }
     }

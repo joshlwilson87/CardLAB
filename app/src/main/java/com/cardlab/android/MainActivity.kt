@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
    "inspect" -> "Scan a supported card."
    "format" -> "Scan a blank generic card to check compatibility."
    "reset" -> "Scan a reusable generic card to check whether it can be reset."
-   else -> "Scan a blank or previously verified generic card. Initializing a blank card sets its format bits permanently."
+   else -> "Scan a compatible generic card you own. Initializing a blank card sets its format bits permanently."
   }
   if (mode == "reset") {
    try {
@@ -685,7 +685,7 @@ class MainActivity : ComponentActivity() {
       if (scan.awaitingDestination && !scan.busy && scan.payload != null) {
        generation.incrementAndGet()
        scan.mode = "write"
-       scan.status = "Scan a blank or previously verified generic card. Initializing a blank card sets its format bits permanently."
+       scan.status = "Scan a compatible generic card you own. Initializing a blank card sets its format bits permanently."
        prepareWriteRecovery()
       }
      },
@@ -771,7 +771,7 @@ class MainActivity : ComponentActivity() {
        Text("Use compatible generic NFC cards. Each operation checks the card again after confirmation.")
        Button(onClick={arm("format")},modifier=Modifier.fillMaxWidth()){Text("Format blank card")}
        OutlinedButton(onClick={arm("reset")},modifier=Modifier.fillMaxWidth()){Text("Reset reusable card")}
-       Text("Reset clears the user area on eligible 48-byte Ultralight EV1 cards. CardLAB checks prior verified writes before resetting existing content or reusing a cleared card marked as a donor.")
+       Text("Reset clears the user area on eligible 48-byte Ultralight EV1 cards. Review the card and confirm before clearing it. Cards protected as donors require existing destination evidence.")
       }
       History -> Column(Modifier.fillMaxSize()) {
        TextButton(onClick={clear=true},enabled=scan.history.isNotEmpty()){Text("Clear history")}
@@ -823,12 +823,20 @@ class MainActivity : ComponentActivity() {
    confirmButton={TextButton(onClick={confirmDonor=false;arm("source")}){Text("Scan my card")}},
    dismissButton={TextButton(onClick={confirmDonor=false}){Text("Cancel")}})
   if (confirmDirect) AlertDialog(onDismissRequest={confirmDirect=false},title={Text("Try experimental writing?")},
-   text={Text("Use a blank or previously verified generic card. Physical Yoto playback is unconfirmed.")},
+   text={Text("Use a compatible generic card you own. CardLAB checks your current MYO library before writing. For Yoto’s supported replacement-card assignment, use Link to a Card in the official Yoto app.")},
    confirmButton={TextButton(onClick={
     confirmDirect=false
-    val payload = playlistCardActions(selected?.id, client.connected.value, client.library.value.playlists).directPayload
-    if (payload != null) arm("write", payload)
-    else message = "Choose an eligible playlist in your current Yoto library."
+    val playlistId = selected?.id
+    val accountGeneration = client.loginChanges.value
+    task {
+     client.refreshLibrary()
+     if (page != PlaylistDetail || selected?.id != playlistId || client.loginChanges.value != accountGeneration) return@task
+     val library = client.library.value
+     check(!library.cached) { "Connect to Yoto to verify your current library before writing." }
+     val payload = playlistCardActions(playlistId, client.connected.value, library.playlists).directPayload
+      ?: error("Choose an eligible playlist in your current Yoto library.")
+     arm("write", payload)
+    }
    }){Text("Scan destination")}},
    dismissButton={TextButton(onClick={confirmDirect=false}){Text("Cancel")}})
   scan.maintenanceOffer?.let { permission ->

@@ -26,6 +26,12 @@ public final class DestinationPolicyTest {
         external[47] = 9;
         check(layout(external) == MemoryPolicy.Layout.NDEF);
         check(layout(Payload.pack(TEXT)) == MemoryPolicy.Layout.NDEF);
+        byte[] paddedEmptyNdef = new byte[48];
+        paddedEmptyNdef[0] = 3;
+        paddedEmptyNdef[5] = (byte) 0xfe;
+        check(layout(paddedEmptyNdef) == MemoryPolicy.Layout.BLANK);
+        paddedEmptyNdef[6] = 9;
+        check(layout(paddedEmptyNdef) == MemoryPolicy.Layout.CLEARED_WITH_RESIDUAL);
         external[0] = 1;
         check(layout(external) == MemoryPolicy.Layout.UNSUPPORTED); // Lock Control TLV
         external[0] = 0;

@@ -36,9 +36,9 @@ public final class MemoryPolicy {
   if (dev.dovie.yotocopy.TagMemory.blank(b)) return true;
   int end = emptyNdefEnd(b);
   if (end < 0) return false;
+  end = skipNulls(b, end);
   if (end < b.length && b[end] == (byte) 0xfe) end++;
-  while (end < b.length) if (b[end++] != 0) return false;
-  return true;
+  return skipNulls(b, end) == b.length;
  }
 
  // An explicit terminator separates an empty NDEF area from any remaining physical bytes.

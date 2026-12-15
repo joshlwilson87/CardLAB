@@ -1,3 +1,8 @@
+## v0.2.8
+
+- Share a Spotify podcast show or episode to CardLAB, or paste its link under Create → Podcasts. CardLAB looks for the publisher’s public RSS feed and asks you to choose when the match is uncertain.
+- Open Yoto Make Your Own with the feed ready to paste for a live podcast, or use it to build a curated collection in CardLAB. Manual RSS entry remains available.
+
 ## v0.2.7
 
 - Settings can reset all local NFC records, including old donor flags, write history and recovery journals. Connections and other app data are preserved. No physical card is changed.

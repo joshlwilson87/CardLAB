@@ -12,11 +12,11 @@ test('signed return is bound to the initiating identity, design, app session and
   let now=Date.now();
   const returns=canvaReturns({
     store,clientId:'app',keys,clock:()=>now,designs:{
-      returnContext:async(owner,designId)=>{
+      returnContext:async(owner,designId,prepare)=>{
         assert.equal(owner,'alice');
         assert.equal(designId,'card-design');
-        return {editUrl:'https://www.canva.com/api/design/signed/edit',
-          upstreamId:'canva-design',user:{user_id:'canva-user',team_id:'canva-team'}};
+        return prepare({editUrl:'https://www.canva.com/api/design/signed/edit',
+          upstreamId:'canva-design',user:{user_id:'canva-user',team_id:'canva-team'}});
       }
     }
   });

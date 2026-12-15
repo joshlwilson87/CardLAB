@@ -6,9 +6,9 @@ export function pkce(){
   const verifier=randomBytes(48).toString('base64url');
   return {verifier,challenge:createHash('sha256').update(verifier).digest('base64url'),state:randomBytes(32).toString('base64url')};
 }
-export function authorizationUrl({clientId,redirectUri,state,challenge,brandTemplates=false}){
+export function authorizationUrl({clientId,redirectUri,state,challenge,brandTemplates=false,basic=false}){
   const u=new URL('https://www.canva.com/api/oauth/authorize');
-  u.search=new URLSearchParams({client_id:clientId,redirect_uri:redirectUri,response_type:'code',state,code_challenge:challenge,code_challenge_method:'S256',scope:'design:content:write design:content:read design:meta:read asset:write asset:read'+
+  u.search=new URLSearchParams({client_id:clientId,redirect_uri:redirectUri,response_type:'code',state,code_challenge:challenge,code_challenge_method:'S256',scope:'design:content:write design:content:read design:meta:read'+(basic?'':' asset:write asset:read')+
     (brandTemplates ? ' brandtemplate:meta:read brandtemplate:content:read' : '')});
   return u.toString();
 }
@@ -27,10 +27,12 @@ export function adapter({clientId,clientSecret,redirectUri,fetcher=fetch}){
       r.body?.cancel().catch(()=>{});
       throw new CanvaHttpError(r.status);
     }
+    if(r.status===204||path==='oauth/revoke')return;
     return readJson(r,262144);
   }
   return {
     exchange:(code,verifier)=>request('oauth/token',{method:'POST',form:{grant_type:'authorization_code',code,code_verifier:verifier,redirect_uri:redirectUri}}),
+    revoke:refreshToken=>request('oauth/revoke',{method:'POST',form:{token:refreshToken}}),
     refresh:refreshToken=>request('oauth/token',{method:'POST',form:{grant_type:'refresh_token',refresh_token:refreshToken}}),
     async templates(token,query,continuation){
       const params=new URLSearchParams({limit:'25'});

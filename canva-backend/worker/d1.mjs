@@ -1,3 +1,4 @@
+import {isPublicOwner} from '../enrollment.mjs';
 import {opaqueId} from '../security.mjs';
 import {CanvaWorkflowError} from '../templates.mjs';
 
@@ -15,9 +16,17 @@ export function d1Store(db){
       ? ['EXISTS (SELECT 1 FROM owner_leases WHERE owner=? AND holder=?)',[lease.owner,lease.holder]]
       : ['1',[]];
   }
-  function putStatement(key,record){
-    const [guard,args]=fence();
-    return db.prepare('INSERT INTO records(key,value,expires_at) SELECT ?,?,? WHERE '+guard+upsert)
+  function putStatement(key,record,{insertOnly=false,receiptKey}={}){
+    let [guard,args]=fence();
+    if(isPublicOwner(record.owner)&&key!=='public-account:'+record.owner&&!key.startsWith('enroll-claim:')){
+      guard+=' AND EXISTS (SELECT 1 FROM records WHERE key=?)';
+      args=[...args,'public-account:'+record.owner];
+    }
+    if(receiptKey){
+      guard+=' AND EXISTS (SELECT 1 FROM records WHERE key=?)';
+      args=[...args,receiptKey];
+    }
+    return db.prepare('INSERT INTO records(key,value,expires_at) SELECT ?,?,? WHERE '+guard+(insertOnly?'':upsert))
       .bind(key,JSON.stringify(record),expiry(record),...args);
   }
   function requireWrite(result){
@@ -50,6 +59,33 @@ export function d1Store(db){
         : db.prepare('DELETE FROM records WHERE key=? AND '+guard).bind(key,...args);
       // The batch is transactional, so a failed write leaves both rows alone.
       const results=await db.batch([putStatement('credentials:'+owner,credentials),consume]);
+      requireWrite(results[0]);
+    },
+    async activeDevices(owner,now){
+      const {results}=await db.prepare(`SELECT key,value FROM records
+        WHERE json_extract(value,'$.owner')=? AND key>='session:' AND key<'session;' AND expires_at>?
+        ORDER BY key LIMIT 5`).bind(owner,now).all();
+      return results.map(({key,value})=>({key,record:JSON.parse(value)}));
+    },
+    async completeEnrollment(owner,receiptKey,credentials,sessionKey,device){
+      if(lease?.owner!==owner)throw Error('Owner lease required');
+      const [guard,args]=fence();
+      const results=await db.batch([
+        putStatement('public-account:'+owner,{owner},{receiptKey}),
+        putStatement('credentials:'+owner,credentials,{receiptKey}),
+        putStatement(sessionKey,device,{insertOnly:true,receiptKey}),
+        db.prepare('DELETE FROM records WHERE key=? AND '+guard).bind(receiptKey,...args)
+      ]);
+      requireWrite(results[2]);
+      requireWrite(results[3]);
+    },
+    async removePublicAccount(owner,now){
+      if(lease?.owner!==owner)throw Error('Owner lease required');
+      const [guard,args]=fence();
+      const results=await db.batch([
+        putStatement('public-deleted:'+owner,{deletedAt:now,expires:now+1800000}),
+        db.prepare("DELETE FROM records WHERE json_extract(value,'$.owner')=? AND "+guard).bind(owner,...args)
+      ]);
       requireWrite(results[0]);
     },
     async serial(owner,action){

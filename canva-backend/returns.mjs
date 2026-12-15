@@ -11,17 +11,18 @@ export function canvaReturns({store,designs,clientId,clock=Date.now,keys}){
   return {
     async begin(owner,session,designId,{projectId,back,attempt}){
       if(!project.test(projectId??'')||typeof back!=='boolean'||!opaque.test(attempt??''))throw unavailable();
-      const {editUrl,upstreamId,user}=await designs.returnContext(owner,designId);
-      if(!user?.user_id||!user?.team_id)throw unavailable();
-      const id=opaqueId(), expires=clock()+ttl;
-      await store.put('canva-return:'+id,{
-        owner,session,designId,projectId,back,attempt,upstreamId,user,expires,ready:false
+      return designs.returnContext(owner,designId,async ({editUrl,upstreamId,user})=>{
+        if(!user?.user_id||!user?.team_id)throw unavailable();
+        const id=opaqueId(),expires=clock()+ttl;
+        await store.put('canva-return:'+id,{
+          owner,session,designId,projectId,back,attempt,upstreamId,user,expires,ready:false
+        });
+        const url=new URL(editUrl);
+        url.searchParams.set('target_state',Buffer.from(JSON.stringify({
+          schema:'v1',return_navigation:{correlation_state:id}
+        })).toString('base64url'));
+        return {id,editUrl:url.toString(),expires};
       });
-      const url=new URL(editUrl);
-      url.searchParams.set('target_state',Buffer.from(JSON.stringify({
-        schema:'v1',return_navigation:{correlation_state:id}
-      })).toString('base64url'));
-      return {id,editUrl:url.toString(),expires};
     },
     async callback(token){
       if(typeof token!=='string'||token.length>4096)throw unavailable();
@@ -51,12 +52,12 @@ export function canvaReturns({store,designs,clientId,clock=Date.now,keys}){
 
 // This Android intent is only a navigation hint. It carries no ticket, project ID,
 // session secret or authenticated identity. The app must query the gateway.
-export function returnPage(){
+export function returnPage(title='Return to CardLAB',message='Open CardLAB to confirm the artwork update.'){
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Return to CardLAB</title>
-<h1>Return to CardLAB</h1><p>Open CardLAB to confirm the artwork update.</p>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
+<h1>${title}</h1><p>${message}</p>
 <p><a href="intent://studio-canva#Intent;scheme=com.cardlab.android;package=com.cardlab.android;end">Open CardLAB</a></p>
-<p>You can also switch back to the app and choose Update artwork.</p></html>`,{headers:{
+<p>You can also switch back to the app manually.</p></html>`,{headers:{
     'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
     'Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"
   }});

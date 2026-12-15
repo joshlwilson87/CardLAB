@@ -40,6 +40,8 @@ fun StudioCanvaDialog(
     var advanced by remember { mutableStateOf(entry == StudioCanvaEntry.Settings) }
     var profile by remember { mutableStateOf("") }
     var connected by remember { mutableStateOf<Boolean?>(null) }
+    var templatesAvailable by remember { mutableStateOf<Boolean?>(null) }
+    var manageAccount by remember { mutableStateOf(false) }
     var attempt by rememberSaveable { mutableStateOf<String?>(null) }
     var manualConnection by rememberSaveable { mutableStateOf(false) }
     var showTemplates by remember { mutableStateOf(false) }
@@ -96,14 +98,22 @@ fun StudioCanvaDialog(
         val saved = activeProfile
         if (saved != null) {
             try {
-                connected = CanvaGateway(saved.endpoint, { saved.session }).connected()
+                val status = CanvaGateway(saved.endpoint, { saved.session }).connectionStatus()
+                connected = status?.connected
+                templatesAvailable = status?.templates
                 if (linkedDesign != null && exportJobId == null) {
                     exportJobId = withContext(Dispatchers.IO) {
                         connection.exportCheckpoint(saved, linkedDesign).load()
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: CanvaGatewayError) { if (error.code == 401) message = "Gateway session expired. Import a new connection profile." }
+            catch (error: CanvaGatewayError) {
+                if (error.code == 401) {
+                    connected = false
+                    message = if (saved.publicAccount) "Canva session expired. Reconnect to continue."
+                        else "Gateway session expired. Import a new connection profile."
+                }
+            }
             catch (_: Exception) { message = "Gateway status unavailable. Check the connection and try again." }
             finally { exportReady = true }
         }
@@ -179,9 +189,15 @@ fun StudioCanvaDialog(
                 }
             }
             catch(error:CanvaGatewayError){message=when(error.code) {
-                401 -> "Gateway session expired. Import a new connection profile."
-                403 -> if (error.reason == "templates_disabled") "This gateway has Brand Templates disabled. You can create a sized design or import a PNG."
-                    else "Canva denied access. Reconnect Canva and check team permissions, or import a PNG."
+                401 -> {
+                    connected = false
+                    if (saved.publicAccount) "Canva session expired. Reconnect to continue."
+                    else "Gateway session expired. Import a new connection profile."
+                }
+                403 -> if (error.reason in setOf("templates_disabled", "templates_unavailable")) {
+                    templatesAvailable = false
+                    "Brand Templates are unavailable. You can create a sized design or import a PNG."
+                } else "Canva denied access. Check your account permissions or import a PNG."
                 404 -> "Canva could not find this item. Check your gateway, or start a new job."
                 409 -> { connected = false; "Connect Canva again, or import a finished PNG." }
                 422 -> "Choose a template with a playlist_title text field and an optional playlist_cover image field."
@@ -263,16 +279,33 @@ fun StudioCanvaDialog(
         openEditor(gateway, linked)
         onClose()
     }
+    fun useProfile(settings: StudioCanvaConnection.Settings, authorized: Boolean) {
+        attempt = null
+        exportJobId = null
+        connected = if (authorized) true else null
+        templatesAvailable = null
+        manualConnection = false
+        showTemplates = false
+        templatePage = null
+        selectedTemplate = null
+        activeProfile = settings
+        endpoint = ""
+        session = ""
+        profile = ""
+        advanced = false
+        message = if (authorized) "Canva connected." else "Profile saved. Connect Canva to authorize this gateway."
+    }
+
     fun saveProfile(settings: StudioCanvaConnection.Settings) {
         busy=true
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { connection.returnCheckpoint.clear(); connection.save(settings) }
-                attempt=null;exportJobId=null;connected=null;manualConnection=false
-                showTemplates=false;templatePage=null;selectedTemplate=null
-                activeProfile=settings
-                endpoint="";session="";profile="";advanced=false
-                message="Profile saved. Connect Canva to authorize this gateway."
+                withContext(Dispatchers.IO) {
+                    connection.enrollmentCheckpoint.clear()
+                    connection.returnCheckpoint.clear()
+                    connection.save(settings)
+                }
+                useProfile(settings, authorized = false)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { message="Could not save the connection profile." }
             finally { busy=false }
@@ -281,6 +314,14 @@ fun StudioCanvaDialog(
     AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text(if(back)"Canva · rear cover" else "Canva · front cover")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             val pixels=CanvaGeometry.pixels(design.dimensions)
+            if (loaded && (activeProfile == null || (activeProfile?.publicAccount == true && connected == false))) {
+                StudioCanvaEnrollment(connection, reauthorize = activeProfile != null) {
+                    useProfile(it, authorized = true)
+                }
+            }
+            if (activeProfile?.publicAccount == true && connected != false) {
+                TextButton(enabled = !busy, onClick = { manageAccount = true }) { Text("Manage Canva devices") }
+            }
             val ready=!busy && activeProfile!=null
             TextButton(enabled=!busy,onClick={advanced=!advanced}){Text(if(advanced)"Hide connection settings" else "Connected Canva settings")}
             if(advanced){
@@ -298,15 +339,15 @@ fun StudioCanvaDialog(
                 TextButton(enabled=!busy && endpoint.isNotBlank() && session.isNotBlank(),onClick={
                     saveProfile(StudioCanvaConnection.Settings(endpoint.trim(),session.trim()))
                 }){Text("Save connection")}
-                TextButton(enabled=!busy,onClick={
+                if (activeProfile?.publicAccount != true) TextButton(enabled=!busy,onClick={
                     scope.launch{
-                        try{kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.clear();connection.returnCheckpoint.clear()};activeProfile=null;showTemplates=false;templatePage=null;selectedTemplate=null;endpoint="";session="";ticket="";attempt=null;manualConnection=false;connected=null;exportJobId=null;message="Local connection removed"}
+                        try{kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){connection.clear();connection.returnCheckpoint.clear();connection.enrollmentCheckpoint.clear()};activeProfile=null;showTemplates=false;templatePage=null;selectedTemplate=null;endpoint="";session="";ticket="";attempt=null;manualConnection=false;connected=null;exportJobId=null;message="Local connection removed"}
                         catch(e:CancellationException){throw e}catch(e:Exception){message="Could not remove saved connection"}
                     }
                 }){Text("Forget")}
             }
             }
-            if (ready) {
+            if (ready && activeProfile?.publicAccount != true) {
                 OutlinedButton(enabled=attempt==null,onClick={run{
                     val request = canvaNonce()
                     val authorization=it.beginAuthorization(request)
@@ -340,7 +381,7 @@ fun StudioCanvaDialog(
                     TextButton(enabled = ready, onClick = {
                         run { saveAutofill(null); message = "Saved template job cleared." }
                     }) { Text("Clear saved template job") }
-                } else if (autofillReady && connected != false) {
+                } else if (autofillReady && connected != false && templatesAvailable != false) {
                     OutlinedButton(enabled = ready, onClick = {
                         if (showTemplates) showTemplates = false
                         else run {
@@ -375,6 +416,7 @@ fun StudioCanvaDialog(
                         }
                     }
                 }
+                if (templatesAvailable == false) Text("Use a sized design or import a PNG with this Canva connection.")
             }else{
                 OutlinedButton(enabled = !busy, onClick = ::editInCanva) { Text("Edit in Canva") }
                 Button(enabled=ready && exportReady && connected != false,onClick={replace=true}){Text(if(exportJobId == null) "Retrieve artwork" else "Resume export")}
@@ -395,6 +437,29 @@ fun StudioCanvaDialog(
             if(message.isNotEmpty())Text(message)
         }
     },confirmButton={TextButton(enabled=!busy,onClick=onClose){Text("Done")}})
+    val account = activeProfile
+    if (manageAccount && account?.publicAccount == true) StudioCanvaDevices(
+        gateway = remember(account) { CanvaGateway(account.endpoint, { account.session }) },
+        onClose = { manageAccount = false },
+        onDisconnected = { result ->
+            manageAccount = false
+            busy = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        connection.clear()
+                        connection.enrollmentCheckpoint.clear()
+                        connection.returnCheckpoint.clear()
+                    }
+                    activeProfile = null
+                    connected = null
+                    message = result
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { message = "Session ended. CardLAB could not clear it from this device." }
+                finally { busy = false }
+            }
+        }
+    )
     selectedTemplate?.let { (template, acceptsCover) ->
         val coverRef = if (acceptsCover) {
             playlist?.artwork ?: design.playlistArtwork ?:

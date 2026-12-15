@@ -1,3 +1,4 @@
+import {isPublicOwner} from './enrollment.mjs';
 import {CanvaWorkflowError,templates} from './templates.mjs';
 import {CanvaHttpError} from './canva.mjs';
 import {ownerLock} from './locks.mjs';
@@ -5,10 +6,11 @@ import {opaqueId} from './security.mjs';
 
 // The Worker injects a D1 lease. The standalone service uses a single-process lock.
 export function designs({store,vault,adapter,clock=Date.now,brandTemplates=false,serial=ownerLock()}){
-  async function token(owner){
+  async function token(owner,forTemplates=false){
     const key='credentials:'+owner;
     const record=await store.get(key);
     if(!record||record.refreshing)throw new CanvaWorkflowError(409,'canva_disconnected');
+    if(forTemplates&&isPublicOwner(owner)&&record.templates!==true)throw new CanvaWorkflowError(403,'templates_unavailable');
     let credentials=vault.open(owner,record.envelope);
     if(!Number.isFinite(credentials.expiresAt)||credentials.expiresAt<=clock()+60000){
       // Claim the one-use refresh token before sending it. If Canva rotates it
@@ -25,7 +27,7 @@ export function designs({store,vault,adapter,clock=Date.now,brandTemplates=false
       }
       if(!next.access_token||!next.refresh_token||!Number.isFinite(next.expires_in)||next.expires_in<=0)throw Error('Invalid refresh response');
       credentials={...next,expiresAt:clock()+next.expires_in*1000};
-      if(!await store.replace(key,pending,{envelope:vault.seal(owner,credentials)})){
+      if(!await store.replace(key,pending,{...record,envelope:vault.seal(owner,credentials)})){
         throw new CanvaWorkflowError(429,'owner_busy');
       }
     }
@@ -58,11 +60,11 @@ export function designs({store,vault,adapter,clock=Date.now,brandTemplates=false
       const design=await adapter.create(await token(owner),{title,width,height});
       return saveDesign(owner,opaqueId(),design,{width,height});
     });},
-    returnContext(owner,id){return authenticated(owner,async()=>{
+    returnContext(owner,id,prepare){return authenticated(owner,async()=>{
       const design=await own(owner,'design',id);
       const access=await token(owner);
       const user=await adapter.currentUser(access);
-      return {editUrl:editorUrl(await adapter.editor(access,design.upstreamId)),upstreamId:design.upstreamId,user};
+      return prepare({editUrl:editorUrl(await adapter.editor(access,design.upstreamId)),upstreamId:design.upstreamId,user});
     });},
     editor(owner,id){return authenticated(owner,async()=>{
       const design=await own(owner,'design',id);
@@ -81,8 +83,9 @@ export function designs({store,vault,adapter,clock=Date.now,brandTemplates=false
       if(result.status==='failed')return {status:'failed'};
       if(result.status!=='success')return {status:'in_progress'};
       if(!Array.isArray(result.urls)||result.urls.length!==1)return {status:'failed',reason:'single_page_required'};
-      // Download URLs remain internal; a separate validated download service is required.
-      return {status:'success',upstreamUrl:result.urls[0]};
+      const downloadId=opaqueId();
+      await store.put('download:'+downloadId,{owner,url:result.urls[0],expires:clock()+300000});
+      return {status:'success',downloadId};
     });}
   };
 }

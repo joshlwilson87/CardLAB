@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {generateKeyPair,exportJWK,SignJWT} from 'jose';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -12,7 +13,8 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const bundle=await build({entryPoints:[root+'worker/index.mjs'],bundle:true,write:false,
   platform:'neutral',format:'esm',external:['node:*']});
 const config=JSON.parse(await readFile(new URL('../wrangler.jsonc',import.meta.url),'utf8'));
-const migration=await readFile(new URL('../migrations/0001_gateway.sql',import.meta.url),'utf8');
+const migration=(await Promise.all(['0001_gateway','0002_public_owners'].map(name=>
+  readFile(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8')))).join('\n');
 const base='https://gateway.example.org';
 const vaultKey='a5'.repeat(32);
 const encryption=vault(Buffer.from(vaultKey,'hex'));
@@ -42,14 +44,14 @@ function pngBytes(size,declared){
   }});
 }
 
-async function gateway(t,outboundService,limits={}){
+async function gateway(t,outboundService,limits={},bindings={}){
   const mf=new Miniflare(convertV4MiniflareOptions({
     modules:true,script:bundle.outputFiles[0].text,
     compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
     bindings:{
       CANVA_REDIRECT_URI:base+'/oauth/callback',CANVA_CLIENT_ID:'client',
       CANVA_CLIENT_SECRET:'test-only-secret',CARDLAB_VAULT_KEY:vaultKey,
-      CANVA_EXPORT_HOSTS:'png.example.org',CANVA_BRAND_TEMPLATES:'true'
+      CANVA_EXPORT_HOSTS:'png.example.org',CANVA_BRAND_TEMPLATES:'true',...bindings
     },
     d1Databases:{DB:'cardlab-test'},
     ratelimits:Object.fromEntries(config.ratelimits.map(({name,...binding})=>[
@@ -256,4 +258,160 @@ test('binding throttles IP requests and revoked profiles stay invalid',{timeout:
   const limited=await call('/session/status');
   assert.equal(limited.status,429);
   assert.equal(limited.headers.get('Retry-After'),'60');
+});
+
+test('production configuration disables enrollment and keeps the private OAuth path',async t=>{
+  assert.equal(config.vars.CANVA_PUBLIC_ENROLLMENT,'false');
+  const {call}=await gateway(t);
+  assert.deepEqual(await (await call('/enrollment/status',{token:null})).json(),{enabled:false});
+  assert.equal((await call('/enrollment/begin',{token:null,body:{challenge:digest(opaqueId())}})).status,401);
+  assert.equal((await call('/enrollment/claim',{token:null,body:{id:opaqueId(),proof:opaqueId()}})).status,401);
+  assert.equal((await call('/oauth/begin',{body:{attempt:opaqueId()}})).status,200);
+  assert.equal((await call('/account/delete',{body:{confirmed:true}})).status,404);
+});
+
+test('public enrollment authenticates Canva user and team and isolates devices and designs',async t=>{
+  let revoked,probe=0;
+  const {call,store}=await gateway(t,async request=>{
+    const url=new URL(request.url);
+    if(url.origin==='https://png.example.org')return pngBytes(1024);
+    if(url.pathname.endsWith('/oauth/token')){
+      const body=new URLSearchParams(await request.text());
+      const code=body.get('code');
+      assert.equal(body.get('grant_type'),'authorization_code');
+      assert.match(body.get('code_verifier'),/^[A-Za-z0-9_-]{64}$/);
+      return Response.json({access_token:code,refresh_token:'refresh-'+code,expires_in:3600});
+    }
+    if(url.pathname.endsWith('/oauth/revoke')){
+      revoked=new URLSearchParams(await request.text()).get('token');
+      return new Response(null,{status:204});
+    }
+    const token=request.headers.get('authorization').slice(7);
+    if(url.pathname.endsWith('/users/me')){
+      const [user_id,team_id]=token.split('-');
+      return Response.json({team_user:{user_id,team_id}});
+    }
+    if(url.pathname.endsWith('/brand-templates')){
+      probe++;
+      return Response.json({code:'insufficient_permissions'},{status:403});
+    }
+    if(url.pathname.endsWith('/designs')){
+      return Response.json({design:{id:'upstream-'+token,urls:{edit_url:editUrl}}});
+    }
+    if(url.pathname.includes('/designs/upstream-') && request.method==='GET'){
+      return Response.json({design:{urls:{edit_url:editUrl}}});
+    }
+    if(url.pathname.endsWith('/exports'))return Response.json({job:{id:'export-'+token}});
+    if(url.pathname.includes('/exports/export-')){
+      return Response.json({job:{status:'success',urls:['https://png.example.org/private']}});
+    }
+    assert.fail('Unexpected Canva request '+url.pathname);
+  },{ENROLL_LIMIT:10},{CANVA_PUBLIC_ENROLLMENT:'true'});
+
+  async function begin(templates=false){
+    const proof=opaqueId();
+    const response=await call('/enrollment/begin',{token:null,body:{challenge:digest(proof),templates}});
+    assert.equal(response.status,201);
+    const {id,url}=await response.json();
+    const href=new URL(url);
+    assert.equal(href.searchParams.get('code_challenge_method'),'S256');
+    const scopes=href.searchParams.get('scope');
+    assert.equal(scopes.includes('brandtemplate:meta:read'),templates);
+    assert.equal(scopes.includes('asset:write'),templates);
+    return {id,proof,state:href.searchParams.get('state')};
+  }
+
+  const browser=(pending,code)=>call('/oauth/callback?state='+pending.state+'&code='+code,{token:null});
+  const claim=(pending,proof=pending.proof)=>call('/enrollment/claim',{token:null,body:{id:pending.id,proof}});
+  async function enroll(code,templates=false){
+    const pending=await begin(templates);
+    const before=await claim(pending);
+    assert.deepEqual(await before.json(),{connected:false});
+    assert.equal((await call('/session/status',{token:pending.proof})).status,401);
+    const response=await browser(pending,code);
+    assert.equal(response.status,200);
+    assert.match(await response.text(),/Open CardLAB/);
+    assert.equal((await browser(pending,code)).status,400);
+    assert.equal((await claim(pending,opaqueId())).status,404);
+    assert.deepEqual(await (await claim(pending)).json(),{connected:true});
+    assert.deepEqual(await (await claim(pending)).json(),{connected:true});
+    return pending;
+  }
+
+  assert.deepEqual(await (await call('/enrollment/status',{token:null})).json(),{enabled:true});
+  const phone=await enroll('user1-team1',true);
+  assert.equal(probe,1);
+  const basic=await (await call('/session/status',{token:phone.proof})).json();
+  assert.equal(basic.public,true);
+  assert.equal(basic.templates,false);
+  assert.equal((await call('/templates',{token:phone.proof})).status,403);
+  assert.equal(probe,1);
+  assert.equal((await call('/oauth/begin',{token:phone.proof,body:{}})).status,403);
+  const create=await call('/designs',{token:phone.proof,body:{title:'A',width:1088,height:1720}});
+  assert.equal(create.status,201);
+  const {id:design}=await create.json();
+  const savedSession=await store.get('session:'+digest(phone.proof));
+  const {owner}=savedSession;
+  assert.equal(savedSession.renewUntil-savedSession.createdAt,30*86400000);
+  assert.equal(savedSession.expires-savedSession.createdAt,86400000);
+  assert.match(owner,/^public:[a-f0-9]{64}$/);
+  assert.ok(!(await store.get('credentials:'+owner)).envelope.includes('user1-team1'));
+  const foreign=await enroll('user1-team2');
+  const unrelated=await enroll('user2-team1');
+  for(const pending of [foreign,unrelated]){
+    assert.equal((await call('/designs/'+design+'/editor',{token:pending.proof})).status,404);
+    assert.equal((await call('/designs/'+design+'/exports',{token:pending.proof,body:{format:'png'}})).status,404);
+  }
+  const {jobId}=await (await call('/designs/'+design+'/exports',{token:phone.proof,body:{format:'png'}})).json();
+  assert.equal((await call('/exports/'+jobId,{token:foreign.proof})).status,404);
+  const {downloadId}=await (await call('/exports/'+jobId,{token:phone.proof})).json();
+  assert.equal((await call('/downloads/'+downloadId,{token:foreign.proof})).status,404);
+  assert.equal((await (await call('/downloads/'+downloadId,{token:phone.proof})).arrayBuffer()).byteLength,1024);
+  const second=await enroll('user1-team1');
+  assert.equal((await call('/designs/'+design+'/editor',{token:second.proof})).status,200);
+  const {devices}=await (await call('/account/devices',{token:phone.proof})).json();
+  assert.equal(devices.length,2);
+  assert.equal(devices.filter(device=>device.current).length,1);
+  const secondId=devices.find(device=>!device.current).id;
+  assert.equal((await call('/account/devices/revoke',{token:foreign.proof,body:{id:secondId}})).status,404);
+  assert.equal((await call('/account/devices/revoke',{token:phone.proof,body:{id:secondId}})).status,200);
+  assert.equal((await call('/session/status',{token:second.proof})).status,401);
+  assert.deepEqual(await (await claim(second)).json(),{connected:false});
+
+  const stale=await begin();
+  assert.equal((await call('/account/delete',{token:phone.proof,body:{}})).status,400);
+  assert.deepEqual(await (await call('/account/delete',{token:phone.proof,body:{confirmed:true}})).json(),
+    {deleted:true,canvaRevoked:true});
+  assert.equal(revoked,'refresh-user1-team1');
+  assert.equal(await store.get('design:'+design),null);
+  assert.equal(await store.get('credentials:'+owner),null);
+  assert.equal(await store.get('download:'+downloadId),null);
+  assert.equal((await call('/session/status',{token:phone.proof})).status,401);
+  assert.equal((await call('/session/status',{token:foreign.proof})).status,200);
+  assert.equal((await browser(stale,'user1-team1')).status,404);
+});
+
+test('Worker verifies a signed Canva return and checks the initiating session and face',async t=>{
+  const {publicKey,privateKey}=await generateKeyPair('EdDSA');
+  const jwk={...await exportJWK(publicKey),kid:'canva'};
+  const {call,store,aliceOther}=await gateway(t,async request=>{
+    if(request.url.endsWith('/connect/keys'))return Response.json({keys:[jwk]});
+    if(request.url.endsWith('/users/me'))return Response.json({team_user:{user_id:'user',team_id:'team'}});
+    if(request.url.endsWith('/designs/upstream'))return Response.json({design:{urls:{edit_url:editUrl}}});
+    assert.fail('Unexpected Canva request');
+  },{},{CANVA_RETURN_NAVIGATION:'true'});
+  const design=opaqueId(),attempt=opaqueId();
+  await store.put('design:'+design,{owner:'alice',upstreamId:'upstream'});
+  await store.put('credentials:alice',{envelope:encryption.seal('alice',{access_token:'access',expiresAt:Date.now()+3600000})});
+  const started=await call('/designs/'+design+'/return',{body:{projectId:'project',back:true,attempt}});
+  assert.equal(started.status,201);
+  const {id}=await started.json();
+  const token=await new SignJWT({type:'rti',correlation_state:id,design_id:'upstream',team_id:'team'})
+    .setProtectedHeader({alg:'EdDSA',kid:'canva'}).setAudience('client').setSubject('user')
+    .setJti(opaqueId()).setExpirationTime('1m').sign(privateKey);
+  assert.equal((await call('/canva/return?correlation_jwt='+token,{token:null})).status,200);
+  assert.equal((await call('/canva/return?correlation_jwt='+token,{token:null})).status,404);
+  assert.equal((await call('/returns/status',{token:aliceOther,body:{id,attempt}})).status,404);
+  assert.deepEqual(await (await call('/returns/status',{body:{id,attempt}})).json(),
+    {ready:true,projectId:'project',back:true,designId:design});
 });

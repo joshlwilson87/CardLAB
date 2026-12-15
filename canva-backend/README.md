@@ -1,7 +1,7 @@
 # CardLAB Canva gateway
 The gateway runs on Cloudflare Workers with D1 or on standalone Node with SQLite. See the [Cloudflare setup and acceptance guide](CLOUDFLARE.md). Both runtimes share the Android API.
 
-All Android requests require a short-lived CardLAB bearer session. The server must validate the session, associate it with a single Canva account, and enforce ownership of every design, job, and download ID. Never accept arbitrary upstream URLs from clients.
+Design, template and account management requests require a short-lived CardLAB bearer session. The server must validate the session, associate it with a single Canva account, and enforce ownership of every design, job, and download ID. Never accept arbitrary upstream URLs from clients.
 
 POST /designs {title,width,height} -> {id,editUrl}
 GET /designs/:id/editor -> {editUrl}
@@ -18,7 +18,7 @@ OAuth: server-generated state and PKCE verifier, single-use state with expiratio
 Implementation must use durable ownership and session storage, atomic refresh-token rotation, request timeouts, rate limiting, and safe upstream export URL retrieval. Operators provision CardLAB sessions on the gateway host.
 
 ## Standalone Node service
-Node 22+; run `node --test canva-backend/*.test.mjs` from the repository root.
+Use Node 22 or later. From the repository root, run `npm ci --prefix canva-backend` to install dependencies and `npm test --prefix canva-backend` to run the gateway suite.
 Start with `node canva-backend/start.mjs` after setting environment variables:
 - CANVA_CLIENT_ID and CANVA_CLIENT_SECRET: registered integration credentials.
 - CANVA_REDIRECT_URI: registered HTTPS URL ending exactly in /oauth/callback.
@@ -26,6 +26,7 @@ Start with `node canva-backend/start.mjs` after setting environment variables:
 - CARDLAB_DATABASE: absolute path to a private persistent SQLite database.
 - CANVA_EXPORT_HOSTS: comma-separated exact, independently verified Canva export hostnames.
 - PORT: optional loopback port (default 8787).
+- CANVA_RETURN_NAVIGATION: set to `true` after registering the HTTPS Canva Return URL. See the [Studio handover](../STUDIO-PHASES-2-3.md).
 - CANVA_BRAND_TEMPLATES: set to `true` after enabling the two Brand Template scopes in the Canva Developer Portal. The default preserves the existing scope request. Reconnect Canva after enabling the flag. See the [Phase 1 handover](../CANVA-INTEGRATION.md).
 
 Never commit these values. Restrict database and key access; preserve the key across restarts.
@@ -33,7 +34,7 @@ The server binds only to 127.0.0.1. A TLS reverse proxy is required for remote a
 Do not log authorization headers, callback query strings or export URLs.
 The service limits global request rate and concurrent handlers; configure per-client limits at the proxy.
 Run a single service process; distributed token rotation and coordination are not implemented.
-Session issuance is deliberately not exposed over HTTP. On the trusted gateway host, run `node canva-backend/session-cli.mjs issue OWNER HOURS` with CARDLAB_DATABASE set. HOURS defaults to 1 and may be 1–168. Use a stable owner identifier when replacing an expired session to retain existing design associations. Transfer the printed bearer token privately to Android; never log or share it. To revoke, run `node canva-backend/session-cli.mjs revoke` and supply the token on stdin. Longer sessions increase exposure if stolen. Automatic renewal and public account registration are not implemented.
+Session issuance is deliberately not exposed over HTTP. On the trusted gateway host, run `node canva-backend/session-cli.mjs issue OWNER HOURS` with CARDLAB_DATABASE set. HOURS defaults to 1 and may be 1–168. Use a stable owner identifier when replacing an expired session to retain existing design associations. Transfer the printed bearer token privately to Android; never log or share it. To revoke, run `node canva-backend/session-cli.mjs revoke` and supply the token on stdin. Longer sessions increase exposure if stolen. Local Node services use operator profiles.
 The OAuth callback supports the session-bound browser claim used by current Android clients and the manual exchange ticket used by older clients.
 Do not expose publicly until operator provisioning, proxy security and live Canva compatibility have been verified.
 

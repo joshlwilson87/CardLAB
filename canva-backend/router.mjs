@@ -1,10 +1,11 @@
 import {CanvaHttpError} from './canva.mjs';
 import {CanvaWorkflowError,templateBodyLimit} from './templates.mjs';
-import {digest,opaqueId} from './security.mjs';
+import {digest} from './security.mjs';
+import {isPublicOwner} from './enrollment.mjs';
 import {returnPage} from './returns.mjs';
 import {readJson} from './body.mjs';
 
-export function router({sessions,oauth,designs,returns,store,download,ownerLimit=async()=>true,clock=Date.now}){
+export function router({sessions,oauth,designs,returns,accounts,publicEnrollment=false,enrollmentLimit=async()=>true,store,download,ownerLimit=async()=>true,clock=Date.now}){
   async function body(req,limit=16384){
     if(req.headers.get('content-type')?.split(';')[0]!=='application/json')throw Error('Expected JSON');
     return readJson(req,limit);
@@ -17,7 +18,18 @@ export function router({sessions,oauth,designs,returns,store,download,ownerLimit
         await returns.callback(url.searchParams.get('correlation_jwt'));
         return returnPage();
       }
+      if(method==='GET'&&path==='/enrollment/status')return json(200,{enabled:publicEnrollment});
+      if(publicEnrollment&&method==='POST'&&path==='/enrollment/begin'){
+        if(!await enrollmentLimit())return rateLimited();
+        return json(201,await accounts.begin(await body(req)));
+      }
+      if(publicEnrollment&&method==='POST'&&path==='/enrollment/claim'){
+        return json(200,await accounts.claim(await body(req)));
+      }
       if(method==='GET'&&path==='/oauth/callback'){
+        if(publicEnrollment&&await accounts.callback(url.searchParams.get('state'),url.searchParams.get('code'))){
+          return returnPage('Connect Canva in CardLAB','Open CardLAB to finish connecting your Canva account.');
+        }
         const ticket=await oauth.callback(url.searchParams.get('state'),url.searchParams.get('code'));
         if(ticket)return json(200,{ticket});
         return new Response('Authorization received. Return to CardLAB to finish connecting Canva.',{
@@ -28,6 +40,17 @@ export function router({sessions,oauth,designs,returns,store,download,ownerLimit
       if(!owner)return json(401,{error:'Authentication required'});
       if(!await ownerLimit(owner))return rateLimited();
       const session=digest(req.headers.get('authorization'));
+      const publicOwner=isPublicOwner(owner);
+      if(publicOwner&&path.startsWith('/oauth/'))return json(403,{error:'use_enrollment'});
+      if(accounts&&publicOwner){
+        const key='session:'+digest(req.headers.get('authorization').slice(7));
+        if(method==='GET'&&path==='/account/devices')return json(200,await accounts.devices(owner,key));
+        if(method==='POST'&&path==='/account/devices/revoke')return json(200,await accounts.revoke(owner,key,(await body(req)).id));
+        if(method==='POST'&&path==='/account/delete'){
+          if((await body(req)).confirmed!==true)return json(400,{error:'Confirm account deletion'});
+          return json(200,await accounts.deleteAccount(owner,key));
+        }
+      }
       if(method==='POST'&&path==='/oauth/begin'){
         const attempt=req.headers.get('content-type') ? (await body(req)).attempt??null : null;
         return json(200,{url:await oauth.begin(owner,session,attempt),automatic:attempt!==null});
@@ -37,7 +60,7 @@ export function router({sessions,oauth,designs,returns,store,download,ownerLimit
         const credential=await store.get('credentials:'+owner);
         const info=await sessions.maintain(req.headers.get('authorization'));
         if(!info)return json(401,{error:'Authentication required'});
-        return json(200,{connected:!!credential&&!credential.refreshing,expires:info.expires});
+        return json(200,{connected:!!credential&&!credential.refreshing,expires:info.expires,...(publicOwner?{public:true,templates:credential?.templates===true}:{})});
       }
       if(method==='POST'&&path==='/oauth/complete')return json(200,await oauth.complete(owner,session,(await body(req)).ticket));
       if(method==='POST'&&path==='/designs')return json(201,await designs.create(owner,await body(req)));
@@ -61,13 +84,7 @@ export function router({sessions,oauth,designs,returns,store,download,ownerLimit
         return json(202,await designs.export(owner,match[1]));
       }
       match=/^\/exports\/([A-Za-z0-9_-]{43})$/.exec(path);
-      if(method==='GET'&&match){
-        const result=await designs.status(owner,match[1]);
-        if(result.status!=='success')return json(200,{status:result.status,reason:result.reason});
-        const id=opaqueId();
-        await store.put('download:'+id,{owner,url:result.upstreamUrl,expires:clock()+300000});
-        return json(200,{status:'success',downloadId:id});
-      }
+      if(method==='GET'&&match)return json(200,await designs.status(owner,match[1]));
       match=/^\/downloads\/([A-Za-z0-9_-]{43})$/.exec(path);
       if(method==='GET'&&match){
         const key='download:'+match[1],record=await store.get(key);

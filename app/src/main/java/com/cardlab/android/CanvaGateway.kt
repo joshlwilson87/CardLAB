@@ -37,10 +37,10 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
                 }
             })
         }
-    private suspend fun call(vararg segments:String,body:JSONObject?=null,query:Map<String,String> = emptyMap()):JSONObject {
+    private suspend fun call(vararg segments:String,body:JSONObject?=null,query:Map<String,String> = emptyMap(),auth:Boolean = true):JSONObject {
         val url=base.newBuilder().apply{segments.forEach{addPathSegment(it)};query.forEach{(name,value)->addQueryParameter(name,value)}}.build()
-        val token=session();require(token.isNotBlank())
-        val request=Request.Builder().url(url).header("Authorization","Bearer "+token).apply{
+        val request=Request.Builder().url(url).apply{
+            if (auth) header("Authorization", "Bearer " + session().also { require(it.isNotBlank()) })
             if(body!=null)post(body.toString().toRequestBody("application/json".toMediaType()))
         }.build()
         return execute(request){r->
@@ -57,19 +57,58 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
     data class Authorization(val url: String, val automatic: Boolean)
     suspend fun beginAuthorization(attempt: String): Authorization {
         val result = call("oauth", "begin", body = JSONObject().put("attempt", attempt))
-        val url = result.getString("url").toHttpUrl()
-        require(url.isHttps && url.host=="www.canva.com" && url.username.isEmpty() && url.password.isEmpty() && url.encodedPath=="/api/oauth/authorize")
-        return Authorization(url.toString(), result.optBoolean("automatic"))
+        return Authorization(authorizationUrl(result), result.optBoolean("automatic"))
     }
 
     suspend fun claimAuthorization(attempt: String): Boolean =
         call("oauth", "claim", body = JSONObject().put("attempt", attempt)).getBoolean("connected")
 
-    suspend fun connected(): Boolean? = try {
-        call("session", "status").getBoolean("connected")
+    private fun authorizationUrl(result: JSONObject): String {
+        val url = result.getString("url").toHttpUrl()
+        require(url.isHttps && url.host == "www.canva.com" && url.port == 443 && url.username.isEmpty() &&
+            url.password.isEmpty() && url.encodedPath == "/api/oauth/authorize")
+        return url.toString()
+    }
+
+    internal data class ConnectionStatus(val connected: Boolean, val publicAccount: Boolean, val templates: Boolean?)
+    internal suspend fun connectionStatus(): ConnectionStatus? = try {
+        val status = call("session", "status")
+        ConnectionStatus(status.getBoolean("connected"), status.optBoolean("public"),
+            if (status.has("templates")) status.getBoolean("templates") else null)
     } catch (error: CanvaGatewayError) {
         if (error.code == 404) null else throw error
     }
+
+    suspend fun connected(): Boolean? = connectionStatus()?.connected
+
+    internal data class Enrollment(val id: String, val url: String)
+    internal suspend fun enrollmentEnabled(): Boolean =
+        call("enrollment", "status", auth = false).getBoolean("enabled")
+
+    internal suspend fun startEnrollment(challenge: String, templates: Boolean): Enrollment {
+        val result = call("enrollment", "begin", auth = false,
+            body = JSONObject().put("challenge", challenge).put("templates", templates))
+        return Enrollment(result.getString("id"), authorizationUrl(result))
+    }
+
+    internal suspend fun claimEnrollment(pending: StudioCanvaEnrollmentState): Boolean =
+        call("enrollment", "claim", auth = false, body = JSONObject().put("id", pending.id).put("proof", pending.proof))
+            .getBoolean("connected")
+
+    internal data class Device(val id: String, val createdAt: Long, val current: Boolean)
+    internal suspend fun devices(): List<Device> {
+        val entries = call("account", "devices").getJSONArray("devices")
+        return List(entries.length()) { index ->
+            val device = entries.getJSONObject(index)
+            Device(device.getString("id"), device.getLong("createdAt"), device.getBoolean("current"))
+        }
+    }
+
+    internal suspend fun revokeDevice(id: String): Boolean =
+        call("account", "devices", "revoke", body = JSONObject().put("id", id)).getBoolean("current")
+
+    internal suspend fun deleteAccount(): Boolean =
+        call("account", "delete", body = JSONObject().put("confirmed", true)).getBoolean("canvaRevoked")
 
     suspend fun completeAuthorization(ticket:String){
         require(ticket.matches(Regex("[A-Za-z0-9_-]{43}"))){"Invalid connection ticket"}

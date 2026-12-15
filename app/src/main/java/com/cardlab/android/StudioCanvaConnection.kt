@@ -14,7 +14,7 @@ import org.json.JSONObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 class StudioCanvaConnection(context:Context){
-    data class Settings(val endpoint:String,val session:String)
+    data class Settings(val endpoint:String,val session:String,val publicAccount:Boolean=false)
 
     companion object {
         internal fun importProfile(profile: String): Settings {
@@ -45,7 +45,7 @@ class StudioCanvaConnection(context:Context){
         val validated = validate(settings)
         val cipher=Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE,key())
-        val bytes=cipher.doFinal(JSONObject().put("endpoint",validated.endpoint).put("session",validated.session).toString().toByteArray(Charsets.UTF_8))
+        val bytes=cipher.doFinal(JSONObject().put("endpoint",validated.endpoint).put("session",validated.session).put("public",validated.publicAccount).toString().toByteArray(Charsets.UTF_8))
         require(cipher.iv.size==12)
         val out=file.startWrite()
         try{out.write(cipher.iv);out.write(bytes);file.finishWrite(out)}catch(e:Exception){file.failWrite(out);throw e}
@@ -57,10 +57,11 @@ class StudioCanvaConnection(context:Context){
         val cipher=Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)))
         val data=JSONObject(String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8))
-        return Settings(data.getString("endpoint"),data.getString("session"))
+        return Settings(data.getString("endpoint"),data.getString("session"),data.optBoolean("public"))
     }
     fun clear(){file.delete()}
 
+    internal val enrollmentCheckpoint = SessionStore(appContext, "canva_enrollment")
     internal val returnCheckpoint = SessionStore(appContext, "canva_return")
 
     internal fun fingerprint(settings: Settings): String =

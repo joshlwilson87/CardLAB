@@ -23,7 +23,7 @@ function coverBytes(encoded){
 export function templates({enabled,adapter,store,clock,authenticated,token,own,saveDesign}){
   function run(owner,action){
     if(!enabled)throw new CanvaWorkflowError(403,'templates_disabled');
-    return authenticated(owner,async()=>action(await token(owner)));
+    return authenticated(owner,async()=>action(await token(owner,true)));
   }
   async function templateFields(access,templateId){
     if(typeof templateId!=='string'||!templateId||templateId.length>256||templateId==='.'||templateId==='..'){

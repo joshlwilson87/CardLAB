@@ -1,3 +1,4 @@
+import {publicAccounts} from '../enrollment.mjs';
 import {canvaReturns} from '../returns.mjs';
 import {canvaConfiguration} from '../config.mjs';
 import {adapter} from '../canva.mjs';
@@ -20,7 +21,10 @@ export default {
       const ip=request.headers.get('CF-Connecting-IP')??'unknown';
       if(!(await env.IP_LIMIT.limit({key:ip})).success||
          !(await env.GATEWAY_LIMIT.limit({key:'gateway'})).success)return rateLimited();
-      if(!callback&&!/^Bearer [A-Za-z0-9_-]{43}$/.test(request.headers.get('Authorization')??'')){
+      const enrollmentRoute=(request.method==='GET'&&url.pathname==='/enrollment/status')||
+        (env.CANVA_PUBLIC_ENROLLMENT==='true'&&request.method==='POST'&&
+          ['/enrollment/begin','/enrollment/claim'].includes(url.pathname));
+      if(!callback&&!enrollmentRoute&&!/^Bearer [A-Za-z0-9_-]{43}$/.test(request.headers.get('Authorization')??'')){
         return json(401,{error:'Authentication required'});
       }
 
@@ -32,6 +36,9 @@ export default {
         sessions:sessions(store),store,download:pngStream(config),
         oauth:oauth({...config,...shared}),
         designs:service,
+        accounts:publicAccounts({...config,store,vault:encryption,adapter:api}),
+        publicEnrollment:config.publicEnrollment,
+        enrollmentLimit:async ()=>(await env.ENROLL_LIMIT.limit({key:ip})).success,
         returns:config.returnNavigation?canvaReturns({...config,store,designs:service}):null,
         ownerLimit:async owner=>(await env.OWNER_LIMIT.limit({key:owner})).success
       })(request);

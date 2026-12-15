@@ -1,3 +1,7 @@
+## v0.2.7
+
+- Settings can reset all local NFC records, including old donor flags, write history and recovery journals. Connections and other app data are preserved. No physical card is changed.
+
 ## v0.2.6
 
 - Manage compatible, unprotected generic cards with existing NDEF content after confirmation, even without a prior write record. Experimental playlist writing checks the current connected MYO library.

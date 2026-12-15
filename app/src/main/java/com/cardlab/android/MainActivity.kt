@@ -65,15 +65,37 @@ class MainActivity : ComponentActivity() {
  private var confirmDonor by mutableStateOf(false)
  private var confirmDirect by mutableStateOf(false)
  private val adapter by lazy { NfcAdapter.getDefaultAdapter(this) }
- private val protectedCards by lazy { getSharedPreferences("protected_cards", MODE_PRIVATE) }
- private val genericCards by lazy { getSharedPreferences("verified_generic_cards", MODE_PRIVATE) }
- private val writeJournalStore by lazy { SessionStore(applicationContext, "nfc_write_journal") }
+ private val protectedCards by lazy { getSharedPreferences(NfcRecords.DONORS.preferenceName, MODE_PRIVATE) }
+ private val genericCards by lazy { getSharedPreferences(NfcRecords.DESTINATIONS.preferenceName, MODE_PRIVATE) }
+ private val writeJournalStore by lazy { SessionStore(applicationContext, NfcRecords.WRITE_RECOVERY.preferenceName) }
  private val writeJournal by lazy { NfcWriteJournal(writeJournalStore::load, writeJournalStore::save, writeJournalStore::clear) }
- private val resetJournal by lazy { SessionStore(this, "nfc_reset_journal") }
- private val historyPrefs by lazy { getSharedPreferences("write_history", MODE_PRIVATE) }
+ private val resetJournal by lazy { SessionStore(this, NfcRecords.RESET_RECOVERY.preferenceName) }
+ private val historyPrefs by lazy { getSharedPreferences(NfcRecords.HISTORY.preferenceName, MODE_PRIVATE) }
  private val generation = AtomicInteger()
  private var foreground = false
  private var topResumed = false
+
+ private fun resetNfcRecords() {
+  if (!scanning.compareAndSet(false, true)) {
+   message = "Finish the current NFC operation before resetting its records."
+   return
+  }
+  try {
+   stopScan()
+   scan.title = ""
+   scan.method = ""
+   scan.playlistId = null
+   scan.status = ""
+   scan.history = emptyList()
+   val cleared = NfcRecords.clearAll { name ->
+    getSharedPreferences(name, MODE_PRIVATE).edit().clear().commit()
+   }
+   message = if (cleared) "Local NFC records reset."
+    else "Some NFC records could not be saved as cleared. Try resetting them again."
+  } finally {
+   scanning.set(false)
+  }
+ }
 
  private fun destinationRecord(uid: String): String? {
   val stored = try { genericCards.getString(uid, null) } catch (_: ClassCastException) { null }
@@ -558,6 +580,7 @@ class MainActivity : ComponentActivity() {
   super.onSaveInstanceState(outState)
  }
  @Composable private fun AppScreen() {
+  var resetNfc by remember { mutableStateOf(false) }
   var query by rememberSaveable { mutableStateOf("") }; var ascending by rememberSaveable { mutableStateOf(true) }; var clear by remember { mutableStateOf(false) }; var showLicense by rememberSaveable { mutableStateOf(false) }
   val connected by client.connected.collectAsState()
   val library by client.library.collectAsState()
@@ -799,6 +822,7 @@ class MainActivity : ComponentActivity() {
        PublicVideoShareSettings()
        Text("Overwrite protection: scan and confirm each eligible card")
        updates.SettingsPanel(::startActivity) { updateInstaller.launch(it) }
+       OutlinedButton(onClick={resetNfc=true}, enabled=!scan.busy){Text("Reset NFC records")}
        CompanionStatusPanel()
        Text("Independent Yoto companion")
        TextButton(onClick={showLicense=true}){Text("NFC license")}
@@ -811,7 +835,7 @@ class MainActivity : ComponentActivity() {
    }
    if (scan.mode.isEmpty() && page in AppPage.destinations) AppTabs(page, ::selectTab)
   }
-  updates.Prompt(scan.mode.isEmpty() && !scan.busy && !busy && !confirmDonor && !confirmDirect && !clear && !showLicense, ::startActivity) { updateInstaller.launch(it) }
+  updates.Prompt(scan.mode.isEmpty() && !scan.busy && !busy && !confirmDonor && !confirmDirect && !clear && !resetNfc && !showLicense, ::startActivity) { updateInstaller.launch(it) }
   if (showLicense) {
    val license = remember { assets.open("licenses/nfc-mit.txt").bufferedReader().use { it.readText() } }
    AlertDialog(onDismissRequest={showLicense=false}, title={Text("NFC memory policy")},
@@ -868,6 +892,10 @@ class MainActivity : ComponentActivity() {
     }){Text(if (cleared) "Reuse card" else "Confirm overwrite")}},
     dismissButton={TextButton(onClick={decline()}){Text("Use another card")}})
   }
+  if (resetNfc) AlertDialog(onDismissRequest={resetNfc=false}, title={Text("Reset NFC records?")},
+   text={Text("This deletes local NFC history, donor flags, verified destinations, fingerprints and saved recovery. Your connections, designs, playlists and other app data stay intact. This does not change physical cards.")},
+   confirmButton={TextButton(onClick={resetNfc=false;resetNfcRecords()}){Text("Reset NFC records")}},
+   dismissButton={TextButton(onClick={resetNfc=false}){Text("Cancel")}})
   if(clear) AlertDialog(onDismissRequest={clear=false},title={Text("Clear write history?")},text={Text("Protected source cards will remain protected.")},confirmButton={TextButton(onClick={saveHistory(emptyList());clear=false}){Text("Clear")}},dismissButton={TextButton(onClick={clear=false}){Text("Cancel")}})
  }
  @Composable private fun HistoryRow(entry:WriteEntry) {

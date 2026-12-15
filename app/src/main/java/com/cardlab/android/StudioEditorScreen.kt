@@ -53,7 +53,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     onImport:()->Unit,onSave:(StudioDesign)->Unit,onClose:()->Unit,
     snap: Boolean, workspaceActions: @Composable () -> Unit,
-    onDesignInCanva: () -> Unit, onEditInCanva: () -> Unit, onUpdateArtwork: () -> Unit) {
+    onDesignInCanva: () -> Unit, onEditInCanva: () -> Unit, onUpdateArtwork: () -> Unit, onGenerateTracklist: () -> Unit = {}) {
     var editingText by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -222,6 +222,11 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         }
         if (textLayer != null) {
             return@Column
+        }
+        if (state.back) {
+            OutlinedButton(onClick = onGenerateTracklist, modifier = Modifier.fillMaxWidth()) {
+                Text("Generate tracklist")
+            }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {

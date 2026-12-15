@@ -1,0 +1,13 @@
+{
+  "name": "cardlab-canva-gateway",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test *.test.mjs worker/*.test.mjs"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261208.1",
+    "wrangler": "4.173.1"
+  }
+}

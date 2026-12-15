@@ -1,6 +1,7 @@
 import {ownerLock} from './locks.mjs';
 import {pkce,authorizationUrl} from './canva.mjs';
 import {opaqueId,digest} from './security.mjs';
+import {CanvaWorkflowError} from './templates.mjs';
 
 // All owner and session identifiers must originate from authenticated server context.
 export function oauth({store,vault,adapter,clientId,redirectUri,brandTemplates,clock=Date.now,ttl=600000,serial=ownerLock()}){
@@ -37,18 +38,36 @@ export function oauth({store,vault,adapter,clientId,redirectUri,brandTemplates,c
 
   function claimKey(session,attempt){return 'claim:'+digest(session+':'+attempt);}
   async function claim(owner,session,key,optional){
-    return serial(owner,async()=>{
+    const belongs=pending=>pending?.owner===owner&&pending.session===session&&pending.expires>clock();
+    if(optional){
+      // Android polls even before the browser callback arrives. Read-only
+      // pending checks need no lease and avoid two D1 writes on every poll.
       const pending=await store.get(key);
-      if(!pending||pending.owner!==owner||pending.session!==session||pending.expires<=clock()){
-        if(optional)return {connected:false};
-        throw Error('Invalid exchange');
-      }
-      if(optional&&pending.connected)return {connected:true};
-      // Write first so a transient storage failure leaves the pending exchange recoverable.
-      await store.put('credentials:'+owner,{envelope:pending.credentials});
-      if(optional)await store.put(key,{owner,session,expires:pending.expires,connected:true});
-      else await store.take(key);
-      return {connected:true};
-    });
+      if(!belongs(pending)||pending.connected)return {connected:belongs(pending)};
+    }
+    try{
+      return await serial(owner,async()=>{
+        const pending=await store.get(key);
+        if(!belongs(pending)){
+          if(optional)return {connected:false};
+          throw Error('Invalid exchange');
+        }
+        if(optional&&pending.connected)return {connected:true};
+        const credentials={envelope:pending.credentials};
+        const receipt=optional ? {owner,session,expires:pending.expires,connected:true} : null;
+        if(store.claimCredentials)await store.claimCredentials(owner,key,credentials,receipt);
+        else {
+          // Standalone Node serializes these writes and keeps the exchange on write failure.
+          await store.put('credentials:'+owner,credentials);
+          if(receipt)await store.put(key,receipt);
+          else await store.take(key);
+        }
+        return {connected:true};
+      });
+    }catch(error){
+      // Let the existing Android browser claim poll retry after another owner operation.
+      if(optional&&error instanceof CanvaWorkflowError&&error.code==='owner_busy')return {connected:false};
+      throw error;
+    }
   }
 }

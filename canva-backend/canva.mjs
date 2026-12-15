@@ -1,5 +1,6 @@
-// Node 22+, server only. Never expose credentials or upstream tokens to Android.
+// Server only. Never expose credentials or upstream tokens to Android.
 import {randomBytes,createHash} from 'node:crypto';
+import {readJson} from './body.mjs';
 const api='https://api.canva.com/rest/v1/';
 export function pkce(){
   const verifier=randomBytes(48).toString('base64url');
@@ -22,8 +23,11 @@ export function adapter({clientId,clientSecret,redirectUri,fetcher=fetch}){
       headers['Asset-Upload-Metadata']=JSON.stringify({name_base64:Buffer.from('CardLAB playlist cover.jpg').toString('base64')});
     }
     const r=await fetcher(new URL(path,api),{method,headers,body:form?new URLSearchParams(form):bytes ?? (body ? JSON.stringify(body) : undefined),redirect:'error',signal:AbortSignal.timeout(20000)});
-    if(!r.ok)throw new CanvaHttpError(r.status);
-    return r.json();
+    if(!r.ok){
+      r.body?.cancel().catch(()=>{});
+      throw new CanvaHttpError(r.status);
+    }
+    return readJson(r,262144);
   }
   return {
     exchange:(code,verifier)=>request('oauth/token',{method:'POST',form:{grant_type:'authorization_code',code,code_verifier:verifier,redirect_uri:redirectUri}}),

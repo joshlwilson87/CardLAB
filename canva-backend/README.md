@@ -1,5 +1,5 @@
 # CardLAB Canva gateway
-This repository contains the operator-hosted gateway and its client contract.
+The gateway runs on Cloudflare Workers with D1 or on standalone Node with SQLite. See the [Cloudflare setup and acceptance guide](CLOUDFLARE.md). Both runtimes share the Android API.
 
 All Android requests require a short-lived CardLAB bearer session. The server must validate the session, associate it with a single Canva account, and enforce ownership of every design, job, and download ID. Never accept arbitrary upstream URLs from clients.
 
@@ -17,7 +17,7 @@ OAuth: server-generated state and PKCE verifier, single-use state with expiratio
 
 Implementation must use durable ownership and session storage, atomic refresh-token rotation, request timeouts, rate limiting, and safe upstream export URL retrieval. Operators provision CardLAB sessions on the gateway host.
 
-## Local service
+## Standalone Node service
 Node 22+; run `node --test canva-backend/*.test.mjs` from the repository root.
 Start with `node canva-backend/start.mjs` after setting environment variables:
 - CANVA_CLIENT_ID and CANVA_CLIENT_SECRET: registered integration credentials.
@@ -34,7 +34,7 @@ Do not log authorization headers, callback query strings or export URLs.
 The service limits global request rate and concurrent handlers; configure per-client limits at the proxy.
 Run a single service process; distributed token rotation and coordination are not implemented.
 Session issuance is deliberately not exposed over HTTP. On the trusted gateway host, run `node canva-backend/session-cli.mjs issue OWNER HOURS` with CARDLAB_DATABASE set. HOURS defaults to 1 and may be 1–168. Use a stable owner identifier when replacing an expired session to retain existing design associations. Transfer the printed bearer token privately to Android; never log or share it. To revoke, run `node canva-backend/session-cli.mjs revoke` and supply the token on stdin. Longer sessions increase exposure if stolen. Automatic renewal and public account registration are not implemented.
-OAuth callback currently returns a manual exchange ticket; verified Android app links are future work.
+The OAuth callback supports the session-bound browser claim used by current Android clients and the manual exchange ticket used by older clients.
 Do not expose publicly until operator provisioning, proxy security and live Canva compatibility have been verified.
 
 ### Connect a v0.1.7 phone

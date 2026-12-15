@@ -2,6 +2,8 @@
 
 Phase 1 extends the existing [Node/SQLite Canva gateway](canva-backend/README.md). Studio can search and page through the connected Canva account's published Brand Templates, check the selected template's data fields, and create an editable design with the playlist title and optional cover. It saves a separate link for each card face. Reopening a linked design requests a fresh editor URL using the saved gateway design ID because Canva's editor URLs expire after 30 days. The user returns to Studio and confirms PNG retrieval for the selected face. The existing export validation and print pipeline still handle the artwork.
 
+Deploy the gateway to the provisioned Cloudflare Worker using the [Workers Free and D1 handover](canva-backend/CLOUDFLARE.md).
+
 ## Canva configuration
 
 1. Use the existing OAuth user integration in the [Canva Developer Portal](https://www.canva.com/developers/). Canva's Autofill reference explicitly includes Canva for Nonprofits. Brand Template endpoints also require the authorized user to have Brand Template access and access to the published template in the selected Canva team. Private team integrations require Enterprise. For a nonprofit-only pilot without Enterprise, use the public integration's development access available in the portal and verify the intended tester can authorize it. General public distribution requires Canva review. [Autofill eligibility](https://www.canva.dev/docs/connect/api-reference/autofills/create-design-autofill-job/) · [Integration types](https://www.canva.dev/docs/connect/creating-integrations/)

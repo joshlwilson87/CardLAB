@@ -3,14 +3,18 @@ import {CanvaHttpError} from './canva.mjs';
 import {ownerLock} from './locks.mjs';
 import {opaqueId} from './security.mjs';
 
-// Single-process serialization of rotating refresh tokens. Deploy one service instance.
+// The Worker injects a D1 lease. The standalone service uses a single-process lock.
 export function designs({store,vault,adapter,clock=Date.now,brandTemplates=false,serial=ownerLock()}){
   async function token(owner){
     const key='credentials:'+owner;
     const record=await store.get(key);
-    if(!record)throw new CanvaWorkflowError(409,'canva_disconnected');
+    if(!record||record.refreshing)throw new CanvaWorkflowError(409,'canva_disconnected');
     let credentials=vault.open(owner,record.envelope);
     if(!Number.isFinite(credentials.expiresAt)||credentials.expiresAt<=clock()+60000){
+      // Claim the one-use refresh token before sending it. If Canva rotates it
+      // and the response or credential write is lost, require reauthorization.
+      const pending={...record,refreshing:true};
+      if(!await store.replace(key,record,pending))throw new CanvaWorkflowError(429,'owner_busy');
       let next;
       try{next=await adapter.refresh(credentials.refresh_token);}
       catch(error){
@@ -21,14 +25,16 @@ export function designs({store,vault,adapter,clock=Date.now,brandTemplates=false
       }
       if(!next.access_token||!next.refresh_token||!Number.isFinite(next.expires_in)||next.expires_in<=0)throw Error('Invalid refresh response');
       credentials={...next,expiresAt:clock()+next.expires_in*1000};
-      await store.put(key,{envelope:vault.seal(owner,credentials)});
+      if(!await store.replace(key,pending,{envelope:vault.seal(owner,credentials)})){
+        throw new CanvaWorkflowError(429,'owner_busy');
+      }
     }
     return credentials.access_token;
   }
   async function own(owner,kind,id){
     if(typeof id!=='string'||!id||id.length>256)throw new CanvaWorkflowError(404,'Resource not found');
     const record=await store.get(kind+':'+id);
-    if(!record||record.owner!==owner)throw new CanvaWorkflowError(404,'Resource not found');
+    if(!record||record.owner!==owner||(record.expires!=null&&record.expires<=clock()))throw new CanvaWorkflowError(404,'Resource not found');
     return record;
   }
   function authenticated(owner,action){
@@ -60,7 +66,7 @@ export function designs({store,vault,adapter,clock=Date.now,brandTemplates=false
       const design=await own(owner,'design',id);
       const upstreamId=await adapter.export(await token(owner),design.upstreamId);
       const jobId=opaqueId();
-      await store.put('export:'+jobId,{owner,upstreamId,designId:id});
+      await store.put('export:'+jobId,{owner,upstreamId,designId:id,expires:clock()+48*3600000});
       return {jobId};
     });},
     status(owner,id){return authenticated(owner,async()=>{

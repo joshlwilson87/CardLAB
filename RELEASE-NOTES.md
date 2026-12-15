@@ -1,3 +1,8 @@
+## v0.2.6
+
+- Shared hardware, destination and NDEF read-back checks for format, reset and assignment, with Yoto link validation kept at the content boundary.
+- Keep verified destination evidence by card UID without storing or comparing old content fingerprints for authorization. Existing records and recovery journals are supported.
+
 ## v0.2.5
 
 - Reassign a populated, previously verified generic NFC destination directly, without an intermediate reset. Reset, direct writing and donor-assisted writing check the same destination evidence and require confirmation before replacing existing data.

@@ -29,6 +29,15 @@ public final class CardWrite {
             return GenericCardProvenance.isFormattedCleared(cc, memory);
         }
 
+        DestinationPolicy requireEligible(boolean donor, boolean recorded, Predicate<byte[]> validNdef) throws IOException {
+            MemoryPolicy.Layout layout = MemoryPolicy.destinationLayout(memory, validNdef);
+            if (!Arrays.equals(cc, TagMemory.CC) && layout != MemoryPolicy.Layout.BLANK)
+                layout = MemoryPolicy.Layout.UNSUPPORTED;
+            DestinationPolicy decision = DestinationPolicy.assess(layout, donor, recorded);
+            decision.requireEligible();
+            return decision;
+        }
+
         boolean sameAs(Snapshot other) {
             return Arrays.equals(cc, other.cc) && Arrays.equals(memory, other.memory);
         }
@@ -89,19 +98,11 @@ public final class CardWrite {
         if (recovery != null && !recovery.matches(uid, message)) {
             throw new IOException("Present the same card to recover the interrupted write.");
         }
-        byte[] header = tag.read(0);
-        CardHardware.assess(header, tag.read(16)).requireWritable();
-        byte[] cc = Arrays.copyOfRange(header, 12, 16);
         byte[] packed = Payload.pack(message);
-        Snapshot current = new Snapshot(cc, tag.memory());
-        if (current.memory.length != 48) throw new IOException("Incomplete user memory.");
+        Snapshot current = readWritable(tag);
         requireActive(active);
         if (recovery == null) {
-            MemoryPolicy.Layout layout = MemoryPolicy.destinationLayout(current.memory, validNdef);
-            if (!Arrays.equals(cc, TagMemory.CC) && layout != MemoryPolicy.Layout.BLANK)
-                layout = MemoryPolicy.Layout.UNSUPPORTED;
-            DestinationPolicy decision = DestinationPolicy.assess(layout, protectedSource, recordedDestination);
-            decision.requireEligible();
+            DestinationPolicy decision = current.requireEligible(protectedSource, recordedDestination, validNdef);
             if (current.sameAs(new Snapshot(TagMemory.CC, packed))) return Result.VERIFIED;
             if (decision == DestinationPolicy.CONFIRM &&
                     (overwrite == null || !overwrite.matches(uid, message) || !overwrite.snapshot.sameAs(current))) {
@@ -115,19 +116,32 @@ public final class CardWrite {
         }
         requireActive(active);
         beforeMutation.accept(new Permission(uid, message, current));
-        write(tag, 4, new byte[]{3, 0, 0, 0}, active);
+        writeNdef(tag, current.cc, packed, false, active);
+        return Result.VERIFIED;
+    }
+
+    static Snapshot readWritable(Transport tag) throws IOException {
+        byte[] header = tag.read(0);
+        CardHardware.assess(header, tag.read(16)).requireWritable();
+        byte[] memory = tag.memory();
+        if (memory.length != 48) throw new IOException("Incomplete user memory.");
+        return new Snapshot(Arrays.copyOfRange(header, 12, 16), memory);
+    }
+
+    /** Writes standard Type 2 NDEF within the checked user pages, preserving both journal sequences. */
+    static void writeNdef(Transport tag, byte[] cc, byte[] packed, boolean empty, BooleanSupplier active) throws IOException {
+        byte[] firstPage = Arrays.copyOf(packed, 4);
+        write(tag, 4, empty ? firstPage : new byte[]{3, 0, 0, 0}, active);
         for (int page = 5; page <= 15; page++) {
             int offset = (page - 4) * 4;
             write(tag, page, Arrays.copyOfRange(packed, offset, offset + 4), active);
         }
-        write(tag, 4, Arrays.copyOf(packed, 4), active);
-        if (!Arrays.equals(cc, TagMemory.CC)) write(tag, 3, TagMemory.CC, active);
+        if (!empty) write(tag, 4, firstPage, active);
+        if (!Arrays.equals(cc, TagMemory.CC)) write(tag, 3, TagMemory.CC.clone(), active);
         if (!Arrays.equals(tag.memory(), packed)
-                || !Arrays.equals(Arrays.copyOfRange(tag.read(0), 12, 16), TagMemory.CC)) {
-            throw new IOException("Read-back mismatch.");
-        }
+                || !Arrays.equals(Arrays.copyOfRange(tag.read(0), 12, 16), TagMemory.CC))
+            throw new IOException("NDEF read-back verification failed.");
         requireActive(active);
-        return Result.VERIFIED;
     }
 
     private static boolean couldBeInterrupted(Snapshot original, Snapshot actual, byte[] packed) {

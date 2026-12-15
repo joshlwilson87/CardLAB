@@ -6,6 +6,7 @@ import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.content.Intent
 import com.cardlab.android.nfc.GenericCardProvenance
+import com.cardlab.android.nfc.YotoNdef
 import com.cardlab.android.nfc.CardEngine
 import com.cardlab.android.nfc.CardMaintenance
 import java.util.concurrent.atomic.AtomicInteger
@@ -82,7 +83,7 @@ class MainActivity : ComponentActivity() {
  }
 
  private fun saveVerifiedDestination(permission: CardWrite.Permission) {
-  val record = GenericCardProvenance.verifiedWrite(CardEngine.fingerprint(permission.payload()))
+  val record = GenericCardProvenance.VERIFIED_EMPTY
   check(genericCards.edit().putString(permission.destinationUid(), record).commit()) {
    "Card data verified, but the destination record could not be saved. Retry saving the record."
   }
@@ -230,13 +231,12 @@ class MainActivity : ComponentActivity() {
       when (mode) {
        "source" -> {
         val source = card.source()
-        if (GenericCardProvenance.fingerprint(destinationRecord(card.uid)) != CardEngine.fingerprint(source))
+        if (!GenericCardProvenance.isRecorded(destinationRecord(card.uid)))
          check(protectedCards.edit().putBoolean(card.uid, true).commit()) { "Could not protect this source card." }
         source
        }
        "inspect" -> card.inspect().let { details ->
         val record = destinationRecord(card.uid)
-        val matchesWrite = details.fingerprint != null && details.fingerprint == GenericCardProvenance.fingerprint(record)
         val hasRecord = GenericCardProvenance.isRecorded(record)
         val pending = runCatching { writeJournal.pending() }.getOrNull()
            ?.takeIf { it.permission.destinationUid() == card.uid }
@@ -246,9 +246,8 @@ class MainActivity : ComponentActivity() {
          destinationEligible = details.destinationEligible(donor, hasRecord),
          destinationPolicy = details.destinationPolicy(donor, hasRecord),
          destinationEvidence = when {
-          matchesWrite -> "Verified destination; current payload matches"
           details.formattedCleared && hasRecord -> "Verified destination; currently cleared"
-          hasRecord -> "Verified destination; current payload differs"
+          hasRecord -> "Verified destination on this installation"
           else -> "No UID-bound verified destination record on this installation"
          },
          writeRecovery = when (pending?.verified) {
@@ -283,6 +282,7 @@ class MainActivity : ComponentActivity() {
        "write" -> {
         check(card.uid !in written) { "Already verified in this session. Present a different card." }
         val payload = requireNotNull(bytes)
+        YotoNdef.validate(payload)
         val pending = writeJournal.reconcile(::saveVerifiedDestination)
         writeRecoveryPending = pending != null
         val recovery = pending?.permission

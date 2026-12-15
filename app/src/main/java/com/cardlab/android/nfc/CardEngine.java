@@ -2,7 +2,6 @@ package com.cardlab.android.nfc;
 
 import android.nfc.FormatException;
 import android.nfc.NdefMessage;
-import android.nfc.NdefRecord;
 import android.nfc.Tag;
 import android.nfc.TagLostException;
 import android.nfc.tech.NfcA;
@@ -81,7 +80,7 @@ public final class CardEngine implements AutoCloseable {
         } catch (IllegalArgumentException unsupported) {
             throw new IOException("Unsupported card content. No usable NDEF record was found.");
         }
-        validate(message);
+        YotoNdef.validate(message);
         return message;
     }
 
@@ -127,7 +126,7 @@ public final class CardEngine implements AutoCloseable {
         if (!blank) {
             try {
                 byte[] candidate = MemoryPolicy.message(bytes);
-                link = validate(candidate);
+                link = YotoNdef.validate(candidate);
                 message = candidate;
             } catch (IOException | IllegalArgumentException ignored) {
                 // Unsupported records remain inspectable without following their URLs.
@@ -157,7 +156,7 @@ public final class CardEngine implements AutoCloseable {
     public static String contentId(byte[] message) {
         if (message == null) return null;
         try {
-            java.net.URI link = validate(message);
+            java.net.URI link = YotoNdef.validate(message);
             return link.getRawQuery() == null ? link.getRawPath().substring(1) : null;
         } catch (IOException | IllegalArgumentException invalid) {
             return null;
@@ -183,21 +182,6 @@ public final class CardEngine implements AutoCloseable {
         }
     }
 
-    private static java.net.URI validate(byte[] message) throws IOException {
-        Payload.pack(message);
-        NdefRecord[] records;
-        try {
-            records = new NdefMessage(message).getRecords();
-        } catch (FormatException malformed) {
-            throw new IOException("Unsupported card content. The NDEF message is malformed.");
-        }
-        if (records.length != 1) {
-            throw new IOException("Unsupported card content. Expected a single NDEF URI record.");
-        }
-        NdefRecord record = records[0];
-        return YotoLink.requireSupported(record.getTnf(), record.getType(), record.getPayload());
-    }
-
     private static boolean validNdef(byte[] message) {
         try {
             return new NdefMessage(message).getRecords().length != 0;
@@ -216,7 +200,7 @@ public final class CardEngine implements AutoCloseable {
             CardWrite.Permission overwrite, CardWrite.Permission recovery, BooleanSupplier active,
             Consumer<CardWrite.Permission> onSnapshot, Consumer<CardWrite.Permission> beforeMutation) throws IOException {
         chip.requireWritable();
-        validate(message);
+        if (!validNdef(message)) throw new IOException("Invalid NDEF message.");
         return CardWrite.run(transport(), uid, message, protectedSource, GenericCardProvenance.isRecorded(destinationRecord),
                 overwrite, recovery, active, CardEngine::validNdef, onSnapshot, beforeMutation);
     }

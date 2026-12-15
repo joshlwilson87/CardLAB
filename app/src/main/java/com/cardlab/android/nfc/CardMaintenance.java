@@ -43,11 +43,9 @@ public final class CardMaintenance {
             boolean protectedSource, Permission permission, Permission recovery, BooleanSupplier active,
             Predicate<byte[]> validNdef, boolean recordedDestination, Consumer<Permission> offer, Consumer<Permission> beforeMutation) throws IOException {
         CardWrite.requireActive(active);
-        byte[] header = tag.read(0);
-        CardHardware.assess(header, tag.read(16)).requireWritable();
-        byte[] cc = Arrays.copyOfRange(header, 12, 16);
-        byte[] memory = tag.memory();
-        if (memory.length != 48) throw new IOException("Incomplete user memory.");
+        CardWrite.Snapshot snapshot = CardWrite.readWritable(tag);
+        byte[] cc = snapshot.cc;
+        byte[] memory = snapshot.memory;
         boolean formatted = Arrays.equals(cc, TagMemory.CC);
         byte[] empty = new byte[48];
         empty[0] = 3; empty[2] = (byte) 0xfe;
@@ -56,9 +54,8 @@ public final class CardMaintenance {
             throw new IOException("Present the same unchanged card to recover maintenance.");
         }
         if (recovery == null) {
-            MemoryPolicy.Layout layout = MemoryPolicy.destinationLayout(memory, validNdef);
-            DestinationPolicy.assess(layout, protectedSource, recordedDestination).requireEligible();
-            if (operation == Operation.FORMAT && layout != MemoryPolicy.Layout.BLANK)
+            snapshot.requireEligible(protectedSource, recordedDestination, validNdef);
+            if (operation == Operation.FORMAT && !MemoryPolicy.blank(memory))
                 throw new IOException("Format requires a blank generic card. Use Reset reusable card for a verified populated destination.");
             if (operation == Operation.FORMAT && protectedSource && !formatted)
                 throw new IOException("CardLAB protects this donor. Its format could not be verified.");
@@ -78,21 +75,7 @@ public final class CardMaintenance {
             if (!permission.matches(current)) throw new IOException("Present the same unchanged card you confirmed.");
         }
         beforeMutation.accept(recovery == null ? current : recovery);
-        // Publish an empty NDEF first, then clear the remaining user pages.
-        CardWrite.requireActive(active);
-        tag.write(4, Arrays.copyOf(empty, 4));
-        for (int page = 5; page <= 15; page++) {
-            CardWrite.requireActive(active);
-            tag.write(page, new byte[4]);
-        }
-        if (!formatted) {
-            CardWrite.requireActive(active);
-            tag.write(3, TagMemory.CC.clone());
-        }
-        if (!Arrays.equals(tag.memory(), empty) ||
-            !Arrays.equals(Arrays.copyOfRange(tag.read(0), 12, 16), TagMemory.CC))
-            throw new IOException("Maintenance read-back mismatch.");
-        CardWrite.requireActive(active);
+        CardWrite.writeNdef(tag, cc, empty, true, active);
         return Result.VERIFIED;
     }
     private static boolean interrupted(Permission original, byte[] cc, byte[] observed, byte[] empty) {

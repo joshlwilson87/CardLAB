@@ -85,8 +85,8 @@ class NfcWriteJournalTest {
     @Test fun migrationAcceptsOnlyValuesFromTheUidBoundDestinationStore() {
         val fingerprint = "a".repeat(64)
         val migrated = GenericCardProvenance.migrate(fingerprint)
-        assertEquals("verified-write-v1:$fingerprint", migrated)
-        assertEquals(fingerprint, GenericCardProvenance.fingerprint(migrated))
+        assertEquals(GenericCardProvenance.VERIFIED_EMPTY, migrated)
+        assertEquals(migrated, GenericCardProvenance.migrate("verified-write-v1:$fingerprint"))
         assertEquals(migrated, GenericCardProvenance.migrate(migrated))
         assertEquals(GenericCardProvenance.VERIFIED_EMPTY, GenericCardProvenance.migrate(GenericCardProvenance.VERIFIED_EMPTY))
         assertNull(GenericCardProvenance.migrate(null))

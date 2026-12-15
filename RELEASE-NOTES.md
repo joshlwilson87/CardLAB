@@ -1,3 +1,9 @@
+## v0.2.5
+
+- Reassign a populated, previously verified generic NFC destination directly, without an intermediate reset. Reset, direct writing and donor-assisted writing check the same destination evidence and require confirmation before replacing existing data.
+- Recognize safely bounded NFC Forum Type 2 NDEF layouts written by other apps, including NULL padding and optional terminators. Hardware locks, protected donors without a destination record, and unsupported layouts remain protected.
+- Technical details report hardware write restrictions and CardLAB policy separately from the detected NFC content.
+
 ## v0.2.4
 
 - Persist verified NFC destination records before reporting success.

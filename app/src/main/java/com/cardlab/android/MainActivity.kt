@@ -153,7 +153,7 @@ class MainActivity : ComponentActivity() {
    "inspect" -> "Scan a supported card."
    "format" -> "Scan a blank generic card to check compatibility."
    "reset" -> "Scan a reusable generic card to check whether it can be reset."
-   else -> "Scan a blank generic card. Initializing a blank card permanently sets its format bits."
+   else -> "Scan a blank or previously verified generic card. Initializing a blank card sets its format bits permanently."
   }
   if (mode == "reset") {
    try {
@@ -205,6 +205,7 @@ class MainActivity : ComponentActivity() {
   if (!foreground || !topResumed || epoch != generation.get() || scan.mode.isEmpty() || scan.readerPaused || scan.busy) return
   if (scan.mode == "write" && scan.donorTagId?.contentEquals(tag.id) == true) {
    // A phone can rediscover the source while it is still nearby. Keep waiting for a destination.
+   scan.status = "This is the source used for this copy. Move it away and present a different destination."
    runCatching { adapter?.ignore(tag, 250, null, null) }
    return
   }
@@ -212,7 +213,6 @@ class MainActivity : ComponentActivity() {
   scan.busy = true
   val mode = scan.mode
   val bytes = scan.payload
-  val donorsOnlyOverwrite = scan.method == "Donor copy"
   val allowedOverwrite = scan.overwrite
   scan.overwrite = null
   val maintenancePermission = scan.maintenancePermission
@@ -240,8 +240,11 @@ class MainActivity : ComponentActivity() {
         val hasRecord = GenericCardProvenance.isRecorded(record)
         val pending = runCatching { writeJournal.pending() }.getOrNull()
            ?.takeIf { it.permission.destinationUid() == card.uid }
-        ScannedContent(details, knownGeneric = !details.legacy && (matchesWrite || details.formattedCleared && hasRecord),
-         protectedDonor = protectedCards.getBoolean(card.uid, false),
+        val donor = protectedCards.getBoolean(card.uid, false)
+        ScannedContent(details, knownGeneric = !details.legacy && hasRecord,
+         protectedDonor = donor,
+         destinationEligible = details.destinationEligible(donor, hasRecord),
+         destinationPolicy = details.destinationPolicy(donor, hasRecord),
          destinationEvidence = when {
           matchesWrite -> "Verified destination; current payload matches"
           details.formattedCleared && hasRecord -> "Verified destination; currently cleared"
@@ -288,7 +291,7 @@ class MainActivity : ComponentActivity() {
         }
         var permission = recovery
         val result = card.writeVerified(payload,
-         protectedCards.getBoolean(card.uid, false), donorsOnlyOverwrite, destinationRecord(card.uid), allowedOverwrite, recovery,
+         protectedCards.getBoolean(card.uid, false), destinationRecord(card.uid), allowedOverwrite, recovery,
          { epoch == generation.get() }, { overwriteOffer = it }, {
           // Re-persist the original authorization if this is a retry, never a partially written image.
           val original = permission ?: it
@@ -364,7 +367,7 @@ class MainActivity : ComponentActivity() {
       generation.incrementAndGet()
       scan.offer = overwriteOffer
       scan.status = if (overwriteOffer?.isClearedNdef == true) "Empty record detected with remaining data."
-       else "Existing link detected. No changes made."
+       else "Existing NFC content detected. No changes made."
       }
     }
    } catch (error: Exception) {
@@ -682,7 +685,7 @@ class MainActivity : ComponentActivity() {
       if (scan.awaitingDestination && !scan.busy && scan.payload != null) {
        generation.incrementAndGet()
        scan.mode = "write"
-       scan.status = "Scan a blank generic card. Initialization permanently sets its format bits."
+       scan.status = "Scan a blank or previously verified generic card. Initializing a blank card sets its format bits permanently."
        prepareWriteRecovery()
       }
      },
@@ -820,13 +823,13 @@ class MainActivity : ComponentActivity() {
    confirmButton={TextButton(onClick={confirmDonor=false;arm("source")}){Text("Scan my card")}},
    dismissButton={TextButton(onClick={confirmDonor=false}){Text("Cancel")}})
   if (confirmDirect) AlertDialog(onDismissRequest={confirmDirect=false},title={Text("Try experimental writing?")},
-   text={Text("Use a blank generic card. Physical Yoto playback is unconfirmed.")},
+   text={Text("Use a blank or previously verified generic card. Physical Yoto playback is unconfirmed.")},
    confirmButton={TextButton(onClick={
     confirmDirect=false
     val payload = playlistCardActions(selected?.id, client.connected.value, client.library.value.playlists).directPayload
     if (payload != null) arm("write", payload)
     else message = "Choose an eligible playlist in your current Yoto library."
-   }){Text("Try on a blank card")}},
+   }){Text("Scan destination")}},
    dismissButton={TextButton(onClick={confirmDirect=false}){Text("Cancel")}})
   scan.maintenanceOffer?.let { permission ->
    val formatting = scan.mode == "format"
@@ -846,9 +849,9 @@ class MainActivity : ComponentActivity() {
    fun decline() { scan.offer=null; scan.overwrite=null; scan.status="Present a different generic card." }
    val cleared = permission.isClearedNdef
    AlertDialog(onDismissRequest={decline()},
-    title={Text(if (cleared) "Reuse this cleared card?" else "Replace the existing link?",color=MaterialTheme.colorScheme.error)},
+    title={Text(if (cleared) "Reuse this cleared card?" else "Replace the existing NFC content?",color=MaterialTheme.colorScheme.error)},
     text={Text(if (cleared) "The card is blank or cleared. Writing the new link will replace any remaining data in the user area. Only continue for your generic destination card."
-     else "This permanently replaces the existing Yoto link with the new MYO link. Only continue for your generic destination card.")},
+     else "This permanently replaces the existing NFC data with the new Yoto link. Only continue for your generic destination card.")},
     confirmButton={TextButton(onClick={
      scan.overwrite=permission
      scan.offer=null

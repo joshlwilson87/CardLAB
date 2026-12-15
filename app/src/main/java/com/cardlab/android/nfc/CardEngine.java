@@ -89,7 +89,10 @@ public final class CardEngine implements AutoCloseable {
         public final boolean blank, formattedCleared, legacy, yotoLink, parameterized, hardwareWritable;
         public final String contentId, fingerprint, diagnostics;
 
-        private Inspection(boolean blank, boolean formattedCleared, boolean legacy, java.net.URI link, byte[] message, boolean hardwareWritable, String diagnostics) {
+        private final MemoryPolicy.Layout layout;
+
+        private Inspection(boolean blank, boolean formattedCleared, boolean legacy, java.net.URI link, byte[] message,
+                boolean hardwareWritable, MemoryPolicy.Layout layout, String diagnostics) {
             this.blank = blank;
             this.formattedCleared = formattedCleared;
             this.legacy = legacy;
@@ -98,7 +101,16 @@ public final class CardEngine implements AutoCloseable {
             this.contentId = link == null || parameterized ? null : link.getRawPath().substring(1);
             this.fingerprint = message == null ? null : fingerprint(message);
             this.hardwareWritable = hardwareWritable;
+            this.layout = layout;
             this.diagnostics = diagnostics;
+        }
+
+        public boolean destinationEligible(boolean donor, boolean verifiedDestination) {
+            return hardwareWritable && DestinationPolicy.assess(layout, donor, verifiedDestination).eligible();
+        }
+
+        public String destinationPolicy(boolean donor, boolean verifiedDestination) {
+            return DestinationPolicy.assess(layout, donor, verifiedDestination).description;
         }
     }
 
@@ -122,20 +134,24 @@ public final class CardEngine implements AutoCloseable {
             }
         }
         boolean legacy = chip == UltralightProbe.Chip.LEGACY_LAYOUT;
-        String access = legacy ? "Read only" : ev1Access();
+        CardHardware hardware = legacy ? CardHardware.LEGACY : CardHardware.assess(header, readInspectionConfig());
+        MemoryPolicy.Layout layout = MemoryPolicy.destinationLayout(bytes, CardEngine::validNdef);
+        if (!format.equals("NFC Forum Type 2") && layout != MemoryPolicy.Layout.BLANK)
+            layout = MemoryPolicy.Layout.UNSUPPORTED;
         String model = legacy ? "Legacy-compatible Ultralight layout (read only)" : "MIFARE Ultralight EV1 (MF0UL11)";
         boolean unlocked = header[10] == 0 && header[11] == 0;
-        boolean hardwareWritable = !legacy && unlocked && access.equals("Default") && !format.equals("Unrecognized");
+        boolean hardwareWritable = hardware == CardHardware.WRITABLE;
         boolean emptyNdef = format.equals("NFC Forum Type 2") && MemoryPolicy.logicallyEmptyNdef(bytes);
         String ndef = emptyNdef ? "Logically empty" : blank ? "Blank memory without a recognized empty NDEF"
-                : message != null ? "Supported Yoto link" : "Unknown, unsupported, or malformed";
+                : message != null ? "Supported Yoto link" : layout == MemoryPolicy.Layout.NDEF ? "Valid NDEF"
+                : "Unknown, unsupported, or malformed";
         String residual = emptyNdef ? (MemoryPolicy.residualAfterEmptyNdef(bytes) ? "Present after NDEF terminator" : "None detected")
                 : blank ? "None detected" : "Not assessed for non-empty or unknown content";
         String diagnostics = model + "\nUser capacity: 48 bytes\nFormat: " + format
-                + "\nHardware write checks: " + (hardwareWritable ? "Passed" : "Unavailable or restricted")
-                + "\nStatic locks: " + (unlocked ? "Clear" : "Set") + "\nAccess: " + access
+                + "\nHardware write checks: " + hardware.description
+                + "\nStatic locks: " + (unlocked ? "Clear" : "Set")
                 + "\nNDEF: " + ndef + "\nResidual user data: " + residual;
-        return new Inspection(blank, formattedCleared, legacy, link, message, hardwareWritable, diagnostics);
+        return new Inspection(blank, formattedCleared, legacy, link, message, hardwareWritable, layout, diagnostics);
     }
 
     public static String contentId(byte[] message) {
@@ -159,12 +175,11 @@ public final class CardEngine implements AutoCloseable {
         }
     }
 
-    private String ev1Access() {
+    private byte[] readInspectionConfig() {
         try {
-            byte[] config = read(16);
-            return (config[3] & 255) == 255 && config[4] == 0 ? "Default" : "Restricted or non-default";
-        } catch (IOException ignored) {
-            return "Unavailable";
+            return read(16);
+        } catch (IOException unavailable) {
+            return null;
         }
     }
 
@@ -183,12 +198,10 @@ public final class CardEngine implements AutoCloseable {
         return YotoLink.requireSupported(record.getTnf(), record.getType(), record.getPayload());
     }
 
-    private static boolean canReplace(byte[] memory) {
+    private static boolean validNdef(byte[] message) {
         try {
-            byte[] message = MemoryPolicy.message(memory);
-            validate(message);
-            return Arrays.equals(Payload.pack(message), memory);
-        } catch (IOException | IllegalArgumentException ignored) {
+            return new NdefMessage(message).getRecords().length != 0;
+        } catch (FormatException | IllegalArgumentException malformed) {
             return false;
         }
     }
@@ -199,30 +212,22 @@ public final class CardEngine implements AutoCloseable {
         if (response.length != 1 || (response[0] & 15) != 10) throw new IOException("Card refused a write.");
     }
 
-    public CardWrite.Result writeVerified(byte[] message, boolean protectedSource, boolean allowOverwrite, String verifiedFingerprint,
+    public CardWrite.Result writeVerified(byte[] message, boolean protectedSource, String destinationRecord,
             CardWrite.Permission overwrite, CardWrite.Permission recovery, BooleanSupplier active,
             Consumer<CardWrite.Permission> onSnapshot, Consumer<CardWrite.Permission> beforeMutation) throws IOException {
         chip.requireWritable();
         validate(message);
-        return CardWrite.run(transport(), uid, message, protectedSource, allowOverwrite, overwrite, recovery,
-                active, CardEngine::canReplace, memory -> matchesVerifiedWrite(memory, verifiedFingerprint),
-                GenericCardProvenance.isRecorded(verifiedFingerprint), onSnapshot, beforeMutation);
+        return CardWrite.run(transport(), uid, message, protectedSource, GenericCardProvenance.isRecorded(destinationRecord),
+                overwrite, recovery, active, CardEngine::validNdef, onSnapshot, beforeMutation);
     }
 
     public CardMaintenance.Result maintain(CardMaintenance.Operation operation, boolean protectedSource,
-            String verifiedFingerprint, CardMaintenance.Permission permission, CardMaintenance.Permission recovery,
+            String destinationRecord, CardMaintenance.Permission permission, CardMaintenance.Permission recovery,
             BooleanSupplier active, Consumer<CardMaintenance.Permission> onSnapshot,
             Consumer<CardMaintenance.Permission> beforeMutation) throws IOException {
         chip.requireWritable();
         return CardMaintenance.run(transport(), uid, operation, protectedSource, permission, recovery, active,
-                memory -> matchesVerifiedWrite(memory, verifiedFingerprint),
-                GenericCardProvenance.isRecorded(verifiedFingerprint), onSnapshot, beforeMutation);
-    }
-
-    private static boolean matchesVerifiedWrite(byte[] memory, String fingerprint) {
-        String verified = GenericCardProvenance.fingerprint(fingerprint);
-        return verified != null && canReplace(memory)
-                && verified.equals(fingerprint(MemoryPolicy.message(memory)));
+                CardEngine::validNdef, GenericCardProvenance.isRecorded(destinationRecord), onSnapshot, beforeMutation);
     }
 
     private CardWrite.Transport transport() {

@@ -39,7 +39,7 @@ public final class CardMaintenanceTest {
         CardMaintenance.Result run(Tag tag, String id, CardMaintenance.Operation operation,
                 boolean protectedSource, boolean recorded, CardMaintenance.Permission accepted) throws IOException {
             return CardMaintenance.run(tag, id, operation, protectedSource, accepted, recovery,
-                () -> true, memory -> recorded && Arrays.equals(memory, LINK), recorded,
+                () -> true, message -> Arrays.equals(message, Payload.candidate("Myo12")), recorded,
                 value -> offer = value, value -> recovery = value);
         }
     }
@@ -109,6 +109,16 @@ public final class CardMaintenanceTest {
         check(CardWrite.run(external, UID, Payload.candidate("NewPlaylist"), false, false, null, null,
                 () -> true, memory -> false, ignored -> {}, ignored -> {}) == CardWrite.Result.VERIFIED);
         check(Arrays.equals(external.content, Payload.pack(Payload.candidate("NewPlaylist"))));
+
+        Tag externalPopulated = new Tag();
+        externalPopulated.formatHeader();
+        System.arraycopy(LINK, 0, externalPopulated.content, 2, 46);
+        Session externalReset = new Session();
+        rejects(() -> externalReset.run(externalPopulated, UID, erase, false, false, null));
+        check(externalReset.run(externalPopulated, UID, erase, true, true, null) == CardMaintenance.Result.CONFIRM);
+        check(externalPopulated.writes == 0);
+        check(externalReset.run(externalPopulated, UID, erase, true, true, externalReset.offer) == CardMaintenance.Result.VERIFIED);
+        check(MemoryPolicy.blank(externalPopulated.content));
 
         Tag unknown = new Tag();
         unknown.formatHeader();

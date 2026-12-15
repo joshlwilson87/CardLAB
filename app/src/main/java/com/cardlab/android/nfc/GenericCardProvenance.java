@@ -6,12 +6,6 @@ import java.util.Arrays;
 /** A record created under a card UID after a verified destination write or reset. */
 public final class GenericCardProvenance {
     public static final String VERIFIED_EMPTY = "verified-empty-v1";
-    static String protectedMessage(boolean recordedDestination) {
-        if (recordedDestination)
-            return "CardLAB protects this donor. Its current contents do not match a verified write or a compatible cleared card. Use a different generic destination.";
-        return "CardLAB protects this donor. This installation has no verified destination record for it. Use a different generic destination.";
-    }
-
     private static final String WRITE_PREFIX = "verified-write-v1:";
 
     public static String fingerprint(String entry) {

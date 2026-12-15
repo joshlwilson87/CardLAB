@@ -51,11 +51,11 @@ public final class CardWriteTest {
         private final AtomicReference<CardWrite.Permission> offer = new AtomicReference<>();
         private final AtomicReference<CardWrite.Permission> retry = new AtomicReference<>();
 
-        CardWrite.Result run(FakeTag tag, String uid, byte[] payload, boolean donor,
+        CardWrite.Result run(FakeTag tag, String uid, byte[] payload, boolean recordedDestination,
                              boolean protectedSource, CardWrite.Permission accepted, BooleanSupplier active)
                 throws IOException {
-            return CardWrite.run(tag, uid, payload, protectedSource, donor, accepted, retry.get(), active,
-                    memory -> Arrays.equals(memory, Payload.pack(OTHER)), offer::set, retry::set);
+            return CardWrite.run(tag, uid, payload, protectedSource, recordedDestination, accepted, retry.get(), active,
+                    message -> Arrays.equals(message, OTHER) || Arrays.equals(message, MESSAGE), offer::set, retry::set);
         }
 
         CardWrite.Result run(FakeTag tag) throws IOException {
@@ -100,25 +100,26 @@ public final class CardWriteTest {
         cleared.memory = Payload.pack(new byte[]{(byte) 0xd8, 0, 0, 0});
         cleared.memory[10] = 7;
         Session reuse = new Session();
-        require(reuse.run(cleared, UID, MESSAGE, false, false, null, () -> true)
+        rejects(() -> reuse.run(cleared, UID, MESSAGE, false, false, null, () -> true));
+        require(reuse.run(cleared, UID, MESSAGE, true, false, null, () -> true)
                 == CardWrite.Result.CONFIRM_OVERWRITE);
         CardWrite.Permission reuseApproved = reuse.offer.get();
         require(reuseApproved.isClearedNdef() && cleared.writes == 0);
-        require(reuse.run(cleared, "TWO", MESSAGE, false, false, reuseApproved, () -> true)
+        require(reuse.run(cleared, "TWO", MESSAGE, true, false, reuseApproved, () -> true)
                 == CardWrite.Result.CONFIRM_OVERWRITE);
-        require(reuse.run(cleared, UID, OTHER, false, false, reuseApproved, () -> true)
+        require(reuse.run(cleared, UID, OTHER, true, false, reuseApproved, () -> true)
                 == CardWrite.Result.CONFIRM_OVERWRITE);
         cleared.memory[10] = 6;
-        require(reuse.run(cleared, UID, MESSAGE, false, false, reuseApproved, () -> true)
+        require(reuse.run(cleared, UID, MESSAGE, true, false, reuseApproved, () -> true)
                 == CardWrite.Result.CONFIRM_OVERWRITE);
         rejects(() -> reuse.run(cleared, UID, MESSAGE, false, true, reuseApproved, () -> true));
         require(cleared.writes == 0);
         cleared.memory[6] = 0; // Remove the terminator, leaving ambiguity about the remaining bytes.
-        rejects(() -> reuse.run(cleared, UID, MESSAGE, false, false, null, () -> true));
+        rejects(() -> reuse.run(cleared, UID, MESSAGE, true, false, null, () -> true));
         require(cleared.writes == 0);
         cleared.memory[6] = (byte) 0xfe;
         cleared.memory[10] = 7;
-        require(reuse.run(cleared, UID, MESSAGE, false, false, reuseApproved, () -> true)
+        require(reuse.run(cleared, UID, MESSAGE, true, false, reuseApproved, () -> true)
                 == CardWrite.Result.VERIFIED);
         require(cleared.writes == 13 && Arrays.equals(cleared.memory, Payload.pack(MESSAGE)));
 
@@ -141,51 +142,65 @@ public final class CardWriteTest {
         rejects(() -> new Session().run(password));
         require(password.writes == 0);
         FakeTag source = new FakeTag();
-        rejects(() -> new Session().run(source, UID, MESSAGE, true, true, null, () -> true));
+        rejects(() -> new Session().run(source, UID, MESSAGE, false, true, null, () -> true));
         require(source.writes == 0);
 
-        FakeTag knownDonor = new FakeTag();
-        knownDonor.memory = Payload.pack(OTHER);
-        System.arraycopy(TagMemory.CC, 0, knownDonor.header, 12, 4);
-        AtomicReference<CardWrite.Permission> knownOffer = new AtomicReference<>();
-        require(CardWrite.run(knownDonor, UID, MESSAGE, true, false, null, null, () -> true,
-                memory -> Arrays.equals(memory, Payload.pack(OTHER)), memory -> Arrays.equals(memory, Payload.pack(OTHER)), true,
-                knownOffer::set, ignored -> {}) == CardWrite.Result.CONFIRM_OVERWRITE);
-        require(knownDonor.writes == 0);
-        rejects(() -> CardWrite.run(knownDonor, UID, MESSAGE, true, false, knownOffer.get(), null, () -> true,
-                memory -> true, memory -> false, false, ignored -> {}, ignored -> {}));
-        require(knownDonor.writes == 0);
-        require(CardWrite.run(knownDonor, UID, MESSAGE, true, false, knownOffer.get(), null, () -> true,
-                memory -> Arrays.equals(memory, Payload.pack(OTHER)), memory -> Arrays.equals(memory, Payload.pack(OTHER)), true,
-                ignored -> {}, ignored -> {}) == CardWrite.Result.VERIFIED);
+        // Brushy: recognizable personal content plus the donor flag still cannot establish a destination.
+        FakeTag brushy = new FakeTag();
+        brushy.memory = Payload.pack(OTHER);
+        System.arraycopy(TagMemory.CC, 0, brushy.header, 12, 4);
+        Session reuseBrushy = new Session();
+        rejects(() -> reuseBrushy.run(brushy, UID, MESSAGE, false, true, null, () -> true));
+        require(brushy.writes == 0 && reuseBrushy.offer.get() == null);
 
-        // NFC Tools replaces the NDEF record with a TNF_EMPTY record; it may leave tail bytes.
+        // Dad Bible: use UID-bound legacy provenance even when NFC Tools made a different NDEF image.
+        boolean legacyRecord = GenericCardProvenance.isRecorded("a".repeat(64));
+        FakeTag external = new FakeTag();
+        System.arraycopy(TagMemory.CC, 0, external.header, 12, 4);
+        byte[] externalNdef = Payload.pack(OTHER);
+        System.arraycopy(externalNdef, 0, external.memory, 2, 46);
+        Session repeat = new Session();
+        rejects(() -> repeat.run(external, UID, MESSAGE, false, false, null, () -> true));
+        require(repeat.run(external, UID, MESSAGE, legacyRecord, true, null, () -> true)
+                == CardWrite.Result.CONFIRM_OVERWRITE);
+        require(external.writes == 0);
+        CardWrite.Permission previousImage = repeat.offer.get();
+        external.memory[1] = 2; // Memory Control TLV before NDEF must never be overwritten.
+        rejects(() -> repeat.run(external, UID, MESSAGE, legacyRecord, true, previousImage, () -> true));
+        external.memory[1] = 0;
+        require(repeat.run(external, UID, MESSAGE, legacyRecord, true, previousImage, () -> true)
+                == CardWrite.Result.VERIFIED);
+        require(Arrays.equals(external.memory, Payload.pack(MESSAGE)));
+        Session secondUse = new Session();
+        require(secondUse.run(external, UID, OTHER, true, true, null, () -> true)
+                == CardWrite.Result.CONFIRM_OVERWRITE);
+        require(secondUse.run(external, UID, OTHER, true, true, secondUse.offer.get(), () -> true)
+                == CardWrite.Result.VERIFIED);
+        require(Arrays.equals(external.memory, Payload.pack(OTHER)));
+
+        // NFC Tools can leave tail bytes behind its empty NDEF terminator.
         for (boolean residualData : new boolean[]{false, true}) {
             FakeTag externallyCleared = new FakeTag();
             System.arraycopy(TagMemory.CC, 0, externallyCleared.header, 12, 4);
             externallyCleared.memory = Payload.pack(new byte[]{(byte) 0xd0, 0, 0});
             if (residualData) externallyCleared.memory[34] = 42;
-            AtomicReference<CardWrite.Permission> clearedOffer = new AtomicReference<>();
-            rejects(() -> CardWrite.run(externallyCleared, UID, MESSAGE, true, false, null, null, () -> true,
-                    memory -> false, memory -> false, false, clearedOffer::set, ignored -> {}));
-            require(externallyCleared.writes == 0 && clearedOffer.get() == null);
-            require(CardWrite.run(externallyCleared, UID, MESSAGE, true, false, null, null, () -> true,
-                    memory -> false, memory -> false, true, clearedOffer::set, ignored -> {})
+            Session clear = new Session();
+            rejects(() -> clear.run(externallyCleared, UID, MESSAGE, false, true, null, () -> true));
+            require(externallyCleared.writes == 0 && clear.offer.get() == null);
+            require(clear.run(externallyCleared, UID, MESSAGE, true, true, null, () -> true)
                     == CardWrite.Result.CONFIRM_OVERWRITE);
-            CardWrite.Permission allowed = clearedOffer.get();
+            CardWrite.Permission allowed = clear.offer.get();
             require(allowed.isClearedNdef() && externallyCleared.writes == 0);
             externallyCleared.header[10] = 1;
-            rejects(() -> CardWrite.run(externallyCleared, UID, MESSAGE, true, false, allowed, null, () -> true,
-                    memory -> false, memory -> false, true, clearedOffer::set, ignored -> {}));
+            rejects(() -> clear.run(externallyCleared, UID, MESSAGE, true, true, allowed, () -> true));
             externallyCleared.header[10] = 0;
             byte[] approved = externallyCleared.memory;
-            externallyCleared.memory = Payload.pack(OTHER); // A third-party rewrite remains protected.
-            rejects(() -> CardWrite.run(externallyCleared, UID, MESSAGE, true, false, allowed, null, () -> true,
-                    memory -> true, memory -> false, true, clearedOffer::set, ignored -> {}));
+            externallyCleared.memory = Payload.pack(OTHER);
+            require(clear.run(externallyCleared, UID, MESSAGE, true, true, allowed, () -> true)
+                    == CardWrite.Result.CONFIRM_OVERWRITE);
             require(externallyCleared.writes == 0);
             externallyCleared.memory = approved;
-            require(CardWrite.run(externallyCleared, UID, MESSAGE, true, false, allowed, null, () -> true,
-                    memory -> false, memory -> false, true, clearedOffer::set, ignored -> {}) == CardWrite.Result.VERIFIED);
+            require(clear.run(externallyCleared, UID, MESSAGE, true, true, allowed, () -> true) == CardWrite.Result.VERIFIED);
             require(Arrays.equals(externallyCleared.memory, Payload.pack(MESSAGE)));
         }
         byte[] emptyTail = Payload.pack(new byte[]{(byte) 0xd0, 0, 0});
@@ -210,7 +225,9 @@ public final class CardWriteTest {
                 == CardWrite.Result.CONFIRM_OVERWRITE);
         require(overwrite.writes == 0);
         overwrite.memory[47] = 1;
-        rejects(() -> session.run(overwrite, UID, MESSAGE, true, false, accepted, () -> true));
+        require(session.run(overwrite, UID, MESSAGE, true, false, accepted, () -> true)
+                == CardWrite.Result.CONFIRM_OVERWRITE);
+        require(overwrite.writes == 0);
         overwrite.memory[47] = 0;
         require(session.run(overwrite, UID, MESSAGE, true, false, accepted, () -> true) == CardWrite.Result.VERIFIED);
         require(overwrite.writes == 13);

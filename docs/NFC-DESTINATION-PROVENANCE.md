@@ -9,3 +9,14 @@ A confirmed write synchronously saves an encrypted recovery snapshot before it c
 To investigate a particular card, open **Read a card → Technical details**. Check the hardware write checks, donor flag, destination evidence, NDEF state and residual user data independently. A previously verified compatible generic card with a valid empty NDEF can be reused with the existing confirmation. An externally erased, donor-protected card with no UID-bound destination record or verified receipt remains protected. Delete neither app data nor write history during diagnosis.
 
 Physical acceptance should cover a previously verified card erased by NFC Tools, the same operation with no saved destination record, a known genuine donor, loss of contact during a write followed by an app restart, and repeated reads of empty NDEF with and without residual bytes. Automated transport tests cannot establish the status of a physical card.
+
+## Reusing previously verified cards
+
+Reset and both writing workflows use the same destination rule. A blank unprotected card can be written after the hardware checks pass. Replacing a populated NDEF message or clearing residual bytes requires a prior verified UID-bound destination record and confirmation of the scanned UID, capability container and memory. An exact payload fingerprint is still useful to describe what is on the card. A different payload or a different NDEF encoding no longer invalidates the card's destination record.
+
+The writable layout allows a single valid NDEF TLV, optional NULL padding and an optional terminator. Control TLVs, additional active TLVs, malformed messages and nonstandard capability containers remain outside the write policy. CardLAB still reads recognizable content on a card that it cannot safely modify. A donor used in the current copy session cannot be its destination.
+
+- **Brushy:** The reported donor flag and missing UID-bound record mean CardLAB still protects this card. Recognizing an externally written personal MYO link and an MF0UL11 chip does not establish destination provenance. A surviving verified record or receipt for Brushy's UID would change that assessment. The report alone does not establish that either still exists on the phone.
+- **Dad Bible:** If Technical details shows a verified destination record, an externally changed but supported NDEF message can now be reset or reassigned directly after confirmation. If the record is missing or the user-memory layout contains control TLVs or malformed data, the card stays unchanged. The exact card and its layout still need a physical scan.
+
+Physical acceptance should check both cards, direct reassignment twice on a recorded generic, an NFC Tools rewrite with safe padding, a locked tag, the current donor being presented as destination, and interruption followed by recovery with the same card and payload.

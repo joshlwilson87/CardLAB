@@ -13,6 +13,8 @@ internal data class ScannedContent(
     val source: String = "NFC record",
     val knownGeneric: Boolean = false,
     val protectedDonor: Boolean = false,
+    val destinationEligible: Boolean = false,
+    val destinationPolicy: String = "",
     val destinationEvidence: String = "",
     val writeRecovery: String? = null
 ) {
@@ -20,6 +22,7 @@ internal data class ScannedContent(
         card.diagnostics,
         "CardLAB donor flag: " + if (protectedDonor) "Present" else "Absent",
         "Destination evidence: $destinationEvidence",
+        "Application policy: $destinationPolicy",
         writeRecovery?.let { "Write recovery: $it" }
     ).joinToString("\n")
 

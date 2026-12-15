@@ -1,6 +1,31 @@
 package com.cardlab.android.nfc;
 import java.util.Arrays;
+import java.util.function.Predicate;
 public final class MemoryPolicy {
+ enum Layout { BLANK, NDEF, CLEARED_WITH_RESIDUAL, UNSUPPORTED }
+
+ /** A single NDEF TLV with optional NULL padding and terminator, wholly within the user area. */
+ static Layout destinationLayout(byte[] bytes, Predicate<byte[]> validNdef) {
+  if (blank(bytes)) return Layout.BLANK;
+  if (terminatedEmptyNdef(bytes)) return Layout.CLEARED_WITH_RESIDUAL;
+  if (bytes.length != 48) return Layout.UNSUPPORTED;
+
+  int start = skipNulls(bytes, 0);
+  if (start + 2 > bytes.length || bytes[start] != 3) return Layout.UNSUPPORTED;
+  int length = bytes[start + 1] & 0xff;
+  int end = start + 2 + length;
+  if (length == 0 || end > bytes.length) return Layout.UNSUPPORTED;
+  int trailing = skipNulls(bytes, end);
+  // Control TLVs, additional messages and proprietary layouts are not safe to rewrite.
+  if (trailing < bytes.length && bytes[trailing] != (byte) 0xfe) return Layout.UNSUPPORTED;
+  return validNdef.test(Arrays.copyOfRange(bytes, start + 2, end)) ? Layout.NDEF : Layout.UNSUPPORTED;
+ }
+
+ private static int skipNulls(byte[] bytes, int start) {
+  while (start < bytes.length && bytes[start] == 0) start++;
+  return start;
+ }
+
  public static byte[] message(byte[] b) {
   if(b.length!=48) throw new IllegalArgumentException("Wrong memory size");
   int p=0; while(p<b.length){int t=b[p++]&255;if(t==0)continue;if(t==254)break;if(p>=b.length)break;int n=b[p++]&255;if(n==255){if(p+2>b.length)break;n=((b[p++]&255)<<8)|(b[p++]&255);}if(p+n>b.length)break;if(t==3&&n>0)return Arrays.copyOfRange(b,p,p+n);p+=n;}
@@ -36,7 +61,7 @@ public final class MemoryPolicy {
  private static int emptyTerminator(byte[] b) {
   int end = emptyNdefEnd(b);
   if (end < 0) return -1;
-  while (end < b.length && b[end] == 0) end++;
+  end = skipNulls(b, end);
   return end < b.length && b[end] == (byte) 0xfe ? end : -1;
  }
 

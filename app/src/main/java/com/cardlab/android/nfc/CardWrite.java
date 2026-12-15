@@ -81,17 +81,8 @@ public final class CardWrite {
     }
 
     static Result run(Transport tag, String uid, byte[] message, boolean protectedSource,
-                      boolean allowOverwrite, Permission overwrite, Permission recovery,
-                      BooleanSupplier active, Predicate<byte[]> canReplace,
-                      java.util.function.Consumer<Permission> onSnapshot,
-                      java.util.function.Consumer<Permission> beforeMutation) throws IOException {
-        return run(tag, uid, message, protectedSource, allowOverwrite, overwrite, recovery,
-                active, canReplace, memory -> false, false, onSnapshot, beforeMutation);
-    }
-
-    static Result run(Transport tag, String uid, byte[] message, boolean protectedSource,
-                      boolean allowOverwrite, Permission overwrite, Permission recovery,
-                      BooleanSupplier active, Predicate<byte[]> canReplace, Predicate<byte[]> verifiedGeneric, boolean recordedDestination,
+                      boolean recordedDestination, Permission overwrite, Permission recovery,
+                      BooleanSupplier active, Predicate<byte[]> validNdef,
                       java.util.function.Consumer<Permission> onSnapshot,
                       java.util.function.Consumer<Permission> beforeMutation) throws IOException {
         requireActive(active);
@@ -99,34 +90,28 @@ public final class CardWrite {
             throw new IOException("Present the same card to recover the interrupted write.");
         }
         byte[] header = tag.read(0);
-        TagMemory.requireWritable(header);
+        CardHardware.assess(header, tag.read(16)).requireWritable();
         byte[] cc = Arrays.copyOfRange(header, 12, 16);
-        byte[] config = tag.read(16);
-        if (config.length != 16 || (config[3] & 255) != 255 || config[4] != 0) {
-            throw new IOException("Password protection or non-default access configuration.");
-        }
         byte[] packed = Payload.pack(message);
         Snapshot current = new Snapshot(cc, tag.memory());
+        if (current.memory.length != 48) throw new IOException("Incomplete user memory.");
         requireActive(active);
-        boolean known = verifiedGeneric.test(current.memory);
-        boolean reuseClearedDonor = protectedSource && recordedDestination && current.isClearedNdef();
-        if (protectedSource && !known && !reuseClearedDonor && recovery == null)
-            throw new IOException(GenericCardProvenance.protectedMessage(recordedDestination));
-        if (current.sameAs(new Snapshot(TagMemory.CC, packed))) return Result.VERIFIED;
-        if (recovery != null && !couldBeInterrupted(recovery.snapshot, current, packed)) {
-            throw new IOException("Card content no longer matches the interrupted write.");
-        }
-        if (recovery == null && (reuseClearedDonor || !MemoryPolicy.blank(current.memory))) {
-            if (!current.isClearedNdef()) {
-                if (!allowOverwrite && !known) throw new IOException("This card needs a blank or previously verified generic destination.");
-                if (!canReplace.test(current.memory)) {
-                    throw new IOException("This card has unrecognized data. Use a blank generic destination.");
-                }
-            }
-            if (overwrite == null || !overwrite.matches(uid, message) || !overwrite.snapshot.sameAs(current)) {
+        if (recovery == null) {
+            MemoryPolicy.Layout layout = MemoryPolicy.destinationLayout(current.memory, validNdef);
+            if (!Arrays.equals(cc, TagMemory.CC) && layout != MemoryPolicy.Layout.BLANK)
+                layout = MemoryPolicy.Layout.UNSUPPORTED;
+            DestinationPolicy decision = DestinationPolicy.assess(layout, protectedSource, recordedDestination);
+            decision.requireEligible();
+            if (current.sameAs(new Snapshot(TagMemory.CC, packed))) return Result.VERIFIED;
+            if (decision == DestinationPolicy.CONFIRM &&
+                    (overwrite == null || !overwrite.matches(uid, message) || !overwrite.snapshot.sameAs(current))) {
                 onSnapshot.accept(new Permission(uid, message, current));
                 return Result.CONFIRM_OVERWRITE;
             }
+        } else {
+            if (current.sameAs(new Snapshot(TagMemory.CC, packed))) return Result.VERIFIED;
+            if (!couldBeInterrupted(recovery.snapshot, current, packed))
+                throw new IOException("Card content no longer matches the interrupted write.");
         }
         requireActive(active);
         beforeMutation.accept(new Permission(uid, message, current));

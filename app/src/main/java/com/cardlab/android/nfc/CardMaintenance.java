@@ -41,21 +41,13 @@ public final class CardMaintenance {
 
     static Result run(CardWrite.Transport tag, String uid, Operation operation,
             boolean protectedSource, Permission permission, Permission recovery, BooleanSupplier active,
-            Predicate<byte[]> verifiedGeneric, boolean recordedDestination, Consumer<Permission> offer, Consumer<Permission> beforeMutation) throws IOException {
+            Predicate<byte[]> validNdef, boolean recordedDestination, Consumer<Permission> offer, Consumer<Permission> beforeMutation) throws IOException {
         CardWrite.requireActive(active);
         byte[] header = tag.read(0);
-        TagMemory.requireWritable(header);
+        CardHardware.assess(header, tag.read(16)).requireWritable();
         byte[] cc = Arrays.copyOfRange(header, 12, 16);
-        byte[] config = tag.read(16);
-        if (config.length != 16 || (config[3] & 255) != 255 || config[4] != 0)
-            throw new IOException("Restricted card configuration.");
         byte[] memory = tag.memory();
         if (memory.length != 48) throw new IOException("Incomplete user memory.");
-        boolean known = verifiedGeneric.test(memory);
-        boolean reusableCleared = operation == Operation.RESET && recordedDestination
-                && GenericCardProvenance.isFormattedCleared(cc, memory);
-        if (protectedSource && !known && !reusableCleared && recovery == null)
-            throw new IOException(GenericCardProvenance.protectedMessage(recordedDestination));
         boolean formatted = Arrays.equals(cc, TagMemory.CC);
         byte[] empty = new byte[48];
         empty[0] = 3; empty[2] = (byte) 0xfe;
@@ -63,11 +55,16 @@ public final class CardMaintenance {
                 || !interrupted(recovery, cc, memory, empty))) {
             throw new IOException("Present the same unchanged card to recover maintenance.");
         }
-        if (recovery == null && operation == Operation.FORMAT && !MemoryPolicy.blank(memory))
-            throw new IOException("Format requires a blank generic card.");
-        if (recovery == null && operation == Operation.RESET && (!formatted ||
-                !(MemoryPolicy.blank(memory) || known || reusableCleared)))
-            throw new IOException("Reset requires a formatted blank card or an exact match to a verified CardLAB write. Unknown or changed data was left untouched.");
+        if (recovery == null) {
+            MemoryPolicy.Layout layout = MemoryPolicy.destinationLayout(memory, validNdef);
+            DestinationPolicy.assess(layout, protectedSource, recordedDestination).requireEligible();
+            if (operation == Operation.FORMAT && layout != MemoryPolicy.Layout.BLANK)
+                throw new IOException("Format requires a blank generic card. Use Reset reusable card for a verified populated destination.");
+            if (operation == Operation.FORMAT && protectedSource && !formatted)
+                throw new IOException("CardLAB protects this donor. Its format could not be verified.");
+            if (operation == Operation.RESET && !formatted)
+                throw new IOException("Reset requires a standard formatted card. Use Format blank card for an unused card.");
+        }
         CardWrite.requireActive(active);
         if (formatted && Arrays.equals(memory, empty) && (permission == null || recovery != null)) {
             return Result.VERIFIED;

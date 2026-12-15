@@ -96,7 +96,7 @@ internal fun ReadCardResult(
         }
         Text(result.source, style = MaterialTheme.typography.bodyMedium)
         if (result.cached) Text("Saved information", style = MaterialTheme.typography.bodySmall)
-        if (result.knownGeneric) Text("Reusable card previously written by CardLAB")
+        if (result.knownGeneric) Text("CardLAB has a verified destination record")
         else if (result.card.legacy) Text("Legacy-compatible card · read only")
         if (lookingUp) {
             Text("Checking Yoto for artwork and tracks…")
@@ -115,7 +115,7 @@ internal fun ReadCardResult(
             OutlinedButton(onClick = onCopy, modifier = Modifier.fillMaxWidth()) { Text("Copy personal content") }
         }
         if (playlist != null) OutlinedButton(onClick = onDesign, modifier = Modifier.fillMaxWidth()) { Text("Design a label") }
-        if (result.card.hardwareWritable && (!result.protectedDonor && result.card.blank || result.knownGeneric)) {
+        if (result.destinationEligible) {
             OutlinedButton(onClick = onWrite, modifier = Modifier.fillMaxWidth()) { Text("Choose new content") }
         }
         TextButton(onClick = { details = !details }) { Text(if (details) "Hide technical details" else "Technical details") }

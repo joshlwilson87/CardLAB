@@ -244,7 +244,8 @@ private fun ConnectedPlaylistScreen(
         jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (owner.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
         PlaylistFlowScreen(owner.workflow, spotify, session, onExit, onOpenJobs, Modifier.weight(1f),
-            draftAccount = owner.account, onSettings = onSettings, creationSource = creationSource,
+            draftAccount = owner.account, onSettings = onSettings,
+            creationSource = creationSource.takeUnless { it == "audio" && (owner.importing || scanningFolder) },
             onCreationSourceHandled = onCreationSourceHandled,
             onStartAudio = { playlistPicker.launch(arrayOf("audio/*")) },
             folderControls = FolderRecordingControls(folderUri != null, scanningFolder, owner.folderStatus,

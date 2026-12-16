@@ -63,7 +63,8 @@ data class StudioDesign(
     val canvaEditUrl: String? = null,
     val gradientEnd: Int? = null, val gradientAngle: Float = 90f,
     val rearStyle: StudioBackground? = null,
-    val rearCanvaId:String?=null, val rearCanvaUrl:String?=null
+    val rearCanvaId:String?=null, val rearCanvaUrl:String?=null,
+    val playlistTitle: String? = null, val playlistArtwork: String? = null
 ) {
     fun style(back:Boolean)=if(back) rearStyle ?: StudioBackground(background,gradientEnd,gradientAngle) else StudioBackground(background,gradientEnd,gradientAngle)
     fun canvaId(back:Boolean)=if(back)rearCanvaId else canvaDesignId
@@ -78,6 +79,7 @@ data class StudioDesign(
             put("width",dimensions.width);put("height",dimensions.height);put("clearance",dimensions.clearance)
             put("cornerRadius",dimensions.cornerRadius);put("bleed",dimensions.bleed)
         })
+        put("playlistTitle",playlistTitle ?: JSONObject.NULL);put("playlistArtwork",playlistArtwork ?: JSONObject.NULL)
         put("layers",JSONArray(layers.map { it.json() }))
         put("backLayers",backLayers?.let { JSONArray(it.map { layer -> layer.json() }) } ?: JSONObject.NULL)
         put("canvaDesignId",canvaDesignId ?: JSONObject.NULL);put("canvaEditUrl",canvaEditUrl ?: JSONObject.NULL)
@@ -92,7 +94,7 @@ data class StudioDesign(
                 CardDimensions(d.getDouble("width"),d.getDouble("height"),d.getDouble("clearance"),
                     d.getDouble("cornerRadius"),d.getDouble("bleed")),o.getInt("background"),
                 layers(o.getJSONArray("layers")),o.optJSONArray("backLayers")?.let{layers(it)},
-                optional("canvaDesignId"),optional("canvaEditUrl"),if(o.isNull("gradientEnd"))null else o.getInt("gradientEnd"),o.optDouble("gradientAngle",90.0).toFloat(),o.optJSONObject("rearStyle")?.let{StudioBackground.read(it)},optional("rearCanvaId"),optional("rearCanvaUrl"))
+                optional("canvaDesignId"),optional("canvaEditUrl"),if(o.isNull("gradientEnd"))null else o.getInt("gradientEnd"),o.optDouble("gradientAngle",90.0).toFloat(),o.optJSONObject("rearStyle")?.let{StudioBackground.read(it)},optional("rearCanvaId"),optional("rearCanvaUrl"),optional("playlistTitle"),optional("playlistArtwork"))
         }
     }
 }
@@ -104,17 +106,22 @@ object StudioTemplates {
             0xff183e38.toInt() to 0xfff5e6bb.toInt(),0xffe99aaf.toInt() to 0xff592a4e.toInt(),
             0xff243256.toInt() to 0xfff6e0a1.toInt())
         val (bg,fg)=palettes[Math.floorMod(style,palettes.size)]
-        if(style==4 && artwork!=null)return StudioDesign(playlistId=playlistId,title=title,background=bg,layers=listOf(
+        val draft = StudioDesign(
+            playlistId = playlistId, title = title, background = bg,
+            playlistTitle = title.takeIf { playlistId != null },
+            playlistArtwork = artwork.takeIf { playlistId != null }
+        )
+        if(style==4 && artwork!=null)return draft.copy(layers=listOf(
             StudioLayer(kind=StudioLayerKind.IMAGE,x=0f,y=0f,width=1f,height=1f,imageRef=artwork),
             StudioLayer(kind=StudioLayerKind.RECTANGLE,x=0f,y=.67f,width=1f,height=.33f,color=0xff24232a.toInt(),opacity=.82f,radius=0f),
             StudioLayer(kind=StudioLayerKind.TEXT,x=.07f,y=.70f,width=.86f,height=.25f,text=title,color=0xffffffff.toInt(),fontSize=.12f)))
-        if(style==5)return StudioDesign(playlistId=playlistId,title=title,background=bg,gradientEnd=0xff243256.toInt(),layers=listOf(
+        if(style==5)return draft.copy(gradientEnd=0xff243256.toInt(),layers=listOf(
             StudioLayer(kind=StudioLayerKind.TEXT,x=.08f,y=.12f,width=.84f,height=.76f,text=title,color=0xffffffff.toInt(),font=StudioFont.BLACK,fontSize=.19f)))
         val layers=mutableListOf<StudioLayer>()
         layers.add(StudioLayer(kind=StudioLayerKind.ELLIPSE,x=-.25f,y=-.18f,width=1.3f,height=.65f,color=fg,opacity=.12f))
         if(artwork!=null) layers.add(StudioLayer(kind=StudioLayerKind.IMAGE,x=.10f,y=.09f,width=.80f,height=.51f,imageRef=artwork))
         layers.add(StudioLayer(kind=StudioLayerKind.TEXT,x=.07f,y=if(artwork==null) .22f else .64f,
             width=.86f,height=if(artwork==null) .55f else .29f,text=title,color=fg,fontSize=.12f))
-        return StudioDesign(playlistId=playlistId,title=title,background=bg,layers=layers)
+        return draft.copy(layers=layers)
     }
 }

@@ -1,0 +1,151 @@
+import {execFileSync} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
+import {digest,opaqueId} from '../security.mjs';
+import {cloudflare} from './cloudflare.mjs';
+import {configure,deploymentConfig} from './configure.mjs';
+
+const name='cardlab-canva';
+const databaseName='cardlab-canva-db';
+const base='https://cardlab-canva.joshlwilson87.workers.dev';
+const vaultKey='CARDLAB_VAULT_KEY';
+const day=86400000;
+const sessionKey=token=>'session:'+digest(token);
+
+function existingSecret(bindings,name){
+  return bindings.some(binding=>binding.name===name&&binding.type==='secret_text');
+}
+
+export async function operations(action,{
+  env,api,wrangler,renderConfig,checkStatus,clock=Date.now,generateVault=()=>randomBytes(32).toString('hex'),
+  report=()=>{}
+}){
+  const deployment=action==='deploy'||action==='deploy-and-provision';
+  const provision=action==='provision'||action==='deploy-and-provision';
+  const revoke=action==='revoke';
+  if(!deployment&&!provision&&!revoke)throw Error('Invalid operator action');
+
+  const owner=env.CARDLAB_OWNER_ID||'cardlab-studio';
+  const bearer=env.CARDLAB_PROFILE_TOKEN;
+  if((provision||revoke)&&!/^[A-Za-z0-9_-]{43}$/.test(bearer??'')){
+    throw Error('Set CARDLAB_PROFILE_TOKEN to the private 43-character Android bearer');
+  }
+  if(provision&&!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid CARDLAB_OWNER_ID');
+  const database=await api.database(databaseName);
+  const query=(sql,params)=>api.query(database,sql,params);
+  const remove=token=>query('DELETE FROM records WHERE key=?',[sessionKey(token)]);
+  async function put(token,record){
+    const rows=await query(
+      'INSERT INTO records(key,value,expires_at) VALUES (?,?,?) ON CONFLICT(key) DO NOTHING RETURNING key',
+      [sessionKey(token),JSON.stringify(record),String(record.expires)]
+    );
+    if(rows.length!==1)throw Error('This profile token is already registered. Use a fresh random bearer.');
+  }
+
+  if(revoke){
+    await remove(bearer);
+    report('Profile revoked.');
+    return;
+  }
+
+  if(deployment){
+    const bindings=await api.bindings(name);
+    const secrets={};
+    for(const key of ['CANVA_CLIENT_ID','CANVA_CLIENT_SECRET']){
+      if(env[key])secrets[key]=env[key];
+      else if(!existingSecret(bindings,key))throw Error('Configure '+key+' in the canva-gateway environment');
+    }
+    const existingHosts=bindings.find(binding=>binding.name==='CANVA_EXPORT_HOSTS');
+    if(existingHosts&&(!['plain_text','secret_text'].includes(existingHosts.type)||
+       (existingHosts.type==='plain_text'&&!existingHosts.text)))throw Error('Check the existing CANVA_EXPORT_HOSTS binding');
+    const hasVault=existingSecret(bindings,vaultKey);
+    if(!hasVault&&bindings.some(binding=>binding.name===vaultKey))throw Error('Store the existing vault key as a Worker secret before deploying');
+
+    await renderConfig(database,{exportHosts:existingHosts?undefined:'export-download.canva.com'});
+    await wrangler('migrate');
+    if(!hasVault){
+      const protectedRows=await query(`SELECT 1 AS present FROM records
+        WHERE key GLOB 'credentials:*' OR key GLOB 'oauth:*' OR key GLOB 'claim:*'
+           OR key GLOB 'exchange:*' LIMIT 1`);
+      if(protectedRows.length)throw Error('Restore the original encrypted vault key on the Worker before deploying');
+      secrets[vaultKey]=generateVault();
+    }
+    await wrangler('deploy',secrets);
+
+    // Use a disposable bearer to verify the public Worker actually reads this D1 database.
+    const token=opaqueId();
+    await put(token,{owner:'_cardlab_deployment_probe',expires:clock()+300000});
+    try{await checkStatus(token);}finally{await remove(token);}
+    report('Worker deployed and verified against the bound D1 database.');
+  }
+
+  if(provision){
+    const now=clock();
+    await put(bearer,{owner,expires:now+day,renewUntil:now+30*day,window:day});
+    // Keep the issued profile if a response was lost. The operator can retry the
+    // connection on the phone or revoke it with the same bearer.
+    await checkStatus(bearer);
+    report('Android profile is active.');
+  }
+}
+
+function runWrangler(account,token){
+  return async (action,secrets={})=>{
+    const args=action==='migrate'?['d1','migrations','apply',databaseName,'--remote']:['deploy'];
+    const dir=await mkdtemp(join(tmpdir(),'cardlab-canva-'));
+    try{
+      if(Object.keys(secrets).length){
+        const secretsFile=join(dir,'secrets.json');
+        await writeFile(secretsFile,JSON.stringify(secrets),{mode:0o600,flag:'wx'});
+        args.push('--secrets-file',secretsFile);
+      }
+      execFileSync(process.execPath,[
+        fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js',import.meta.url)),
+        ...args,'--config',deploymentConfig
+      ],{
+        stdio:'ignore',timeout:300000,
+        env:{
+          PATH:process.env.PATH,HOME:dir,CI:'true',WRANGLER_SEND_METRICS:'false',
+          CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token
+        }
+      });
+    }catch{
+      throw Error(action==='migrate'?'Wrangler could not apply the D1 migrations':'Wrangler could not deploy the Worker. Check permissions and Worker bindings');
+    }finally{await rm(dir,{recursive:true,force:true});}
+  };
+}
+
+async function checkStatus(bearer){
+  for(let attempt=0;attempt<5;attempt++){
+    try{
+      const response=await fetch(base+'/session/status',{
+        headers:{Authorization:'Bearer '+bearer},redirect:'error',signal:AbortSignal.timeout(10000)
+      });
+      if(response.ok){
+        const status=await response.json();
+        if(typeof status.connected==='boolean'&&status.expires>Date.now())return;
+      }else await response.body?.cancel();
+    }catch{
+      // Retry propagation or transport failures without reporting request details.
+    }
+    if(attempt<4)await delay(2000);
+  }
+  throw Error('Authenticated Worker smoke check failed. Check deployment and binding status before retrying.');
+}
+
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+  try{
+    const {CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token}=process.env;
+    const api=cloudflare({account,token});
+    await operations(process.argv[2],{
+      env:process.env,api,wrangler:runWrangler(account,token),renderConfig:configure,checkStatus,report:console.log
+    });
+  }catch(error){
+    console.error(error.message);
+    process.exitCode=1;
+  }
+}

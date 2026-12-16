@@ -49,9 +49,32 @@ internal data class ScannedContent(
     }
 }
 
-internal data class YotoCardMetadata(val playlist: Playlist, val chapters: List<String>)
+internal data class StudioTrackMetadata(val title: String, val artist: String?, val seconds: Long?, val placeholder: Boolean)
+internal data class YotoCardMetadata(val playlist: Playlist, val chapters: List<String>,
+    val tracklist: List<StudioTrackMetadata> = emptyList())
 
-internal fun parseScannedMetadata(body: String, expectedId: String): YotoCardMetadata? {
+internal fun parseTracklist(content: JSONObject?): List<StudioTrackMetadata> {
+    val chapters = content?.optJSONArray("chapters") ?: return emptyList()
+    val result = mutableListOf<StudioTrackMetadata>()
+    fun title(entry: JSONObject?, key: String) =
+        (entry?.opt(key) as? String)?.replace(Regex("[\\r\\n]+"), " ")?.trim()?.takeIf(String::isNotEmpty)
+    for (index in 0 until chapters.length()) {
+        val chapter = chapters.optJSONObject(index)
+        val tracks = chapter?.optJSONArray("tracks")
+        for (position in 0 until (tracks?.length() ?: 0).coerceAtLeast(1)) {
+            val track = tracks?.optJSONObject(position)
+            val single = (tracks?.length() ?: 0) <= 1
+            val name = title(track, "title") ?: if (single) title(chapter, "title") else null
+            val artist = title(track, "artist") ?: title(chapter, "artist")
+            val duration = track?.opt("duration") as? Number ?: if (single) chapter?.opt("duration") as? Number else null
+            result += StudioTrackMetadata(name ?: "Untitled track ${result.size + 1}", artist,
+                duration?.toDouble()?.takeIf { it.isFinite() && it >= 0 }?.toLong(), name == null)
+        }
+    }
+    return result
+}
+
+internal fun parseScannedMetadata(body: String, expectedId: String, includeTracklist: Boolean = false): YotoCardMetadata? {
     val card = JSONObject(body).optJSONObject("card") ?: return null
     if (card.opt("cardId") != expectedId || card.optBoolean("deleted")) return null
     val title = (card.opt("title") as? String)?.trim()?.takeIf(String::isNotEmpty)?.take(250) ?: return null
@@ -68,5 +91,5 @@ internal fun parseScannedMetadata(body: String, expectedId: String): YotoCardMet
         val chapter = chapters?.optJSONObject(chapterIndex)
         (chapter?.opt("title") as? String)?.trim()?.takeIf(String::isNotEmpty)?.take(250)
     }
-    return YotoCardMetadata(Playlist(expectedId, title, artwork, duration), titles)
+    return YotoCardMetadata(Playlist(expectedId, title, artwork, duration), titles, if (includeTracklist) parseTracklist(content) else emptyList())
 }

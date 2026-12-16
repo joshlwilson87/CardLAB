@@ -10,7 +10,12 @@ test('gateway isolates download tickets and hides upstream URLs',async t=>{
   let now=1000,downloads=0;
   const job=opaqueId();
   const server=createServer(handler({sessions:auth,store,clock:()=>now,oauth:{},designs:{
-    async status(owner,id){assert.equal(owner,'a');assert.equal(id,job);return {status:'success',upstreamUrl:'https://example.com/private'};}
+    async status(owner,id){
+      assert.equal(owner,'a');assert.equal(id,job);
+      const downloadId=opaqueId();
+      await store.put('download:'+downloadId,{owner,url:'https://example.com/private',expires:now+300000});
+      return {status:'success',downloadId};
+    }
   },download:async url=>{assert.equal(url,'https://example.com/private');downloads++;return Buffer.from('png');}}));
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.close();});

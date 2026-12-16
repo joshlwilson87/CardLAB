@@ -276,15 +276,16 @@ class YotoClient(context: Context, private val clearArtwork: () -> Unit) {
         }
     }
 
-    internal suspend fun scannedMetadata(id: String): YotoCardMetadata? {
+    internal suspend fun scannedMetadata(id: String, includeTracklist: Boolean = false): YotoCardMetadata? {
         if (!id.matches(Regex("[A-Za-z0-9]{1,46}")) || !connection.value) return null
         suspend fun lookup(credential: Access) = withContext(Dispatchers.IO) {
             val request = Request.Builder().url("https://api.yotoplay.com/content/$id")
                 .header("Authorization", "Bearer ${credential.token}").build()
             http.newCall(request).execute().use { response ->
                 val source = response.body?.source()
-                val metadata = if (response.isSuccessful && source != null && !source.request(512_001)) {
-                    parseScannedMetadata(source.readUtf8(), id)
+                val limit = if (includeTracklist) 8_388_609L else 512_001L
+                val metadata = if (response.isSuccessful && source != null && !source.request(limit)) {
+                    parseScannedMetadata(source.readUtf8(), id, includeTracklist)
                 } else null
                 response.code to metadata
             }

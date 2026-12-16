@@ -76,11 +76,7 @@ object StudioLayerRenderer {
                         StudioAlign.CENTER -> Layout.Alignment.ALIGN_CENTER
                         StudioAlign.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
                     }
-                    fun layout()=StaticLayout.Builder.obtain(layer.text,0,layer.text.length,tp,lw.toInt().coerceAtLeast(1))
-                        .setAlignment(alignment).setIncludePad(false).setEllipsize(TextUtils.TruncateAt.END)
-                        .setMaxLines((lh/tp.textSize).toInt().coerceAtLeast(1)).build()
-                    var text=layout()
-                    while(text.height>lh && tp.textSize>4f){tp.textSize-=.5f;text=layout()}
+                    val text = fitStudioText(layer.text, tp, lw, lh, alignment)
                     canvas.clipRect(rect)
                     canvas.translate(0f,((lh-text.height)/2).coerceAtLeast(0f))
                     text.draw(canvas)
@@ -93,6 +89,19 @@ object StudioLayerRenderer {
             color=Color.BLACK;this.style=Paint.Style.STROKE;strokeWidth=.6f
         })
     }
+}
+
+internal fun fitStudioText(value: String, paint: TextPaint, width: Float, height: Float,
+                           alignment: Layout.Alignment): StaticLayout {
+    fun layout() = StaticLayout.Builder.obtain(value, 0, value.length, paint, width.toInt().coerceAtLeast(1))
+        .setAlignment(alignment).setIncludePad(false).setEllipsize(TextUtils.TruncateAt.END)
+        .setMaxLines((height / paint.textSize).toInt().coerceAtLeast(1)).build()
+    var result = layout()
+    while (result.height > height && paint.textSize > 4f) {
+        paint.textSize -= .5f
+        result = layout()
+    }
+    return result
 }
 
 internal fun StudioFont.androidFamily(): String = when (this) {

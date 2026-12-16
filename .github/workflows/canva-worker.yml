@@ -1,0 +1,80 @@
+name: CardLAB Canva Worker
+
+on:
+  push:
+    branches: [studio/v0.2.3]
+  pull_request:
+    paths:
+      - 'canva-backend/**'
+      - '.github/workflows/canva-worker.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      operation: ${{ steps.authorize.outputs.action }}
+    defaults:
+      run:
+        working-directory: canva-backend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+      - name: Verify explicit operator request
+        id: authorize
+        if: >-
+          github.event_name == 'push' &&
+          github.repository == 'joshlwilson87/CardLAB' &&
+          github.ref == 'refs/heads/studio/v0.2.3' &&
+          github.event.head_commit.message == 'Authorize Canva gateway operation'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: node worker/authorize.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: canva-backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx --no-install wrangler d1 migrations apply cardlab-canva-db --local
+      - run: npx --no-install wrangler deploy --dry-run --outdir "$RUNNER_TEMP/cardlab-canva"
+
+  operate:
+    needs: verify
+    if: needs.verify.outputs.operation != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: canva-gateway
+    concurrency:
+      group: cardlab-canva-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: canva-backend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: canva-backend/package-lock.json
+      - run: npm ci
+      - name: Reject a stale operator request
+        run: |
+          set -euo pipefail
+          head=$(git ls-remote --exit-code origin "$GITHUB_REF" | cut -f1)
+          test "$head" = "$GITHUB_SHA"
+      - name: Run the authorized Canva gateway operation
+        env:
+          CANVA_OPERATION: ${{ needs.verify.outputs.operation }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CANVA_CLIENT_ID: ${{ vars.CANVA_CLIENT_ID }}
+          CANVA_CLIENT_SECRET: ${{ secrets.CANVA_CLIENT_SECRET }}
+          CARDLAB_PROFILE_TOKEN: ${{ secrets.CARDLAB_PROFILE_TOKEN }}
+          CARDLAB_OWNER_ID: ${{ vars.CARDLAB_OWNER_ID }}
+        run: node worker/deploy.mjs "$CANVA_OPERATION"

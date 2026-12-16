@@ -14,6 +14,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
@@ -41,7 +51,9 @@ import androidx.compose.ui.graphics.drawscope.rotate
 
 @Composable
 fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
-    onImport:()->Unit,onSave:(StudioDesign)->Unit,onQueue:(StudioDesign,Boolean)->Unit,onClose:()->Unit) {
+    onImport:()->Unit,onSave:(StudioDesign)->Unit,onClose:()->Unit,
+    snap: Boolean, workspaceActions: @Composable () -> Unit,
+    onDesignInCanva: () -> Unit, onEditInCanva: () -> Unit, onUpdateArtwork: () -> Unit, onGenerateTracklist: () -> Unit = {}) {
     var editingText by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -64,8 +76,7 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     DisposableEffect(state) { onDispose { state.endGesture() } }
     androidx.activity.compose.BackHandler(textLayer != null) { finishText() }
     var decorations by remember{mutableStateOf(false)}
-    var snap by remember{mutableStateOf(true)}
-    var panel by remember{mutableStateOf("Layers")}
+    var panel by rememberSaveable { mutableStateOf<String?>(null) }
     val design=state.design
     val artworkColors=remember(design.layers,design.backLayers,images.toMap()){
         val refs=(design.layers+design.backLayers.orEmpty()).mapNotNull{it.imageRef}.distinct()
@@ -81,26 +92,38 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         counts.entries.sortedByDescending{it.value}.take(8).map{it.key}
     }
     BoxWithConstraints(Modifier.fillMaxSize().imePadding().padding(8.dp)) {
-    val availableHeight = maxHeight
-    Column(Modifier.fillMaxSize(),
-        verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            TextButton(onClick=onClose){Text("Back")}
-            if (textLayer != null) TextButton(onClick=::finishText){Text("Done editing")}
-            TextButton(onClick={onSave(state.design)}){Text("Save")}
+    val toolsHeight = (maxHeight * .29f).coerceIn(56.dp, 212.dp)
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            StudioAction("Back", Icons.AutoMirrored.Outlined.ArrowBack, onClick = onClose)
+            Text(design.title, Modifier.weight(1f).padding(horizontal = 8.dp),
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            StudioAction("Save", Icons.Outlined.Check, onClick = { finishText(); onSave(state.design) })
         }
-        if (textLayer == null) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            FilterChip(selected=!state.back,onClick={finishText();state.side(false)},label={Text("Front")})
-            FilterChip(selected=state.back,onClick={finishText();state.side(true)},label={Text("Rear")})
-            OutlinedButton(enabled=state.canUndo,onClick={finishText();state.undo()}){Text("Undo")}
-            OutlinedButton(enabled=state.canRedo,onClick={finishText();state.redo()}){Text("Redo")}
+        if (textLayer == null) {
+            workspaceActions()
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = !state.back, onClick = { state.side(false) }, label = { Text("Front") })
+                FilterChip(selected = state.back, onClick = { state.side(true) }, label = { Text("Rear") })
+                IconButton(enabled = state.canUndo, onClick = state::undo) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Undo")
+                }
+                IconButton(enabled = state.canRedo, onClick = state::redo) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Redo")
+                }
+            }
+        } else {
+            TextButton(onClick = ::finishText) { Text("Done editing text") }
         }
         val density = LocalDensity.current
         val ratio = (design.dimensions.printWidth / design.dimensions.printHeight).toFloat()
-        val canvasHeight = if (textLayer != null) (availableHeight - 72.dp).coerceAtLeast(24.dp) else (availableHeight * .48f).coerceAtMost((availableHeight - 145.dp).coerceAtLeast(24.dp))
-        val canvasWidth = (canvasHeight * ratio).coerceAtMost(260.dp)
-        Box(Modifier.fillMaxWidth(), contentAlignment=androidx.compose.ui.Alignment.Center) {
-          BoxWithConstraints(Modifier.widthIn(max=canvasWidth).fillMaxWidth().aspectRatio(ratio)
+        BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow),
+            contentAlignment = Alignment.Center
+        ) {
+          val width = minOf(maxWidth, maxHeight * ratio)
+          if (width > 0.dp) BoxWithConstraints(Modifier.size(width, width / ratio)
               .clipToBounds().background(Color.White)) {
             Canvas(Modifier.matchParentSize()
                 .pointerInput(state,state.back,snap,editingText) {
@@ -200,9 +223,34 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         if (textLayer != null) {
             return@Column
         }
+        if (state.back) {
+            OutlinedButton(onClick = onGenerateTracklist, modifier = Modifier.fillMaxWidth()) {
+                Text("Generate tracklist")
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (design.canvaId(state.back) == null) {
+                StudioAction("Design in Canva", Icons.Outlined.Edit, onClick = onDesignInCanva)
+            } else {
+                StudioAction("Edit in Canva", Icons.Outlined.Edit, onClick = onEditInCanva)
+                StudioAction("Update artwork", Icons.Outlined.Refresh, onClick = onUpdateArtwork)
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Add", "Layers", "Style", "Background").forEach { tab ->
+                if (tab != "Style" || state.selected != null || panel == "Style") {
+                    FilterChip(selected = panel == tab, onClick = { panel = if (panel == tab) null else tab },
+                        label = { Text(tab) })
+                }
+            }
+        }
+        if (panel != null) {
         HorizontalDivider()
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Text("Tap to select; double tap text to edit. Drag, pinch or twist to transform.",style=MaterialTheme.typography.bodySmall)
+        Column(Modifier.fillMaxWidth().heightIn(max = toolsHeight).verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (panel == "Add") {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
             OutlinedButton(modifier=Modifier.weight(1f),onClick={state.add(StudioLayerKind.TEXT);panel="Style";editText(state.selectedId)}){Text("+ Text")}
             OutlinedButton(modifier=Modifier.weight(1f),onClick=onImport){Text("+ Image")}
@@ -220,9 +268,6 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
                 }
             }
         },confirmButton={TextButton(onClick={decorations=false}){Text("Cancel")}})
-        FilterChip(selected=snap,onClick={snap=!snap},label={Text("Snap to edges and centre")})
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            listOf("Layers","Style","Background").forEach{tab->FilterChip(selected=panel==tab,onClick={panel=tab},label={Text(tab)})}
         }
         if(panel=="Layers"){
         Text("Layers",style=MaterialTheme.typography.titleMedium)
@@ -288,11 +333,20 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             StudioSlider("Gradient direction",style.angle,0f..360f){v->state.background{it.copy(angle=v)}}
         }
         }
-        Button(onClick={onQueue(state.design,state.back)},modifier=Modifier.fillMaxWidth()){Text("Add this side to print queue")}
+        }
         }
     }
     }
 }
+@Composable
+internal fun StudioAction(label: String, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true) {
+    OutlinedButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(label, maxLines = 1)
+    }
+}
+
 @Composable private fun StudioSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,change:(Float)->Unit){
     Text(label,style=MaterialTheme.typography.bodySmall)
     Slider(value=value.coerceIn(range.start,range.endInclusive),onValueChange=change,valueRange=range)

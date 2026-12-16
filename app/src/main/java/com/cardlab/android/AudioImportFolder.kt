@@ -71,8 +71,7 @@ internal class AudioImportFolder(private val context: Context, account: String) 
                 check(++inspected <= 2000) { "Choose a smaller audio folder." }
                 val mime = cursor.getString(1).orEmpty()
                 val name = cursor.getString(2).orEmpty().lowercase(java.util.Locale.ROOT)
-                if (mime.startsWith("audio/") || (mime != DocumentsContract.Document.MIME_TYPE_DIR &&
-                    name.substringAfterLast('.') in setOf("mp3","m4a","aac","wav","flac","ogg","opus","webm"))) {
+                if (isCleanupAudio(mime, name)) {
                     val uri = DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0))
                     val size = if (sizeColumn < 0 || cursor.isNull(sizeColumn)) null else cursor.getLong(sizeColumn).takeIf { it >= 0 }
                     val modified = if (modifiedColumn < 0 || cursor.isNull(modifiedColumn)) null else cursor.getLong(modifiedColumn).takeIf { it > 0 }

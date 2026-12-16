@@ -436,7 +436,6 @@ fun StudioCanvaDialog(
                 if (exportJobId != null) TextButton(enabled=ready,onClick={run{saveCheckpoint(null);message="Ready to start a fresh export."}}){Text("Discard export checkpoint")}
                 TextButton(enabled = !busy, onClick = { confirmUnlink = true }) { Text("Unlink Canva design") }
             }
-            }
             Text("Manual Canva workflow")
             Text("Create a custom design: ${pixels.width} × ${pixels.height} px. Export one page as PNG, including the cutting allowance.")
             OutlinedButton(enabled=!busy,onClick={

@@ -41,6 +41,31 @@ internal class YotoPlaylistEditDraft(card: JSONObject) {
         chapter.getJSONArray("tracks").getJSONObject(0).put("title", title)
     }
 
+    fun append(track: CloudTrack) {
+        val chapter = YotoAudioPayload.create(title, listOf(track))
+            .getJSONObject("content").getJSONArray("chapters").getJSONObject(0)
+        val used = chapters.map { it.getString("key") }.toSet()
+        var n = 1
+        while (n.toString().padStart(2, '0') in used) n++
+        val key = n.toString().padStart(2, '0')
+        chapter.put("key", key).put("overlayLabel", (size + 1).toString())
+        chapter.getJSONArray("tracks").getJSONObject(0)
+            .put("key", key).put("overlayLabel", (size + 1).toString())
+        chapters.add(chapter)
+    }
+
+    fun replaceAudio(index: Int, audio: CloudAudioReceipt) {
+        val item = YotoTranscodedAudio.fromReceipt(audio)
+        requireMyoReadyAudio(listOf(item))
+        val chapter = chapters[index]
+        val track = chapter.getJSONArray("tracks").getJSONObject(0)
+        track.put("trackUrl", "yoto:#${item.hash}")
+            .put("duration", item.duration).put("fileSize", item.bytes)
+            .put("format", item.format).put("channels", item.channels ?: JSONObject.NULL)
+        track.put("uid", "")
+        chapter.put("duration", item.duration).put("fileSize", item.bytes)
+    }
+
     /** Build an update for the original card, without mutating the draft. */
     fun savePayload(): JSONObject {
         requireMyoShape(title, size)

@@ -21,6 +21,71 @@ class AudioProcessingEngine(
 ) {
     private val mutex = Mutex()
 
+    /** Prepare an approved edit selection without creating or updating cloud content.
+     * Uses an isolated temporary directory; no persistent publication job is created.
+     */
+    internal suspend fun prepareSelection(
+        collection: AudioCollection,
+        accountKey: String,
+        progress: (AudioProgress) -> Unit = {}
+    ): List<CloudTrack> = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            require(accountKey.isNotBlank())
+            requireMyoShape(collection.title, collection.items.size)
+            val gateway = gatewayForAccount(accountKey)
+            val root = workingRoot.canonicalFile
+            check(root.isDirectory || root.mkdirs())
+            val directory = java.nio.file.Files.createTempDirectory(root.toPath(), "edit-").toFile()
+            val receipts = mutableMapOf<Pair<AudioOrigin, String>, CloudAudioReceipt>()
+            val tracks = mutableListOf<CloudTrack>()
+            try {
+                for ((index, item) in collection.items.withIndex()) {
+                    coroutineContext.ensureActive()
+                    val sourceKey = item.source.origin to item.source.reference
+                    fun report(stage: AudioStage, fraction: Double? = null) =
+                        progress(AudioProgress(stage, tracks.size, collection.items.size, fraction))
+                    val ready = receipts[sourceKey] ?: run {
+                        val input = File(directory, "source-$index")
+                        val output = File(directory, "prepared-$index")
+                        val provider = providers.firstOrNull { it.supports(item.source) }
+                            ?: error("No authorised audio provider for this track.")
+                        report(AudioStage.ACQUIRING)
+                        provider.acquireForAccount(accountKey, item.source, input) { bytes, total ->
+                            report(AudioStage.ACQUIRING, total?.takeIf { it > 0 }?.let {
+                                (bytes.toDouble() / it).coerceIn(0.0, 1.0)
+                            })
+                        }
+                        coroutineContext.ensureActive()
+                        report(AudioStage.PREPARING)
+                        val inspected = preparation.inspect(input)
+                        if (inspected.durationMs != null && inspected.durationMs > MYO_TRACK_SECONDS * 1000)
+                            throw MyoLimitFailure(MyoLimit.TRACK_DURATION)
+                        val prepared = preparation.prepare(input, output).canonicalFile
+                        check(prepared == input.canonicalFile || prepared == output.canonicalFile)
+                        check(prepared.isFile && prepared.length() > 0)
+                        if (prepared.length() > MYO_TRACK_BYTES) throw MyoLimitFailure(MyoLimit.TRACK_SIZE)
+                        report(AudioStage.UPLOADING)
+                        val uploaded = gateway.upload(prepared) { bytes, total ->
+                            report(AudioStage.UPLOADING, total?.takeIf { it > 0 }?.let {
+                                (bytes.toDouble() / it).coerceIn(0.0, 1.0)
+                            })
+                        }
+                        report(AudioStage.TRANSCODING)
+                        gateway.awaitReady(uploaded).also { receipts[sourceKey] = it }
+                    }
+                    tracks.add(CloudTrack(item.occurrence, item.title, ready))
+                }
+                gateway.validatePublication(collection.title, tracks)
+                coroutineContext.ensureActive()
+                tracks.toList()
+            } finally {
+                withContext(NonCancellable) {
+                    check(directory.deleteRecursively()) { "Working audio cleanup failed." }
+                }
+            }
+        }
+    }
+
     suspend fun reconcile(id: String, accountKey: String,
                           progress: (AudioProgress) -> Unit): AudioJob {
         mutex.withLock {

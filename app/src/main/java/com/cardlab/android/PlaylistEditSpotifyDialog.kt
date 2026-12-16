@@ -21,11 +21,11 @@ internal fun PlaylistEditSpotifyDialog(owner: PlaylistAccountSession, complete: 
         spotify.authorizationResult(it.data)
     }
     DisposableEffect(owner, launcher) {
-        spotify.clearSelection()
+        spotify.cancelSelectionRequest()
         owner.launchSpotify = { launcher.launch(it) }
         onDispose {
             owner.launchSpotify = null
-            spotify.clearSelection()
+            spotify.cancelSelectionRequest()
             owner.workflow.stopPreview()
         }
     }

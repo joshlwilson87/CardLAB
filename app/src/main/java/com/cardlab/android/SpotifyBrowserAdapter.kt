@@ -80,7 +80,9 @@ class SpotifyBrowserAdapter(
     override fun loadMore() = Unit
     override fun select(id: String) = run {
         val summary = summaries.firstOrNull { it.id == id } ?: error("Unknown playlist")
-        pending.value = service.importPlaylist(summary)
+        val imported = service.importPlaylist(summary)
+        currentCoroutineContext().ensureActive()
+        pending.value = imported
     }
     /** Host must display unavailable rows and obtain explicit confirmation first. */
     fun acceptImport() {
@@ -92,6 +94,13 @@ class SpotifyBrowserAdapter(
         pending.value = null
     }
     fun rejectImport() { pending.value = null }
+    internal fun cancelSelectionRequest() {
+        task?.cancel()
+        task = null
+        authorizing = false
+        mutable.value = mutable.value.copy(busy = false)
+        clearSelection()
+    }
     override fun clearSelection() { selection.value = null; pending.value = null }
     override fun close() { task?.cancel(); authorizing = false; clearSelection(); service.close() }
 }

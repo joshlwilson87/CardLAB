@@ -19,6 +19,7 @@ internal fun PlaylistEditScreen(
     onCancel: () -> Unit,
     onAdd: () -> Unit,
     onReplace: (Int) -> Unit,
+    onSpotify: (() -> Unit)? = null,
     revision: Int = 0
 ) {
     var changes by remember(draft) { mutableStateOf(0) }
@@ -37,6 +38,9 @@ internal fun PlaylistEditScreen(
             }, enabled = !busy) { Text("Cancel") }
             Button(onClick = onSave, enabled = !busy && saveEnabled && titles.isNotEmpty()) { Text("Save") }
             OutlinedButton(onClick = onAdd, enabled = !busy) { Text("Add audio") }
+        }
+        onSpotify?.let { action ->
+            OutlinedButton(onClick = action, enabled = !busy) { Text("Import from Spotify") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

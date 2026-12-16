@@ -18,18 +18,20 @@ internal class PlaylistEditSession private constructor(
     suspend fun appendLocal(file: File, title: String, progress: (Long, Long?) -> Unit) =
         operations.withLock {
             check(!requiresReload)
-        checkAccount()
+            checkAccount()
             require(title.isNotBlank())
             val ready = gateway.awaitReady(gateway.upload(file, progress))
+            checkAccount()
             draft.append(CloudTrack(draft.size + 1, title.trim(), ready))
         }
 
     suspend fun replaceLocal(index: Int, file: File, progress: (Long, Long?) -> Unit) =
         operations.withLock {
             check(!requiresReload)
-        checkAccount()
+            checkAccount()
             require(index in 0 until draft.size)
             val ready = gateway.awaitReady(gateway.upload(file, progress))
+            checkAccount()
             draft.replaceAudio(index, ready)
         }
 

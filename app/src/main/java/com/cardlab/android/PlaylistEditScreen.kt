@@ -42,6 +42,7 @@ internal fun PlaylistEditScreen(
         onSpotify?.let { action ->
             OutlinedButton(onClick = action, enabled = !busy) { Text("Import from Spotify") }
         }
+        if (!saveEnabled && error == null) Text("Saving is disabled until playlist update testing is complete.", style = MaterialTheme.typography.bodySmall)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {

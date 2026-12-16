@@ -613,7 +613,7 @@ class MainActivity : ComponentActivity() {
   val screens = rememberSaveableStateHolder()
   val processingAccount by client.processingAccount.collectAsState()
   val loginGeneration by client.loginChanges.collectAsState()
-  var editSession by remember(loginGeneration, connected) { mutableStateOf<PlaylistEditSession?>(null) }
+  var editSession by remember(loginGeneration, connected, processingAccount) { mutableStateOf<PlaylistEditSession?>(null) }
   var editedPlaylistId by remember(loginGeneration) { mutableStateOf<String?>(null) }
   var playlistRevision by remember { mutableStateOf(0) }
   val dashboard = page in setOf(Home, CreateHub)

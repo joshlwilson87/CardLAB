@@ -207,7 +207,8 @@ fun PlaylistWorkflowHost(
     creationSource: String? = null,
     onCreationSourceHandled: () -> Unit = {},
     onStartAudio: () -> Unit = {},
-    sourceControls: @Composable () -> Unit = {}
+    sourceControls: @Composable () -> Unit = {},
+    onReviewedTracks: (suspend (PlaylistReview) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     var review by session::review
@@ -403,7 +404,7 @@ fun PlaylistWorkflowHost(
     val draftStore = remember(context.applicationContext, draftAccount) {
         PlaylistDraftStore(context.applicationContext, draftAccount)
     }
-    val persistDrafts = service.persistDrafts || draftAccount != null
+    val persistDrafts = onReviewedTracks == null && (service.persistDrafts || draftAccount != null)
     var draftReady by remember { mutableStateOf(false) }
     LaunchedEffect(draftStore, session) {
         try {
@@ -744,7 +745,7 @@ fun PlaylistWorkflowHost(
             }
             val limit = myoShapeIssue(current.title, current.rows.count { it.decision == ReviewDecision.APPROVED }, allowEmpty = true)
             limit?.let { Text(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            Button(onClick = { confirm = true }, enabled = !busy && current.ready && limit == null, modifier = Modifier.fillMaxWidth()) { Text("Review and create") }
+            Button(onClick = { confirm = true }, enabled = !busy && current.ready && limit == null, modifier = Modifier.fillMaxWidth()) { Text(if (onReviewedTracks == null) "Review and create" else "Add approved tracks") }
         }
     }
     val openUri = androidx.compose.ui.platform.LocalUriHandler.current
@@ -887,13 +888,19 @@ fun PlaylistWorkflowHost(
     if (confirm) {
         val current = review
         if (current != null) AlertDialog(onDismissRequest = { confirm = false },
-            title = { Text("Create ${current.title}?") },
+            title = { Text(if (onReviewedTracks == null) "Create ${current.title}?" else "Add approved tracks?") },
             text = { Text("${current.approvedAudio().size} approved recordings will be submitted for processing. Skipped tracks will not be included.") },
             confirmButton = { TextButton(onClick = {
                 confirm = false
                 runTask {
                     submitting = true
                     try {
+                        if (onReviewedTracks != null) {
+                            progress = "Preparing approved tracks…"
+                            stopPreview()
+                            onReviewedTracks(session.draftWithVideos() ?: current)
+                            return@runTask
+                        }
                         progress = "Submitting playlist…"
                         val proposed = session.submissionFor(current, session.artwork)
                         val durableReview = session.draftWithVideos() ?: current

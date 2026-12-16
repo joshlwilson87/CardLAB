@@ -710,7 +710,7 @@ class MainActivity : ComponentActivity() {
      val gateway = YotoAudioGateway(client.managementTokenSupplier(account), { file ->
       requireNotNull(yotoPreparedAudioMime(preparation.format(file)))
      })
-     val editor = PlaylistEditSession.open(gateway, playlist.id)
+     val editor = PlaylistEditSession.open(gateway, playlist.id, account) { client.processingAccount.value }
      if (navigation == origin && client.processingAccount.value == account) editSession = editor
     }
     LibraryAction.WRITE -> {

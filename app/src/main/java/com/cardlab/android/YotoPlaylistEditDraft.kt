@@ -88,6 +88,12 @@ internal class YotoPlaylistEditDraft(card: JSONObject) {
             duration += seconds
             bytes = Math.addExact(bytes, length)
             chapter.put("duration", seconds).put("fileSize", length)
+            // Update numeric overlays only; preserve custom labels and stable keys.
+            for (entry in listOf(chapter, track)) {
+                if (entry.optString("overlayLabel").matches(Regex("[0-9]+"))) {
+                    entry.put("overlayLabel", (i + 1).toString())
+                }
+            }
         }
         requireMyoReadyAudio(audio)
         require(duration.isFinite())

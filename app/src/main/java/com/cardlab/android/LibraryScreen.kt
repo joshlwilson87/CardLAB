@@ -137,7 +137,7 @@ internal fun LibraryScreen(
                         Box {
                             OverflowButton("Actions for ${playlist.title}") { more = true }
                             DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                                LibraryAction.entries.forEach { action ->
+                                LibraryAction.entries.filter { it != LibraryAction.EDIT || !playlist.podcast }.forEach { action ->
                                     DropdownMenuItem(text = { Text(action.label) }, enabled = !busy, onClick = {
                                         more = false
                                         revealedId = null

@@ -704,13 +704,20 @@ class MainActivity : ComponentActivity() {
    if (busy || !connected || playlists.none { it.id == playlist.id }) return
    when (action) {
     LibraryAction.EDIT -> task {
+     check(!playlist.podcast) { "Podcast playlists cannot be edited as audio tracks." }
      val origin = navigation
      val account = client.resolveProcessingAccount()
      val preparation = AndroidAudioPreparation(AudioCompatibilityPolicy { yotoPreparedAudioMime(it) != null }, NativeAacConverter())
      val gateway = YotoAudioGateway(client.managementTokenSupplier(account), { file ->
       requireNotNull(yotoPreparedAudioMime(preparation.format(file)))
      })
-     val editor = PlaylistEditSession.open(gateway, playlist.id, account) { client.processingAccount.value }
+     val editor = try {
+      PlaylistEditSession.open(gateway, playlist.id, account) { client.processingAccount.value }
+     } catch (_: IllegalArgumentException) {
+      throw IllegalStateException("This playlist uses an unsupported track format. It has not been changed.")
+     } catch (_: org.json.JSONException) {
+      throw IllegalStateException("This playlist uses an unsupported track format. It has not been changed.")
+     }
      if (navigation == origin && client.processingAccount.value == account) editSession = editor
     }
     LibraryAction.WRITE -> {
@@ -867,7 +874,7 @@ class MainActivity : ComponentActivity() {
        val playlist = playlists.firstOrNull { it.id == playlistId } ?: selected
        if (playlist == null) Text("Open a playlist from your library.")
        else {
-        if (belongsToLibrary) OutlinedButton(onClick = { libraryAction(playlist, LibraryAction.EDIT) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Edit playlist") }
+        if (belongsToLibrary && !playlist.podcast) OutlinedButton(onClick = { libraryAction(playlist, LibraryAction.EDIT) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Edit playlist") }
         if (editedPlaylistId == playlist.id && linkedDesigns.isNotEmpty()) {
          Text("Track order or titles may have changed. Refresh any printed tracklist in Studio.", style = MaterialTheme.typography.bodySmall)
          linkedDesigns.forEach { design ->

@@ -108,6 +108,62 @@ internal class YotoAudioGateway(
         }) { "This item is unavailable in your Yoto library." }
     }
 
+    /** Read-only entry point; ownership is checked before exposing editable content. */
+    suspend fun loadEditDraft(id: String): YotoPlaylistEditDraft {
+        requireOwned(id)
+        val card = request(contentUrl(id)).getJSONObject("card")
+        check(card.optString("cardId") == id && !card.optBoolean("deleted"))
+        return YotoPlaylistEditDraft(card)
+    }
+
+    /** Save against the original ID, rejecting stale drafts before publication. */
+    suspend fun saveEditDraft(draft: YotoPlaylistEditDraft) {
+        val payload = draft.savePayload()
+        val id = draft.id
+        requireOwned(id)
+        val current = request(contentUrl(id)).getJSONObject("card")
+        val original = draft.originalCard()
+        check(current.optString("cardId") == id && !current.optBoolean("deleted"))
+        // An earlier save may have succeeded despite a lost response.
+        if (sameEditableContent(current, payload)) return
+        check(sameEditableContent(current, original)) {
+            "Playlist changed on Yoto. Reload it before saving."
+        }
+        var writeFailure: Exception? = null
+        try {
+            val saved = request(contentUrl(), payload).getJSONObject("card")
+            check(saved.optString("cardId") == id) {
+                "Unexpected playlist returned."
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Never automatically repeat a potentially successful POST.
+            writeFailure = failure
+        }
+        repeat(4) { attempt ->
+            try {
+                val verified = request(contentUrl(id)).getJSONObject("card")
+                if (verified.optString("cardId") == id && !verified.optBoolean("deleted") &&
+                    sameEditableContent(verified, payload)) return
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (writeFailure == null) writeFailure = failure
+            }
+            if (attempt < 3) delay(1500)
+        }
+        throw IllegalStateException(
+            "Save could not be confirmed. Reload the playlist before making further changes.",
+            writeFailure
+        )
+    }
+
+    private fun sameEditableContent(a: JSONObject, b: JSONObject): Boolean =
+        a.optString("title") == b.optString("title") &&
+            playlistJsonEqual(a.opt("content"), b.opt("content")) &&
+            playlistJsonEqual(a.opt("metadata"), b.opt("metadata"))
+
     suspend fun rename(id: String, title: String) {
         require(title.isNotBlank() && title == title.trim() && title.length <= MYO_TITLE_MAX)
         requireOwned(id)
@@ -214,4 +270,20 @@ internal class YotoAudioGateway(
             }
         }
     }
+}
+
+/** Object key order is immaterial; array order remains significant. */
+internal fun playlistJsonEqual(a: Any?, b: Any?): Boolean = when {
+    a is JSONObject && b is JSONObject -> {
+        val keys = a.keys().asSequence().toSet()
+        keys == b.keys().asSequence().toSet() &&
+            keys.all { playlistJsonEqual(a.opt(it), b.opt(it)) }
+    }
+    a is org.json.JSONArray && b is org.json.JSONArray ->
+        a.length() == b.length() &&
+            (0 until a.length()).all { playlistJsonEqual(a.opt(it), b.opt(it)) }
+    a is Number && b is Number ->
+        java.math.BigDecimal(a.toString()).compareTo(java.math.BigDecimal(b.toString())) == 0
+    a == null || b == null -> a === b
+    else -> a == b
 }

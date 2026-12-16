@@ -630,6 +630,13 @@ fun PlaylistWorkflowHost(
                     if (session.unavailableProviders.isNotEmpty()) Text(
                         "Unavailable during search: ${session.unavailableProviders.joinToString(", ")}",
                         style = MaterialTheme.typography.bodySmall)
+                    val videoFailures = current.rows.filter { it.decision == ReviewDecision.UNREVIEWED && !it.videoEdited && it.videoLink == null }
+                        .mapNotNull { session.videoResult(it)?.takeIf { result -> result.failed } }
+                    if (videoFailures.isNotEmpty()) {
+                        val notices = videoFailures.map { it.status?.label ?: "Video provider unavailable" }.distinct()
+                        Text(notices.joinToString(". ") + ". Manual video search remains available; check YouTube video search in Settings.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
                 itemsIndexed(current.rows) { index, row ->
@@ -699,7 +706,7 @@ fun PlaylistWorkflowHost(
                                         }
                                     } else {
                                         val diagnostic = if (searchingVideo == row.track.videoKey()) "Searching for video"
-                                            else video?.diagnostic?.takeUnless { row.videoEdited }
+                                            else video?.takeUnless { it.failed && it.suggestions.isEmpty() }?.diagnostic?.takeUnless { row.videoEdited }
                                         diagnostic?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
                                         TextButton(onClick = edit, enabled = !busy) {
                                             Text(if (!video?.suggestions.isNullOrEmpty() && !row.videoEdited)

@@ -8,7 +8,7 @@ import org.json.JSONObject
 data class PublicVideoSuggestion(val url: String, val title: String, val artist: String = "")
 
 enum class VideoLookupStatus(val label: String) {
-    KEY_REQUIRED("YouTube API key required for broader search"),
+    KEY_REQUIRED("Shared YouTube access or personal API key required"),
     KEY_REJECTED("YouTube rejected the API key or API access"),
     QUOTA_EXHAUSTED("YouTube API quota or rate limit reached"),
     UNAVAILABLE("Video provider unavailable"),

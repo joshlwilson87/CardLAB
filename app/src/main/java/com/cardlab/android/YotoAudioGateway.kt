@@ -142,8 +142,8 @@ internal class YotoAudioGateway(
 
     private fun sameEditableContent(a: JSONObject, b: JSONObject): Boolean =
         a.optString("title") == b.optString("title") &&
-            a.optJSONObject("content")?.toString() == b.optJSONObject("content")?.toString() &&
-            a.optJSONObject("metadata")?.toString() == b.optJSONObject("metadata")?.toString()
+            playlistJsonEqual(a.opt("content"), b.opt("content")) &&
+            playlistJsonEqual(a.opt("metadata"), b.opt("metadata"))
 
     suspend fun rename(id: String, title: String) {
         require(title.isNotBlank() && title == title.trim() && title.length <= MYO_TITLE_MAX)
@@ -251,4 +251,20 @@ internal class YotoAudioGateway(
             }
         }
     }
+}
+
+/** Object key order is immaterial; array order remains significant. */
+internal fun playlistJsonEqual(a: Any?, b: Any?): Boolean = when {
+    a is JSONObject && b is JSONObject -> {
+        val keys = a.keys().asSequence().toSet()
+        keys == b.keys().asSequence().toSet() &&
+            keys.all { playlistJsonEqual(a.opt(it), b.opt(it)) }
+    }
+    a is org.json.JSONArray && b is org.json.JSONArray ->
+        a.length() == b.length() &&
+            (0 until a.length()).all { playlistJsonEqual(a.opt(it), b.opt(it)) }
+    a is Number && b is Number ->
+        java.math.BigDecimal(a.toString()).compareTo(java.math.BigDecimal(b.toString())) == 0
+    a == null || b == null -> a === b
+    else -> a == b
 }

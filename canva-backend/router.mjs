@@ -3,9 +3,10 @@ import {CanvaWorkflowError,templateBodyLimit} from './templates.mjs';
 import {digest} from './security.mjs';
 import {isPublicOwner} from './enrollment.mjs';
 import {returnPage} from './returns.mjs';
+import {MetadataError} from './youtube.mjs';
 import {readJson} from './body.mjs';
 
-export function router({sessions,oauth,designs,returns,accounts,publicEnrollment=false,enrollmentLimit=async()=>true,store,download,ownerLimit=async()=>true,clock=Date.now}){
+export function router({sessions,oauth,designs,returns,accounts,publicEnrollment=false,enrollmentLimit=async()=>true,store,download,ownerLimit=async()=>true,clock=Date.now,metadata=null,metadataAllowed=()=>false}){
   async function body(req,limit=16384){
     if(req.headers.get('content-type')?.split(';')[0]!=='application/json')throw Error('Expected JSON');
     return readJson(req,limit);
@@ -39,6 +40,12 @@ export function router({sessions,oauth,designs,returns,accounts,publicEnrollment
       const owner=await sessions.authenticate(req.headers.get('authorization'));
       if(!owner)return json(401,{error:'Authentication required'});
       if(!await ownerLimit(owner))return rateLimited();
+      if(path.startsWith('/metadata/')){
+        if(!metadata||!metadataAllowed(owner))return json(403,{error:'metadata_not_enabled'});
+        if(method==='GET'&&path==='/metadata/youtube/status')return json(200,{enabled:true});
+        if(method==='POST'&&path==='/metadata/youtube/search')return json(200,await metadata.search((await body(req,2048)).query));
+        return json(404,{error:'Not found'});
+      }
       const session=digest(req.headers.get('authorization'));
       const publicOwner=isPublicOwner(owner);
       if(publicOwner&&path.startsWith('/oauth/'))return json(403,{error:'use_enrollment'});
@@ -96,6 +103,10 @@ export function router({sessions,oauth,designs,returns,accounts,publicEnrollment
       }
       return json(404,{error:'Not found'});
     }catch(error){
+      if(error instanceof MetadataError){
+        if(error.status===429)return rateLimited(900,error.code);
+        return json(error.status,{error:error.code});
+      }
       if(error instanceof CanvaWorkflowError){
         if(error.status===429)return rateLimited(1,error.code);
         return json(error.status,{error:error.code});

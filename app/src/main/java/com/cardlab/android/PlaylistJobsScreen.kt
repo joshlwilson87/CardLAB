@@ -45,6 +45,8 @@ interface PlaylistJobsUiSource {
     fun cancel(id: String)
     fun reconcile(id: String) {}
     fun removeHistory(id: String) {}
+    fun automaticCleanupEnabled(): Boolean = false
+    suspend fun automaticCleanup(id: String, activeReferences: Set<String>): String = "Cleanup unavailable."
     suspend fun cleanupCount(id: String, activeReferences: Set<String>): Int? = null
     suspend fun confirmCleanup(id: String, activeReferences: Set<String>): String = "Cleanup unavailable."
 }
@@ -71,13 +73,18 @@ fun PlaylistJobsScreen(
     var cleanupCount by remember { mutableStateOf(0) }
     var deleting by remember { mutableStateOf(false) }
     val cleanupScope = rememberCoroutineScope()
+    var automaticOffer by remember { mutableStateOf(false) }
     LaunchedEffect(cleanup) {
         val id = cleanup ?: return@LaunchedEffect
         cleanupCount = 0
         cleanupMessage = try {
             val count = source.cleanupCount(id, requireNotNull(activeReferences).invoke())
             cleanupCount = count ?: 0
-            if (count == null) "Cleanup unavailable." else "$count source audio files eligible for cleanup. No files have been deleted."
+            if (automaticOffer && cleanupCount > 0 && source.automaticCleanupEnabled()) {
+                deleting = true
+                try { source.automaticCleanup(id, requireNotNull(activeReferences).invoke()) }
+                finally { deleting = false; cleanupCount = 0 }
+            } else if (count == null) "Cleanup unavailable." else "$count source audio files eligible for cleanup. No files have been deleted."
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { "Could not safely check source files." }
     }
@@ -96,6 +103,7 @@ fun PlaylistJobsScreen(
         } ?: return@LaunchedEffect
         offeredCleanup = ArrayList(offeredCleanup + finished.id)
         cleanupMessage = null
+        automaticOffer = source.automaticCleanupEnabled()
         cleanup = finished.id
     }
     var removal by remember { mutableStateOf<String?>(null) }
@@ -145,7 +153,7 @@ fun PlaylistJobsScreen(
                         if (job.canCancel) OutlinedButton(onClick = { cancellation = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Cancel job") }
                         if (!job.canCancel && !job.canReconcile) OutlinedButton(onClick = { removal = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Remove from history") }
                         if (job.canOpenPlaylist) {
-                            if (activeReferences != null && job.phase == PlaylistJobPhase.COMPLETE) OutlinedButton(onClick = { cleanupMessage = null; cleanup = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Check source audio cleanup") }
+                            if (activeReferences != null && job.phase == PlaylistJobPhase.COMPLETE) OutlinedButton(onClick = { automaticOffer = false; cleanupMessage = null; cleanup = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Check source audio cleanup") }
                             val id = requireNotNull(job.verifiedPlaylistId)
                             Button(onClick = { onWriteCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Open playlist") }
                             OutlinedButton(onClick = { onDesignCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Design a card label") }

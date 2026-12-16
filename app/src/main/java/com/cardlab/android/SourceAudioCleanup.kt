@@ -25,10 +25,10 @@ internal fun audioDocumentKey(reference: String): String {
 }
 
 /** Resolve only an exact direct child of the selected writable folder. */
-private fun writableSourceUri(context: Context, uri: Uri, account: String): Uri {
+private fun writableSourceUri(context: Context, uri: Uri, account: String): Uri? {
     val folder = AudioImportFolder(context, account)
-    val tree = folder.selected() ?: return uri
-    if (!folder.cleanupEnabled() || tree.authority != uri.authority) return uri
+    val tree = folder.selected() ?: return null
+    if (!folder.cleanupEnabled() || tree.authority != uri.authority) return null
     val id = DocumentsContract.getDocumentId(uri)
     val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
     val found = context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
@@ -39,7 +39,7 @@ private fun writableSourceUri(context: Context, uri: Uri, account: String): Uri 
         }
         match
     } == true
-    return if (found) DocumentsContract.buildDocumentUriUsingTree(tree, id) else uri
+    return if (found) DocumentsContract.buildDocumentUriUsingTree(tree, id) else null
 }
 
 internal fun isCleanupAudio(mime: String, name: String): Boolean =
@@ -48,11 +48,12 @@ internal fun isCleanupAudio(mime: String, name: String): Boolean =
             setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "webm"))
 
 /** Delete one explicitly confirmed document only; return a safe diagnostic on failure. */
-internal fun deleteSourceDocument(context: Context, reference: String, account: String): String? {
+internal fun deleteSourceDocument(context: Context, reference: String, account: String, folderOnly: Boolean = false): String? {
     val original = Uri.parse(reference)
     if (!DocumentsContract.isDocumentUri(context, original)) return "not a storage document"
     return try {
         val uri = writableSourceUri(context, original, account)
+            ?: if (folderOnly) return "outside selected folder" else original
         val columns = arrayOf(DocumentsContract.Document.COLUMN_FLAGS, DocumentsContract.Document.COLUMN_MIME_TYPE,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME)
         val failure = context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->

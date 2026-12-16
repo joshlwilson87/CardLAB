@@ -116,6 +116,7 @@ private fun ConnectedPlaylistScreen(
     var folderNotice by remember { mutableStateOf<String?>(null) }
     val scanningFolder = owner.refreshingFolder
     var cleanupEnabled by remember(folder) { mutableStateOf(folder.cleanupEnabled()) }
+    var confirmAutomaticCleanup by remember { mutableStateOf(false) }
     var requestCleanupAccess by remember { mutableStateOf(false) }
     val cleanupFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -207,6 +208,11 @@ private fun ConnectedPlaylistScreen(
                                     } else requestCleanupAccess = true
                                 }
                             )
+                            if (cleanupEnabled) DropdownMenuItem(text = { Text(if (folder.automaticCleanup()) "Disable automatic cleanup" else "Enable automatic cleanup") }, onClick = {
+                                sourceOptions = false
+                                if (folder.automaticCleanup()) { folder.setAutomaticCleanup(false); folderNotice = "Automatic cleanup disabled." }
+                                else confirmAutomaticCleanup = true
+                            })
                             DropdownMenuItem(text = { Text("Forget audio folder") }, onClick = {
                                 sourceOptions = false
                                 try { folder.forget(); folderUri = null; cleanupEnabled = false }
@@ -251,6 +257,15 @@ private fun ConnectedPlaylistScreen(
             folderControls = FolderRecordingControls(folderUri != null, scanningFolder, owner.folderStatus,
                 { folderPicker.launch(folderUri) }, { explicit -> owner.refreshFolder(folder, explicit) }))
     }
+    if (confirmAutomaticCleanup) AlertDialog(onDismissRequest = { confirmAutomaticCleanup = false },
+        title = { Text("Automatically delete uploaded audio?") },
+        text = { Text("After a verified playlist finishes while viewing its progress, eligible original audio files in this download folder will be permanently deleted without another confirmation. Files needed by other drafts or jobs are retained.") },
+        confirmButton = { TextButton(onClick = {
+            confirmAutomaticCleanup = false
+            try { folder.setAutomaticCleanup(true); folderNotice = "Automatic cleanup enabled." }
+            catch (_: Exception) { folderNotice = "Could not enable automatic cleanup." }
+        }) { Text("Enable") } },
+        dismissButton = { TextButton(onClick = { confirmAutomaticCleanup = false }) { Text("Cancel") } })
     if (requestCleanupAccess) AlertDialog(onDismissRequest = { requestCleanupAccess = false },
         title = { Text("Allow source audio cleanup?") },
         text = { Text("Select the same download folder to grant write access. CardLAB only deletes individually confirmed source files from verified jobs. You can disable cleanup access later.") },

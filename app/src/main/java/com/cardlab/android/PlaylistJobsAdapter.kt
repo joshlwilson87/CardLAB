@@ -52,7 +52,13 @@ class PlaylistJobsAdapter(
         return candidates.size
     }
 
-    override suspend fun confirmCleanup(id: String, activeReferences: Set<String>): String {
+    override fun automaticCleanupEnabled(): Boolean = account.value?.let { AudioImportFolder(context, it).automaticCleanup() } == true
+
+    override suspend fun confirmCleanup(id: String, activeReferences: Set<String>): String = performCleanup(id, activeReferences, false)
+
+    override suspend fun automaticCleanup(id: String, activeReferences: Set<String>): String = performCleanup(id, activeReferences, true)
+
+    private suspend fun performCleanup(id: String, activeReferences: Set<String>, automatic: Boolean): String {
         val selected = cleanupSelection
         cleanupSelection = null
         check(selected != null && selected.id == id && selected.accountKey == account.value) {
@@ -62,7 +68,8 @@ class PlaylistJobsAdapter(
         val result = manager.deleteConfirmedSources(id, selected.accountKey, selected.references, {
             savedDraftAudioReferences(context) + activeReferences
         }) { reference ->
-            val failure = deleteSourceDocument(context, reference, selected.accountKey)
+            val failure = if (automatic && !AudioImportFolder(context, selected.accountKey).automaticCleanup()) "automatic cleanup disabled"
+                else deleteSourceDocument(context, reference, selected.accountKey, folderOnly = automatic)
             if (failure != null) failures[failure] = (failures[failure] ?: 0) + 1
             failure == null
         }

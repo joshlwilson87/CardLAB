@@ -45,7 +45,13 @@ internal class AudioImportFolder(private val context: Context, account: String) 
     fun cleanupEnabled(): Boolean = context.contentResolver.persistedUriPermissions.any {
         it.uri == selected() && it.isWritePermission
     }
+    fun automaticCleanup(): Boolean = cleanupEnabled() && prefs.getBoolean("$key:auto", false)
+    fun setAutomaticCleanup(enabled: Boolean) {
+        require(!enabled || cleanupEnabled())
+        check(prefs.edit().putBoolean("$key:auto", enabled).commit())
+    }
     fun disableCleanup() {
+        setAutomaticCleanup(false)
         val uri = selected() ?: return
         if (cleanupEnabled()) context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
     }

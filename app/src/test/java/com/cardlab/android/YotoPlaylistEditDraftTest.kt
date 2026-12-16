@@ -81,4 +81,20 @@ class YotoPlaylistEditDraftTest {
         assertEquals("02", chapters.getJSONObject(0).getString("key"))
         assertEquals("01", chapters.getJSONObject(1).getString("key"))
     }
+    @Test fun appendAndReplaceReusePreparedAudio() {
+        val draft = YotoPlaylistEditDraft(card())
+        val audio = YotoTranscodedAudio("new456", 20.0, 2000, "mp3", "stereo").receipt()
+        draft.append(CloudTrack(4, "Fourth", audio))
+        draft.replaceAudio(1, audio)
+        val chapters = draft.savePayload().getJSONObject("content").getJSONArray("chapters")
+        assertEquals(4, chapters.length())
+        assertEquals("04", chapters.getJSONObject(3).getString("key"))
+        assertEquals("Second", chapters.getJSONObject(1).getString("title"))
+        assertEquals("keep", chapters.getJSONObject(1).getString("customMetadata"))
+        for (index in listOf(1, 3)) {
+            val track = chapters.getJSONObject(index).getJSONArray("tracks").getJSONObject(0)
+            assertEquals("yoto:#new456", track.getString("trackUrl"))
+            assertEquals(2000L, track.getLong("fileSize"))
+        }
+    }
 }

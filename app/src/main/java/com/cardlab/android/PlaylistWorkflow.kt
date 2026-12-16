@@ -222,6 +222,7 @@ fun PlaylistWorkflowHost(
     var missingOnly by rememberSaveable { mutableStateOf(false) }
     var focusReview by rememberSaveable { mutableStateOf(false) }
     var bulkConfirm by remember { mutableStateOf(false) }
+    var resetConfirm by remember { mutableStateOf(false) }
     var previewing by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var previewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var previewGeneration by remember { mutableStateOf(0L) }
@@ -592,8 +593,6 @@ fun PlaylistWorkflowHost(
                                             if (it.decision == ReviewDecision.UNREVIEWED && it.candidate == null) it.skip() else it
                                         })
                                     })
-                                DropdownMenuItem(text = { Text("Approve probable and exact matches") },
-                                    enabled = current.rows.any(::eligibleForBulkApproval), onClick = { reviewMenu = false; bulkConfirm = true })
                                 DropdownMenuItem(text = { Text(if (filter) "Show all tracks" else "Show tracks needing review") },
                                     onClick = { filter = !filter; missingOnly = false; focusReview = false; reviewMenu = false })
                                 DropdownMenuItem(text = { Text("Edit playlist name") }, onClick = { editingName = true; reviewMenu = false })
@@ -602,6 +601,17 @@ fun PlaylistWorkflowHost(
                             }
                         }
                     }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { bulkConfirm = true }, enabled = !busy && current.rows.any(::eligibleForBulkApproval),
+                            modifier = Modifier.weight(1f)) { Text("Approve matches") }
+                        OutlinedButton(onClick = {
+                            stopPreview()
+                            review = review?.let(::skipRemainingTracks)
+                        }, enabled = !busy && current.rows.any { it.decision == ReviewDecision.UNREVIEWED },
+                            modifier = Modifier.weight(1f)) { Text("Skip remaining") }
+                    }
+                    TextButton(onClick = { resetConfirm = true },
+                        enabled = !busy && current.rows.any { it.decision != ReviewDecision.UNREVIEWED }) { Text("Reset decisions") }
                     FilterChip(selected = focusReview, enabled = !busy, onClick = {
                         focusReview = !focusReview
                         filter = false
@@ -847,10 +857,20 @@ fun PlaylistWorkflowHost(
             dismissButton = { TextButton(onClick = { editingName = false }) { Text("Cancel") } })
     }
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Discard this review?") }, text = { Text("Your current selections and approvals will be lost.") }, confirmButton = { TextButton(onClick = { stopPreview(); session.clear(); session.importedSpotify = spotifyPlaylist; discard = false }) { Text("Discard") } }, dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } })
+    if (resetConfirm) AlertDialog(onDismissRequest = { resetConfirm = false },
+        title = { Text("Reset review decisions?") },
+        text = { Text("All tracks will need review again. Assigned recordings and video links will be kept.") },
+        confirmButton = { TextButton(onClick = {
+            stopPreview()
+            review = review?.let(::resetReviewDecisions)
+            resetConfirm = false
+        }) { Text("Reset decisions") } },
+        dismissButton = { TextButton(onClick = { resetConfirm = false }) { Text("Cancel") } })
     if (bulkConfirm) AlertDialog(onDismissRequest = { bulkConfirm = false },
         title = { Text("Approve suggested recordings?") },
         text = { Text("Only probable and exact matches will be approved. Review alternatives and uncertain matches individually.") },
         confirmButton = { TextButton(onClick = {
+            stopPreview()
             review = review?.let { current -> current.copy(rows = current.rows.map {
                 if (eligibleForBulkApproval(it)) it.approve() else it
             }) }
@@ -893,6 +913,12 @@ internal fun reviewCounts(review: PlaylistReview) = ReviewCounts(
     review.rows.count { it.decision == ReviewDecision.APPROVED },
     review.rows.count { it.decision == ReviewDecision.SKIPPED }
 )
+
+internal fun skipRemainingTracks(review: PlaylistReview): PlaylistReview =
+    review.copy(rows = review.rows.map { if (it.decision == ReviewDecision.UNREVIEWED) it.skip() else it })
+
+internal fun resetReviewDecisions(review: PlaylistReview): PlaylistReview =
+    review.copy(rows = review.rows.map { it.copy(decision = ReviewDecision.UNREVIEWED) })
 
 internal fun eligibleForBulkApproval(row: TrackReview): Boolean =
     row.decision == ReviewDecision.UNREVIEWED && row.candidate?.let {

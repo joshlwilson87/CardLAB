@@ -124,7 +124,7 @@ object SpotifyMetadataParser {
         val duration = item.optLong("duration_ms", -1).takeIf { it >= 0 }
         val isrc = item.optJSONObject("external_ids")?.stringOrNull("isrc")
         val track = ImportedTrack(title, (0 until artists.length()).mapNotNull { artists.optJSONObject(it)?.stringOrNull("name") },
-            duration, item.stringOrNull("id"), album?.stringOrNull("name"), isrc, explicit = item.opt("explicit") as? Boolean)
+            duration, item.stringOrNull("id"), album?.stringOrNull("name"), isrc, explicit = item.opt("explicit") as? Boolean, reviewArtworkUrl = album?.artwork())
         return SpotifyTrackMetadata(position, track, album?.stringOrNull("name"), album?.artwork(),
             isrc, item.optJSONObject("external_urls")?.stringOrNull("spotify"), null)
     }

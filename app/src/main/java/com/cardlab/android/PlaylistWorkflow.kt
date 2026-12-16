@@ -636,17 +636,17 @@ fun PlaylistWorkflowHost(
                     if ((!focusReview || index == focusedIndex) && (!filter || row.decision == ReviewDecision.UNREVIEWED) &&
                         (!missingOnly || (row.decision == ReviewDecision.UNREVIEWED && row.candidate == null))) {
                         Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 val localArtwork = rememberLocalTrackArtwork(context, row.candidate)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    val artwork = service.artwork(row.track)
-                                    if (localArtwork != null || artwork != null) AsyncImage(model = localArtwork ?: artwork, contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
+                                    val artwork = row.track.reviewArtworkUrl ?: service.artwork(row.track)
+                                    if (localArtwork != null || artwork != null) AsyncImage(model = artwork ?: localArtwork, contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
                                     else Surface(color = Butter, contentColor = Ink, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(56.dp)) {
                                         Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text("♫") }
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text("${index + 1}. ${row.track.title}", style = MaterialTheme.typography.titleMedium)
-                                        Text(row.track.artists.joinToString(", "))
+                                        Text(row.track.artists.joinToString(", "), style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                                 val candidate = row.candidate

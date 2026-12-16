@@ -2,7 +2,7 @@ package com.cardlab.android
 
 /** Metadata snapshot only; no streaming-service audio retrieval. */
 data class ImportedTrack(val title:String,val artists:List<String>,val durationMs:Long?,val sourceId:String?=null,
-    val album:String?=null,val isrc:String?=null,val composer:String?=null,val explicit:Boolean?=null){
+    val album:String?=null,val isrc:String?=null,val composer:String?=null,val explicit:Boolean?=null,val reviewArtworkUrl:String?=null){
     init {require(title.isNotBlank());require(durationMs==null || durationMs>=0)}
 }
 data class ImportedPlaylist(val title:String,val tracks:List<ImportedTrack>,val artwork:String?=null)

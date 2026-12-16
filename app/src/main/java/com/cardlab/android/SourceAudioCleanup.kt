@@ -24,16 +24,49 @@ internal fun audioDocumentKey(reference: String): String {
     }.getOrDefault(reference)
 }
 
-/** Delete one explicitly confirmed document only; providers may refuse write access. */
-internal fun deleteSourceDocument(context: Context, reference: String): Boolean {
-    val uri = Uri.parse(reference)
-    if (!DocumentsContract.isDocumentUri(context, uri)) return false
+/** Resolve only an exact direct child of the selected writable folder. */
+private fun writableSourceUri(context: Context, uri: Uri, account: String): Uri {
+    val folder = AudioImportFolder(context, account)
+    val tree = folder.selected() ?: return uri
+    if (!folder.cleanupEnabled() || tree.authority != uri.authority) return uri
+    val id = DocumentsContract.getDocumentId(uri)
+    val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+    val found = context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+        null, null, null)?.use { cursor ->
+        var match = false
+        while (cursor.moveToNext()) {
+            if (cursor.getString(0) == id) { match = true; break }
+        }
+        match
+    } == true
+    return if (found) DocumentsContract.buildDocumentUriUsingTree(tree, id) else uri
+}
+
+internal fun isCleanupAudio(mime: String, name: String): Boolean =
+    mime != DocumentsContract.Document.MIME_TYPE_DIR &&
+        (mime.startsWith("audio/") || name.lowercase(java.util.Locale.ROOT).substringAfterLast('.') in
+            setOf("mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "webm"))
+
+/** Delete one explicitly confirmed document only; return a safe diagnostic on failure. */
+internal fun deleteSourceDocument(context: Context, reference: String, account: String): String? {
+    val original = Uri.parse(reference)
+    if (!DocumentsContract.isDocumentUri(context, original)) return "not a storage document"
     return try {
-        val columns = arrayOf(DocumentsContract.Document.COLUMN_FLAGS, DocumentsContract.Document.COLUMN_MIME_TYPE)
-        val supported = context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
-            cursor.moveToFirst() && cursor.getString(1)?.startsWith("audio/") == true &&
-                cursor.getLong(0) and DocumentsContract.Document.FLAG_SUPPORTS_DELETE.toLong() != 0L
-        } == true
-        supported && DocumentsContract.deleteDocument(context.contentResolver, uri)
-    } catch (_: Exception) { false }
+        val uri = writableSourceUri(context, original, account)
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_FLAGS, DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val failure = context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+            when {
+                !cursor.moveToFirst() -> "file unavailable"
+                !isCleanupAudio(cursor.getString(1).orEmpty(), cursor.getString(2).orEmpty()) -> "not recognised as audio"
+                cursor.getLong(0) and DocumentsContract.Document.FLAG_SUPPORTS_DELETE.toLong() == 0L -> "provider does not support deletion"
+                else -> ""
+            }
+        } ?: "file unavailable"
+        if (failure.isNotEmpty()) failure
+        else if (DocumentsContract.deleteDocument(context.contentResolver, uri)) null
+        else "provider refused deletion"
+    } catch (_: SecurityException) { "write permission denied" }
+      catch (_: java.io.FileNotFoundException) { "file unavailable" }
+      catch (_: Exception) { "storage provider error" }
 }

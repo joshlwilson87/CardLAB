@@ -58,10 +58,19 @@ class PlaylistJobsAdapter(
         check(selected != null && selected.id == id && selected.accountKey == account.value) {
             "Cleanup selection expired."
         }
+        val failures = mutableMapOf<String, Int>()
         val result = manager.deleteConfirmedSources(id, selected.accountKey, selected.references, {
             savedDraftAudioReferences(context) + activeReferences
-        }) { reference -> deleteSourceDocument(context, reference) }
-        return "${result.deleted} files deleted. ${result.retained} files retained (protected or deletion unavailable). Your Yoto playlist is unchanged."
+        }) { reference ->
+            val failure = deleteSourceDocument(context, reference, selected.accountKey)
+            if (failure != null) failures[failure] = (failures[failure] ?: 0) + 1
+            failure == null
+        }
+        val protected = result.retained - failures.values.sum()
+        if (protected > 0) failures["still in use"] = protected
+        val details = failures.entries.joinToString(", ") { "${it.value} ${it.key}" }
+        return "${result.deleted} files deleted. ${result.retained} files retained." +
+            (if (details.isNotEmpty()) " ($details)." else "") + " Your Yoto playlist is unchanged."
     }
 
     override fun removeHistory(id: String) {

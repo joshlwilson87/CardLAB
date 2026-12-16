@@ -40,6 +40,7 @@ fun StudioCanvaDialog(
     var advanced by remember { mutableStateOf(entry == StudioCanvaEntry.Settings) }
     var profile by remember { mutableStateOf("") }
     var connected by remember { mutableStateOf<Boolean?>(null) }
+    var statusChecking by remember { mutableStateOf(false) }
     var templatesAvailable by remember { mutableStateOf<Boolean?>(null) }
     var manageAccount by remember { mutableStateOf(false) }
     var attempt by rememberSaveable { mutableStateOf<String?>(null) }
@@ -97,6 +98,7 @@ fun StudioCanvaDialog(
     LaunchedEffect(activeProfile, linkedDesign) {
         val saved = activeProfile
         if (saved != null) {
+            statusChecking = true
             try {
                 val status = CanvaGateway(saved.endpoint, { saved.session }).connectionStatus()
                 connected = status?.connected
@@ -115,7 +117,7 @@ fun StudioCanvaDialog(
                 }
             }
             catch (_: Exception) { message = "Gateway status unavailable. Check the connection and try again." }
-            finally { exportReady = true }
+            finally { exportReady = true; statusChecking = false }
         }
     }
     LaunchedEffect(attempt, activeProfile) {
@@ -317,7 +319,7 @@ fun StudioCanvaDialog(
             val ready = !busy && activeProfile != null
             var more by rememberSaveable { mutableStateOf(entry == StudioCanvaEntry.Settings) }
             Text(when {
-                !loaded -> "Checking Canva connection…"
+                !loaded || statusChecking -> "Checking Canva connection…"
                 activeProfile == null -> "Canva not configured"
                 connected == true -> "Canva connected"
                 connected == false -> "Canva needs reconnection"
@@ -337,7 +339,7 @@ fun StudioCanvaDialog(
                     useProfile(it, authorized = true)
                 }
             }
-            if (ready && activeProfile?.publicAccount != true && (connected != true || more || attempt != null || manualConnection)) {
+            if (ready && activeProfile?.publicAccount != true && (connected == false || more || attempt != null || manualConnection)) {
                 OutlinedButton(enabled=attempt==null,onClick={run{
                     val request = canvaNonce()
                     val authorization=it.beginAuthorization(request)
@@ -359,6 +361,9 @@ fun StudioCanvaDialog(
             }
             OutlinedButton(modifier=Modifier.fillMaxWidth(), enabled=!busy, onClick={more=!more}) {
                 Text(if(more) "Fewer options" else "More options")
+            }
+            if (loaded && !statusChecking && activeProfile != null && connected == null && !more) {
+                TextButton(enabled = !busy, onClick = { more = true }) { Text("Connection help") }
             }
             if(more) {
             if (activeProfile?.publicAccount == true && connected != false) {

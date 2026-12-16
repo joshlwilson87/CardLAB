@@ -35,6 +35,20 @@ internal class PlaylistEditSession private constructor(
         draft.append(track)
     }
 
+    /** Accept a completed, account-validated import selection in its original order.
+     * Validate every receipt before changing the draft.
+     */
+    suspend fun appendPreparedSelection(tracks: List<CloudTrack>) = operations.withLock {
+        check(!requiresReload)
+        require(tracks.isNotEmpty())
+        requireMyoShape(draft.title, draft.size + tracks.size)
+        requireMyoReadyAudio(tracks.map { YotoTranscodedAudio.fromReceipt(it.audio) })
+        tracks.forEach { track ->
+            YotoAudioPayload.create(draft.title, listOf(track))
+        }
+        tracks.forEach { draft.append(it) }
+    }
+
     suspend fun replacePrepared(index: Int, receipt: CloudAudioReceipt) = operations.withLock {
         check(!requiresReload)
         draft.replaceAudio(index, receipt)

@@ -73,23 +73,22 @@ fun StudioProjectLibrary(projects:List<StudioDesign>,onNew:()->Unit,onOpen:(Stud
         verticalArrangement=Arrangement.spacedBy(10.dp)){
         ActionTile("New label", "Start with a blank design", Lavender, onNew, Modifier.fillMaxWidth(), compact = true)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick=onTemplates, modifier=Modifier.weight(1f)) { Text("Templates") }
             OutlinedButton(onClick=onPrint, modifier=Modifier.weight(1f)) {
                 Text(if (queued == 0) "Print queue" else "Queue · $queued")
             }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-            Text("Saved designs", Modifier.weight(1f), style=MaterialTheme.typography.titleLarge)
             Box {
-                TextButton(onClick={options=true}) { Text("Options") }
+                TextButton(onClick={options=true}) { Text("More options") }
                 DropdownMenu(expanded=options,onDismissRequest={options=false}) {
+                    DropdownMenuItem(text={Text("New label from template")},onClick={options=false;onTemplates()})
                     DropdownMenuItem(text={Text("Clean unused artwork")},onClick={options=false;onCleanup()})
                 }
             }
         }
+        Text("Saved designs", style=MaterialTheme.typography.titleLarge)
         OutlinedTextField(query,{query=it},label={Text("Search saved designs")},singleLine=true,modifier=Modifier.fillMaxWidth())
         if(projects.isEmpty())Text("Your saved designs will appear here.")
         for(project in projects.filter{it.title.contains(query,ignoreCase=true)}){
+            var projectOptions by remember(project.id) { mutableStateOf(false) }
             Card(Modifier.fillMaxWidth()){
                 Column(Modifier.padding(12.dp)){
                     Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
@@ -107,10 +106,15 @@ fun StudioProjectLibrary(projects:List<StudioDesign>,onNew:()->Unit,onOpen:(Stud
                         }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                        TextButton(onClick={onOpen(project)}){Text("Edit")}
-                        TextButton(onClick={renaming=project}){Text("Rename")}
-                        TextButton(onClick={onDuplicate(project)}){Text("Duplicate")}
-                        TextButton(onClick={deleting=project}){Text("Delete")}
+                        Button(onClick={onOpen(project)}){Text("Edit")}
+                        Box {
+                            TextButton(onClick={projectOptions=true}){Text("More")}
+                            DropdownMenu(expanded=projectOptions,onDismissRequest={projectOptions=false}) {
+                                DropdownMenuItem(text={Text("Rename")},onClick={projectOptions=false;renaming=project})
+                                DropdownMenuItem(text={Text("Duplicate")},onClick={projectOptions=false;onDuplicate(project)})
+                                DropdownMenuItem(text={Text("Delete")},onClick={projectOptions=false;deleting=project})
+                            }
+                        }
                     }
                 }
             }

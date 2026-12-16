@@ -40,6 +40,7 @@ fun StudioCanvaDialog(
     var advanced by remember { mutableStateOf(entry == StudioCanvaEntry.Settings) }
     var profile by remember { mutableStateOf("") }
     var connected by remember { mutableStateOf<Boolean?>(null) }
+    var statusChecking by remember { mutableStateOf(false) }
     var templatesAvailable by remember { mutableStateOf<Boolean?>(null) }
     var manageAccount by remember { mutableStateOf(false) }
     var attempt by rememberSaveable { mutableStateOf<String?>(null) }
@@ -97,6 +98,7 @@ fun StudioCanvaDialog(
     LaunchedEffect(activeProfile, linkedDesign) {
         val saved = activeProfile
         if (saved != null) {
+            statusChecking = true
             try {
                 val status = CanvaGateway(saved.endpoint, { saved.session }).connectionStatus()
                 connected = status?.connected
@@ -115,7 +117,7 @@ fun StudioCanvaDialog(
                 }
             }
             catch (_: Exception) { message = "Gateway status unavailable. Check the connection and try again." }
-            finally { exportReady = true }
+            finally { exportReady = true; statusChecking = false }
         }
     }
     LaunchedEffect(attempt, activeProfile) {
@@ -314,15 +316,59 @@ fun StudioCanvaDialog(
     AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text(if(back)"Canva · rear cover" else "Canva · front cover")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             val pixels=CanvaGeometry.pixels(design.dimensions)
+            val ready = !busy && activeProfile != null
+            var more by rememberSaveable { mutableStateOf(entry == StudioCanvaEntry.Settings) }
+            Text(when {
+                !loaded || statusChecking -> "Checking Canva connection…"
+                activeProfile == null -> "Canva not configured"
+                connected == true -> "Canva connected"
+                connected == false -> "Canva needs reconnection"
+                else -> "Canva connection status unavailable"
+            }, style = MaterialTheme.typography.bodySmall)
+            if(linkedDesign==null){
+                Button(modifier=Modifier.fillMaxWidth(),enabled=ready && connected != false,onClick={run{
+                    val created=it.create(design.title+if(back)" · rear" else " · front",design.dimensions)
+                    linkAndOpen(it, created)
+                }}){Text("Create in Canva")}
+            }else{
+                Button(modifier=Modifier.fillMaxWidth(), enabled = !busy, onClick = ::editInCanva) { Text("Edit in Canva") }
+                OutlinedButton(modifier=Modifier.fillMaxWidth(),enabled=ready && exportReady && connected != false,onClick={replace=true}){Text(if(exportJobId == null) "Refresh artwork" else "Resume export")}
+            }
             if (loaded && (activeProfile == null || (activeProfile?.publicAccount == true && connected == false))) {
                 StudioCanvaEnrollment(connection, reauthorize = activeProfile != null) {
                     useProfile(it, authorized = true)
                 }
             }
+            if (ready && activeProfile?.publicAccount != true && (connected == false || more || attempt != null || manualConnection)) {
+                OutlinedButton(enabled=attempt==null,onClick={run{
+                    val request = canvaNonce()
+                    val authorization=it.beginAuthorization(request)
+                    open(authorization.url)
+                    manualConnection=!authorization.automatic
+                    if (authorization.automatic) {
+                        attempt=request
+                        message="Finish authorization in your browser, then return to CardLAB."
+                    } else message="This gateway uses a manual ticket. Return with the browser ticket."
+                }}){Text(if (connected == true) "Reconnect Canva" else "Connect Canva")}
+                if (attempt != null) TextButton(onClick={attempt=null;message="Canva authorization paused."}){Text("Cancel connection")}
+                if (manualConnection) {
+                    OutlinedTextField(ticket,{ticket=it},label={Text("Connection ticket")},singleLine=true,
+                        visualTransformation=PasswordVisualTransformation())
+                    OutlinedButton(enabled=ticket.isNotBlank(),onClick={run{
+                        it.completeAuthorization(ticket.trim());ticket="";connected=true;manualConnection=false;message="Canva connected."
+                    }}){Text("Complete connection")}
+                }
+            }
+            OutlinedButton(modifier=Modifier.fillMaxWidth(), enabled=!busy, onClick={more=!more}) {
+                Text(if(more) "Fewer options" else "More options")
+            }
+            if (loaded && !statusChecking && activeProfile != null && connected == null && !more) {
+                TextButton(enabled = !busy, onClick = { more = true }) { Text("Connection help") }
+            }
+            if(more) {
             if (activeProfile?.publicAccount == true && connected != false) {
                 TextButton(enabled = !busy, onClick = { manageAccount = true }) { Text("Manage Canva devices") }
             }
-            val ready=!busy && activeProfile!=null
             TextButton(enabled=!busy,onClick={advanced=!advanced}){Text(if(advanced)"Hide connection settings" else "Connected Canva settings")}
             if(advanced){
             Text("Import the connection profile from your gateway operator once.")
@@ -347,33 +393,7 @@ fun StudioCanvaDialog(
                 }){Text("Forget")}
             }
             }
-            if (ready && activeProfile?.publicAccount != true) {
-                OutlinedButton(enabled=attempt==null,onClick={run{
-                    val request = canvaNonce()
-                    val authorization=it.beginAuthorization(request)
-                    open(authorization.url)
-                    manualConnection=!authorization.automatic
-                    if (authorization.automatic) {
-                        attempt=request
-                        message="Finish authorization in your browser, then return to CardLAB."
-                    } else message="This gateway uses a manual ticket. Return with the browser ticket."
-                }}){Text(if (connected == true) "Reconnect Canva" else "Connect Canva")}
-                if (attempt != null) TextButton(onClick={attempt=null;message="Canva authorization paused."}){Text("Cancel connection")}
-                if (manualConnection) {
-                    OutlinedTextField(ticket,{ticket=it},label={Text("Connection ticket")},singleLine=true,
-                        visualTransformation=PasswordVisualTransformation())
-                    OutlinedButton(enabled=ticket.isNotBlank(),onClick={run{
-                        it.completeAuthorization(ticket.trim());ticket="";connected=true;manualConnection=false;message="Canva connected."
-                    }}){Text("Complete connection")}
-                }
-            }
-            if(ready || design.canvaId(back)!=null){
-            HorizontalDivider()
-            if(design.canvaId(back)==null){
-                Button(enabled=ready && connected != false,onClick={run{
-                    val created=it.create(design.title+if(back)" · rear" else " · front",design.dimensions)
-                    linkAndOpen(it, created)
-                }}){Text("Create sized design")}
+            if(linkedDesign == null) {
                 if (autofillJobId != null) {
                     OutlinedButton(enabled = ready && connected != false, onClick = {
                         run { finishAutofill(it, requireNotNull(autofillJobId)) }
@@ -417,12 +437,9 @@ fun StudioCanvaDialog(
                     }
                 }
                 if (templatesAvailable == false) Text("Use a sized design or import a PNG with this Canva connection.")
-            }else{
-                OutlinedButton(enabled = !busy, onClick = ::editInCanva) { Text("Edit in Canva") }
-                Button(enabled=ready && exportReady && connected != false,onClick={replace=true}){Text(if(exportJobId == null) "Retrieve artwork" else "Resume export")}
+            } else {
                 if (exportJobId != null) TextButton(enabled=ready,onClick={run{saveCheckpoint(null);message="Ready to start a fresh export."}}){Text("Discard export checkpoint")}
                 TextButton(enabled = !busy, onClick = { confirmUnlink = true }) { Text("Unlink Canva design") }
-            }
             }
             Text("Manual Canva workflow")
             Text("Create a custom design: ${pixels.width} × ${pixels.height} px. Export one page as PNG, including the cutting allowance.")
@@ -431,6 +448,7 @@ fun StudioCanvaDialog(
             }){Text("Open Canva")}
             OutlinedButton(enabled=!busy,onClick={manual=true}){Text("Import finished PNG")}
             HorizontalDivider()
+            }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(autofilling)TextButton(onClick={running?.cancel();message="Template job paused."}){Text("Pause template job")}
             if(exporting)TextButton(onClick={running?.cancel();message="Export paused. Resume to continue checking it."}){Text("Pause export")}

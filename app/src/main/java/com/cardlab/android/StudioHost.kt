@@ -268,11 +268,12 @@ internal fun StudioHost(
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box {
-                            StudioAction("Design", Icons.Outlined.Edit, onClick = { options = true })
+                            StudioAction("More options", Icons.Outlined.Edit, onClick = { options = true })
                             DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
-                                DropdownMenuItem(text = { Text("Dimensions") }, onClick = { options = false; dimensions = true })
                                 DropdownMenuItem(text = { Text("Rename") }, onClick = { options = false; rename = true })
-                                DropdownMenuItem(text = { Text("Templates") }, onClick = { options = false; templates = true })
+                                DropdownMenuItem(text = { Text("Label dimensions") }, onClick = { options = false; dimensions = true })
+                                DropdownMenuItem(text = { Text("Replace front with template") }, onClick = { options = false; templates = true })
+                                DropdownMenuItem(text = { Text("Studio settings") }, onClick = { options = false; editorSettings = true })
                             }
                         }
                         Box {
@@ -282,7 +283,7 @@ internal fun StudioHost(
                                 DropdownMenuItem(text = { Text("View print queue") }, onClick = { queueOptions = false; printing = true })
                             }
                         }
-                        StudioAction("Settings", Icons.Outlined.Settings, onClick = { editorSettings = true })
+                        
                     }
                 },
                 onDesignInCanva = { canva = StudioCanvaEntry.Design },

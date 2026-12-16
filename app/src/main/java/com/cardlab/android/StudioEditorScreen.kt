@@ -231,10 +231,10 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (design.canvaId(state.back) == null) {
-                StudioAction("Design in Canva", Icons.Outlined.Edit, onClick = onDesignInCanva)
+                StudioAction("Create in Canva", Icons.Outlined.Edit, onClick = onDesignInCanva)
             } else {
                 StudioAction("Edit in Canva", Icons.Outlined.Edit, onClick = onEditInCanva)
-                StudioAction("Update artwork", Icons.Outlined.Refresh, onClick = onUpdateArtwork)
+                StudioAction("Refresh artwork", Icons.Outlined.Refresh, onClick = onUpdateArtwork)
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

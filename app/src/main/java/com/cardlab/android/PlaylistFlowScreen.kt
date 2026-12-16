@@ -27,7 +27,8 @@ fun PlaylistFlowScreen(
     folderControls: FolderRecordingControls? = null,
     creationSource: String? = null,
     onCreationSourceHandled: () -> Unit = {},
-    onStartAudio: () -> Unit = {}
+    onStartAudio: () -> Unit = {},
+    sourceControls: @Composable () -> Unit = {}
 ) {
     var page by session::page
     BackHandler {
@@ -53,7 +54,7 @@ fun PlaylistFlowScreen(
                     spotify.clearSelection()
                     onOpenJobs()
                 }, modifier = Modifier.weight(1f), session = session, draftAccount = draftAccount, onOpenJobs = onOpenJobs, onSettings = onSettings, folderControls = folderControls,
-                    creationSource = creationSource, onCreationSourceHandled = onCreationSourceHandled, onStartAudio = onStartAudio)
+                    creationSource = creationSource, onCreationSourceHandled = onCreationSourceHandled, onStartAudio = onStartAudio, sourceControls = sourceControls)
             }
         }
     }

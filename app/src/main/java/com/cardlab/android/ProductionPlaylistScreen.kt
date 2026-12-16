@@ -159,7 +159,7 @@ private fun ConnectedPlaylistScreen(
     var addPermitted by remember { mutableStateOf(false) }
     val pending by spotify.pendingImport.collectAsState()
     val jobError by app.playlistProcessing.jobs.error.collectAsState()
-    Column(Modifier.fillMaxSize()) {
+    val sourceControls: @Composable () -> Unit = {
         if (session.page == "review") {
             var sourceOptions by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -167,13 +167,14 @@ private fun ConnectedPlaylistScreen(
                 val hasReview = session.review != null
                 val enabled = !owner.importing && !session.busy && !scanningFolder
                 Button(enabled = enabled, modifier = Modifier.weight(1f), onClick = {
-                    if (!hasReview) playlistPicker.launch(arrayOf("audio/*"))
+                    if (!hasReview && folderUri == null) folderPicker.launch(folderUri)
+                    else if (!hasReview) { folderNotice = null; owner.refreshFolder(folder, explicit = true) }
                     else if (folderUri == null) catalogPicker.launch(arrayOf("audio/*"))
                     else { folderNotice = null; owner.refreshFolder(folder, explicit = true) }
                 }) {
                     Text(when {
                         scanningFolder -> "Scanning…"
-                        !hasReview -> "Create from audio"
+                        !hasReview -> "Audio folder"
                         folderUri != null -> "Import from folder"
                         else -> "Import audio"
                     })
@@ -247,6 +248,8 @@ private fun ConnectedPlaylistScreen(
             coverError?.let { Text(it, color = MaterialTheme.colorScheme.error, maxLines = 2) }
             owner.notice?.let { Text(it, maxLines = 2) }
         }
+    }
+    Column(Modifier.fillMaxSize()) {
         jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (owner.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
         PlaylistFlowScreen(owner.workflow, spotify, session, onExit, onOpenJobs, Modifier.weight(1f),
@@ -254,6 +257,7 @@ private fun ConnectedPlaylistScreen(
             creationSource = creationSource.takeUnless { it == "audio" && (owner.importing || scanningFolder) },
             onCreationSourceHandled = onCreationSourceHandled,
             onStartAudio = { playlistPicker.launch(arrayOf("audio/*")) },
+            sourceControls = sourceControls,
             folderControls = FolderRecordingControls(folderUri != null, scanningFolder, owner.folderStatus,
                 { folderPicker.launch(folderUri) }, { explicit -> owner.refreshFolder(folder, explicit) }))
     }

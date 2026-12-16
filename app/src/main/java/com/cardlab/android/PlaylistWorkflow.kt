@@ -206,7 +206,8 @@ fun PlaylistWorkflowHost(
     folderControls: FolderRecordingControls? = null,
     creationSource: String? = null,
     onCreationSourceHandled: () -> Unit = {},
-    onStartAudio: () -> Unit = {}
+    onStartAudio: () -> Unit = {},
+    sourceControls: @Composable () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var review by session::review
@@ -530,14 +531,17 @@ fun PlaylistWorkflowHost(
         }
         val current = review
         if (draftReady) CreationStage(if (current == null) 1 else 2)
+        if (current != null) sourceControls()
         if (current == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (!draftReady) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else if (current == null) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionTile("Spotify", "Choose an existing playlist", Mint, onClick = { if (!busy) onSpotify() }, modifier = Modifier.fillMaxWidth())
-            ActionTile("Import a list", "Paste track names or playlist text", Butter, onClick = { if (!busy) textImport = true }, modifier = Modifier.fillMaxWidth())
+            ActionTile("Import from Spotify", "Choose an existing playlist", Mint, onClick = { if (!busy) onSpotify() }, modifier = Modifier.fillMaxWidth())
+            ActionTile("Create from audio files", "Choose recordings on this device", Mint, onClick = { if (!busy) onStartAudio() }, modifier = Modifier.fillMaxWidth())
+            ActionTile("Import a track list", "Paste track names or playlist text", Butter, onClick = { if (!busy) textImport = true }, modifier = Modifier.fillMaxWidth())
             OutlinedButton(onClick = { picker.launch(arrayOf("text/*", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/octet-stream")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Choose CSV, M3U or text file") }
+            sourceControls()
             if (textImport) {
                 Text("Playlist format")
                 PlaylistTextFormat.values().forEach { option ->

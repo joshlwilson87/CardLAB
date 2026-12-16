@@ -15,7 +15,7 @@ Preserve local key configuration and manual public video search. Expose shared a
 ## Deployment (after lead approval)
 
 1. In [Google Cloud Console](https://console.cloud.google.com/apis/library/youtube.googleapis.com), select a project and enable YouTube Data API v3. Create an API key under Credentials and restrict its API access to YouTube Data API v3. Check the project's actual quota before enabling the service.
-2. In Cloudflare Workers & Pages, select the existing cardlab-canva Worker. Under Settings > Variables and Secrets, add YOUTUBE_API_KEY as a secret. Add YOUTUBE_ALLOWED_OWNERS as a comma-separated list of exact authenticated owner IDs. Do not use bearer tokens, email addresses or guessed identifiers. For legacy provisioned profiles use the actual CARDLAB_OWNER_ID; for public enrollment use the owner stored in D1.
+2. In Cloudflare Workers & Pages, select the existing cardlab-canva Worker. Under Settings > Variables and Secrets, add YOUTUBE_API_KEY as a secret. Add YOUTUBE_ALLOWED_OWNERS as a Worker secret containing a comma-separated list of exact authenticated owner IDs. Do not use bearer tokens, email addresses or guessed identifiers. For legacy provisioned profiles use the actual CARDLAB_OWNER_ID; for public enrollment use the owner stored in D1.
 3. To identify existing owners privately, run this read-only query in the existing D1 console:
 
 ```sql
@@ -26,7 +26,7 @@ AND expires_at > unixepoch()*1000;
 ```
 
 Confirm which owners belong to the family before allowlisting. Two devices sharing an owner need only one entry. Never export session records or hashes.
-4. Have the lead deploy the integrated revision using the existing authorized Worker deployment process. Preserve the existing vault key, Canva settings and database. No additional D1 migration is needed. Verify both metadata settings survive deployment.
+4. Have the lead deploy the integrated revision using the existing authorized Worker deployment process. Preserve the existing vault key, Canva settings and database. No additional D1 migration is needed. Verify both metadata secrets survive deployment. The existing deploy script inherits Worker secrets; do not configure the allowlist as an ordinary dashboard variable. Confirm the bindings after deployment before phone acceptance.
 5. On both phones, retain the existing gateway connection and remove any personal YouTube key if shared lookup is desired. Open YouTube video search settings and confirm shared metadata is available.
 
 ## Acceptance and rollback

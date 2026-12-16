@@ -29,14 +29,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 
 @Composable
-fun StudioHost(
+internal fun StudioHost(
     session: StudioSession,
     playlists: List<Playlist>,
     returnAfterEditor: Boolean,
     onClose: () -> Unit,
     hubHeader: @Composable () -> Unit,
     hubNavigation: @Composable () -> Unit,
-    loadTrackTitles: suspend (String) -> List<String> = { emptyList() }
+    loadTrackTitles: suspend (String) -> List<StudioTrackMetadata> = { emptyList() }
 ) {
     val context=LocalContext.current
     val store=remember{StudioStore(context)}
@@ -228,17 +228,13 @@ fun StudioHost(
         else if(editor!=null){
             val state=editor!!
             var options by remember { mutableStateOf(false) }
-            var tracklist by remember(state.design.id) { mutableStateOf(false) }
+            var tracklist by rememberSaveable(state.design.id) { mutableStateOf(false) }
             if (tracklist && state.back) {
                 key(state.design.id) {
                     StudioTracklistDialog(state.design,
                         loadTitles = { state.design.playlistId?.let { loadTrackTitles(it) }.orEmpty() },
                         onApply = { layers ->
-                            if (editor === state && state.back) {
-                                state.endGesture()
-                                state.change(state.design.copy(backLayers = layers))
-                                state.select(null)
-                            }
+                            if (editor === state) state.replaceRearTracklist(layers)
                             tracklist = false
                         }, onClose = { tracklist = false })
                 }

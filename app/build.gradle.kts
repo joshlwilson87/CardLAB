@@ -24,6 +24,11 @@ android {
      buildConfigField("String", "COMPANION_SIGNER_SHA256", "\"$companionPins\"")
      buildConfigField("String", "CANVA_GATEWAY", "\"$canvaGateway\"")
  }
+ testOptions {
+     unitTests.all {
+         it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+     }
+ }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
 }
@@ -37,5 +42,6 @@ dependencies {
  implementation("com.squareup.okhttp3:okhttp:4.12.0")
  implementation("io.coil-kt:coil-compose:2.7.0")
  testImplementation("junit:junit:4.13.2")
+ testImplementation("org.robolectric:robolectric:4.16.1")
  testImplementation("org.json:json:20240303")
 }

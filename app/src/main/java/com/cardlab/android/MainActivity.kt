@@ -595,7 +595,7 @@ class MainActivity : ComponentActivity() {
      hubHeader = { HubHeader(Studio.title, onBack = if (navigation.canGoBack) ::back else null,
       onSettings = { navigate(Settings) }) },
      hubNavigation = { AppTabs(Studio) { if (it != Studio) selectTab(it) } },
-     loadTrackTitles = { id -> client.scannedMetadata(id)?.chapters.orEmpty() })
+     loadTrackTitles = { id -> client.scannedMetadata(id, includeTracklist = true)?.tracklist.orEmpty() })
    }
    return
   }

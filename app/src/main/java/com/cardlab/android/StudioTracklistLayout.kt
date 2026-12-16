@@ -30,10 +30,10 @@ object StudioTracklistLayout {
     fun fit(titles: List<String>, header: String?, metrics: Metrics,
         orientation: Orientation = Orientation.AUTO,
         trimWidthMm: Double = 52.4, trimHeightMm: Double = 84.0,
-        insetMm: Double = 2.0): Layout? {
+        insetMm: Double = 2.0, accept: (Layout) -> Boolean = { true }): Layout? {
         require(trimWidthMm.isFinite() && trimHeightMm.isFinite() && insetMm.isFinite())
-        require(insetMm >= 0 && trimWidthMm > 2 * insetMm && trimHeightMm > 2 * insetMm)
-        if (titles.isEmpty()) return null
+        require(insetMm >= 0)
+        if (titles.isEmpty() || trimWidthMm <= 2 * insetMm || trimHeightMm <= 2 * insetMm) return null
         val tracks = titles.mapIndexed { index, title ->
             title.trim().replace(Regex("\\s+"), " ").ifEmpty { "Track ${index + 1}" }
         }
@@ -45,6 +45,7 @@ object StudioTracklistLayout {
             Orientation.PORTRAIT -> listOf(false)
             Orientation.LANDSCAPE -> listOf(true)
         }
+        if (titles.size * metrics.lineHeight(6.0) > 3 * (maxOf(trimWidthMm, trimHeightMm) * PT_PER_MM - 2 * margin)) return null
         // Maximize track size; at equal size retain a heading, prefer fewer columns,
         // portrait, and generous spacing.
         for (halfPoint in 24 downTo 12) {
@@ -55,14 +56,17 @@ object StudioTracklistLayout {
                     val h = (if (landscape) trimWidthMm else trimHeightMm) * PT_PER_MM
                     val cw = (w - 2 * margin - (columns - 1) * gutter) / columns
                     if (cw <= 0) continue
-                    val headingLines = if (headingSize > 0) wrap(heading!!, w - 2 * margin, headingSize, metrics) ?: continue else emptyList()
+                    val headingLines = if (headingSize > 0) {
+                        wrap(heading!!, w - 2 * margin, headingSize, metrics,
+                            ((h - 2 * margin) / metrics.lineHeight(headingSize)).toInt()) ?: continue
+                    } else emptyList()
                     val headerHeight = if (headingLines.isEmpty()) 0.0 else headingLines.size * metrics.lineHeight(headingSize) + 3.0
                     val availableHeight = h - 2 * margin - headerHeight
                     val lh = metrics.lineHeight(size)
                     if (!lh.isFinite() || lh <= 0 || availableHeight <= 0) continue
                     val indent = tracks.indices.maxOf { metrics.width("${it + 1}. ", size) }
                     if (!indent.isFinite() || cw <= indent) continue
-                    val wrapped = tracks.map { wrap(it, cw - indent, size, metrics) }
+                    val wrapped = tracks.map { wrap(it, cw - indent, size, metrics, (availableHeight / lh).toInt()) }
                     if (wrapped.any { it == null }) continue
                     val rows = wrapped.filterNotNull()
                     for (spacing in listOf(size * .4, size * .2, 0.0)) {
@@ -115,7 +119,8 @@ object StudioTracklistLayout {
                                 y += spacing
                             }
                         }
-                        return Layout(landscape, columns, size, headingSize, w, h, lines)
+                        val candidate = Layout(landscape, columns, size, headingSize, w, h, lines)
+                        if (accept(candidate)) return candidate
                     }
                 }
             }
@@ -123,14 +128,17 @@ object StudioTracklistLayout {
         return null
     }
 
-    private fun wrap(text: String, width: Double, size: Double, metrics: Metrics): List<String>? {
-        if (width <= 0 || !width.isFinite()) return null
+    private fun wrap(text: String, width: Double, size: Double, metrics: Metrics, maxLines: Int): List<String>? {
+        if (width <= 0 || !width.isFinite() || maxLines < 1) return null
         val result = mutableListOf<String>()
         var current = ""
         for (word in text.split(" ")) {
             val joined = if (current.isEmpty()) word else "$current $word"
             if (metrics.width(joined, size) <= width) { current = joined; continue }
-            if (current.isNotEmpty()) result.add(current)
+            if (current.isNotEmpty()) {
+                result.add(current)
+                if (result.size == maxLines) return null
+            }
             current = ""
             // Break long unspaced words at Unicode character boundaries, not UTF-16 units.
             val breaker = java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT)
@@ -141,7 +149,9 @@ object StudioTracklistLayout {
                 val part = word.substring(start, end)
                 if (metrics.width(part, size) > width) return null
                 if (current.isNotEmpty() && metrics.width(current + part, size) > width) {
-                    result.add(current); current = ""
+                    result.add(current)
+                    if (result.size == maxLines) return null
+                    current = ""
                 }
                 current += part
                 start = end; end = breaker.next()

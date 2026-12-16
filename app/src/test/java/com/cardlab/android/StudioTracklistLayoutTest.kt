@@ -17,7 +17,10 @@ class StudioTracklistLayoutTest {
         for (count in listOf(10, 16, 24, 32, 40)) {
             for (orientation in StudioTracklistLayout.Orientation.values()) {
                 val layout = StudioTracklistLayout.fit(List(count) { "Track title ${it+1}" }, "Playlist", metrics, orientation)
-                    ?: continue
+                if (layout == null) {
+                    assertNotEquals("Auto must fit $count sample tracks", StudioTracklistLayout.Orientation.AUTO, orientation)
+                    continue
+                }
                 val margin = 2 * 72.0 / 25.4
                 assertEquals(count, layout.lines.count { it.text.matches(Regex("[0-9]+[.]")) })
                 assertEquals((1..count).map { "$it." }, layout.lines.filter { it.text.matches(Regex("[0-9]+[.]")) }.map { it.text })
@@ -33,6 +36,21 @@ class StudioTracklistLayoutTest {
     @Test fun overflowNeverSilentlyDropsTracks() {
         assertNull(StudioTracklistLayout.fit(List(1000) { "Very long song title" }, null, metrics))
     }
+    @Test fun headerYieldsBeforeTrackTypeShrinks() {
+        val tracks = List(24) { "Song ${it + 1}" }
+        val noHeader = StudioTracklistLayout.fit(tracks, null, metrics)!!
+        val withHeader = StudioTracklistLayout.fit(tracks, "A long heading ".repeat(40), metrics)!!
+        assertEquals(noHeader.fontPt, withHeader.fontPt, .001)
+        assertEquals(0.0, withHeader.headerPt, .001)
+    }
+
+    @Test fun smallPrintWarnsRatherThanDroppingTitles() {
+        val dense = StudioTracklistLayout.fit(List(66) { "Tune ${it + 1}" }, null, metrics)!!
+        assertTrue(dense.readabilityWarning)
+        assertTrue(dense.fontPt >= 6.0)
+        assertEquals(66, dense.lines.count { it.text.matches(Regex("[0-9]+[.]")) })
+    }
+
     @Test fun emptyPlaylistReturnsNoLayout() {
         assertNull(StudioTracklistLayout.fit(emptyList(), null, metrics))
     }

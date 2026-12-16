@@ -16,7 +16,9 @@ internal fun PlaylistEditHost(
     pickAudio: suspend (suspend (PlaylistEditLocalAudio) -> Unit) -> Unit,
     allowLiveSave: Boolean,
     onExit: () -> Unit,
-    onSaved: () -> Unit
+    onSaved: () -> Unit,
+    engine: AudioProcessingEngine? = null,
+    reviewSpotify: (suspend () -> PlaylistReview?)? = null
 ) {
     val scope = rememberCoroutineScope()
     var busy by remember(session) { mutableStateOf(false) }
@@ -57,6 +59,9 @@ internal fun PlaylistEditHost(
         onReplace = { index -> runOperation {
             pickAudio { session.replaceLocal(index, it.file) { _, _ -> } }
         } },
+        onSpotify = if (engine != null && reviewSpotify != null) ({
+            runOperation { reviewSpotify()?.let { session.importReview(engine, it) } }
+        }) else null,
         revision = revision
     )
     if (confirmExit) AlertDialog(

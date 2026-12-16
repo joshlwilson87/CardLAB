@@ -52,10 +52,47 @@ internal object YouTubeVideoLinks {
         val musicBrainz = MusicBrainzVideoLinks.find(track, retry)
         if (musicBrainz.matchedLink != null) return musicBrainz
         val key = load(context)
-        val youtube = if (key == null) failure(VideoLookupStatus.KEY_REQUIRED) else lookup(key, track, retry)
+        val youtube = if (key == null) sharedLookup(context, track, retry) else lookup(key, track, retry)
         if (youtube.matchedLink != null) return youtube
         return youtube.copy(suggestions = (youtube.suggestions + musicBrainz.suggestions)
             .distinctBy(PublicVideoSuggestion::url).take(5))
+    }
+
+    private suspend fun sharedLookup(context: Context, track: ImportedTrack, retry: Boolean): PublicVideoLookup = mutex.withLock {
+        val settings = runCatching { StudioCanvaConnection(context).load() }.getOrNull()
+            ?: return@withLock failure(VideoLookupStatus.KEY_REQUIRED)
+        val identity = "shared:" + opaqueAudioId(settings.endpoint + "\n" + settings.session)
+        if (cachedKey != identity) {
+            cachedKey = identity
+            blockedUntil = 0L
+            cache.clear()
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val trackKey = track.videoKey()
+        cache[trackKey]?.takeIf { now < it.first && (!retry || it.second.matchedLink != null) }
+            ?.let { return@withLock it.second }
+        if (now < blockedUntil) return@withLock failure(blockedStatus)
+        val result = safely {
+            val artist = track.artists.firstOrNull { it.isNotBlank() }.orEmpty()
+            val gateway = CanvaGateway(settings.endpoint, { settings.session })
+            try {
+                rankYouTubeVideos(track, items(gateway.searchSharedMetadata("${track.title} $artist")))
+            } catch (error: CanvaGatewayError) {
+                throw ApiFailure(when {
+                    error.code == 429 && error.reason == "metadata_quota" -> VideoLookupStatus.QUOTA_EXHAUSTED
+                    error.code in setOf(401, 403, 404) -> VideoLookupStatus.KEY_REQUIRED
+                    else -> VideoLookupStatus.UNAVAILABLE
+                })
+            }
+        }
+        if (result.failed) {
+            blockedStatus = result.status ?: VideoLookupStatus.UNAVAILABLE
+            blockedUntil = now + if (blockedStatus == VideoLookupStatus.QUOTA_EXHAUSTED) 900_000L else 30_000L
+        } else {
+            cache[trackKey] = (now + 3_600_000L) to result
+            if (cache.size > 256) cache.remove(cache.keys.first())
+        }
+        result
     }
 
     private suspend fun lookup(key: String, track: ImportedTrack, retry: Boolean): PublicVideoLookup = mutex.withLock {

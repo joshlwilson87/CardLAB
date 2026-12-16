@@ -9,10 +9,13 @@ class SpotifyMetadataParserTest {
         val json = JSONObject("""{"item":{"id":"abc","name":"Song","type":"track","duration_ms":12345,"artists":[{"name":"A"},{"name":"B"}],"album":{"name":"Album","images":[{"url":"https://example.com/art"}]},"external_ids":{"isrc":"TEST"},"external_urls":{"spotify":"https://open.spotify.com/track/abc"}}}""")
         val row = SpotifyMetadataParser.track(json, 7)
         assertEquals(7, row.position)
-        assertEquals(ImportedTrack("Song", listOf("A","B"), 12345L, "abc", album = "Album", isrc = "TEST"), row.track)
+        assertEquals(ImportedTrack("Song", listOf("A","B"), 12345L, "abc", album = "Album", isrc = "TEST", reviewArtworkUrl = "https://example.com/art"), row.track)
         assertEquals("Album", row.album)
         assertEquals("TEST", row.isrc)
         assertEquals("https://example.com/art", row.artwork)
+        val imported = SpotifyImport(SpotifyPlaylistSummary("id", "Mix", row.artwork, null), listOf(row)).availablePlaylist()
+        assertNull(imported.artwork)
+        assertEquals(row.artwork, imported.tracks.single().reviewArtworkUrl)
     }
     @Test fun unavailableRowsRetainPosition() {
         val row = SpotifyMetadataParser.track(JSONObject("""{"item":null}"""), 4)

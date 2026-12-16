@@ -50,4 +50,35 @@ class YotoPlaylistEditDraftTest {
             .getJSONArray("tracks").getJSONObject(0).put("trackUrl", "https://example.com/stream")
         YotoPlaylistEditDraft(original)
     }
+
+    @Test fun structuralComparisonIgnoresObjectOrderButNotTrackOrder() {
+        assertTrue(playlistJsonEqual(
+            JSONObject("""{"duration":12,"tracks":[1,2]}"""),
+            JSONObject("""{"tracks":[1,2],"duration":12.0}""")
+        ))
+        assertFalse(playlistJsonEqual(
+            JSONObject("""{"tracks":[1,2]}"""),
+            JSONObject("""{"tracks":[2,1]}""")
+        ))
+        assertFalse(playlistJsonEqual(
+            JSONObject("""{"cover":null}"""), JSONObject("{}")
+        ))
+    }
+
+    @Test fun saveKeepsIdentityCoverKeysAndUpdatesTotals() {
+        val original = card()
+        original.getJSONObject("metadata").put("cover", JSONObject().put("imageL", "cover"))
+        val draft = YotoPlaylistEditDraft(original)
+        draft.move(1, 0)
+        draft.remove(2)
+        val payload = draft.savePayload()
+        assertEquals("abc12", payload.getString("cardId"))
+        val metadata = payload.getJSONObject("metadata")
+        assertEquals("cover", metadata.getJSONObject("cover").getString("imageL"))
+        assertEquals(25.0, metadata.getJSONObject("media").getDouble("duration"), 0.001)
+        assertEquals(2000L, metadata.getJSONObject("media").getLong("fileSize"))
+        val chapters = payload.getJSONObject("content").getJSONArray("chapters")
+        assertEquals("02", chapters.getJSONObject(0).getString("key"))
+        assertEquals("01", chapters.getJSONObject(1).getString("key"))
+    }
 }

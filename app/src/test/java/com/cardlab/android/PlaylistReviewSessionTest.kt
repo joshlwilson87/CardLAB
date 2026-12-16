@@ -108,4 +108,27 @@ class PlaylistReviewSessionTest {
         session.duplicate(2)
         assertEquals(3, session.review!!.rows.size)
     }
+    @Test fun skipRemainingPreservesReviewedRowsAndAssignments() {
+        val audio = candidate("local")
+        val draft = PlaylistReview("List", listOf(
+            TrackReview(track, audio).approve(), TrackReview(track).skip(),
+            TrackReview(track, audio), TrackReview(track)))
+        val result = skipRemainingTracks(draft)
+        assertEquals(draft.rows.take(2), result.rows.take(2))
+        assertEquals(draft.rows.drop(2).map { it.skip() }, result.rows.drop(2))
+        assertTrue(result.ready)
+        assertEquals(result, skipRemainingTracks(result))
+    }
+
+    @Test fun resetDecisionsPreservesRecordingAndVideoAssignments() {
+        val audio = candidate("local")
+        val draft = PlaylistReview("List", listOf(
+            TrackReview(track, audio).approve(),
+            TrackReview(track, videoLink = "https://example.com/video").skip(),
+            TrackReview(track, audio)))
+        val result = resetReviewDecisions(draft)
+        assertEquals(draft.rows.map { it.copy(decision = ReviewDecision.UNREVIEWED) }, result.rows)
+        assertFalse(result.ready)
+        assertEquals(result, resetReviewDecisions(result))
+    }
 }

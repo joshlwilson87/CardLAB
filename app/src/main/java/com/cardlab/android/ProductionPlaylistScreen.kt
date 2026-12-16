@@ -164,20 +164,19 @@ private fun ConnectedPlaylistScreen(
             var sourceOptions by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val hasReview = session.review != null
                 val enabled = !owner.importing && !session.busy && !scanningFolder
                 Button(enabled = enabled, modifier = Modifier.weight(1f), onClick = {
-                    if (!hasReview && folderUri == null) folderPicker.launch(folderUri)
-                    else if (!hasReview) { folderNotice = null; owner.refreshFolder(folder, explicit = true) }
-                    else if (folderUri == null) catalogPicker.launch(arrayOf("audio/*"))
+                    if (folderUri == null) catalogPicker.launch(arrayOf("audio/*"))
                     else { folderNotice = null; owner.refreshFolder(folder, explicit = true) }
                 }) {
                     Text(when {
                         scanningFolder -> "Scanning…"
-                        !hasReview -> "Audio folder"
-                        folderUri != null -> "Import from folder"
+                        folderUri != null -> "Refresh audio folder"
                         else -> "Import audio"
                     })
+                }
+                if (folderUri != null) {
+                    OutlinedButton(onClick = { catalogPicker.launch(arrayOf("audio/*")) }, enabled = enabled) { Text("Files") }
                 }
                 Box {
                     OutlinedButton(onClick = { sourceOptions = true }, enabled = enabled) { Text("More") }

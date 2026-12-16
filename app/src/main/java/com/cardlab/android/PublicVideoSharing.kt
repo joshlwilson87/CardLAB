@@ -116,7 +116,7 @@ internal fun ShareVideoButton(enabled: Boolean, onShare: (String?) -> Unit) {
     }
     TextButton(onClick = { onShare(target) }, enabled = enabled) {
         RecipientIcon(recipient?.icon)
-        Text(recipient?.let { "Share via ${it.label}" } ?: "Share link")
+        Text(recipient?.let { if (it.label.contains("Seal", ignoreCase = true)) "Download with Seal" else "Share via ${it.label}" } ?: "Share link")
     }
 }
 

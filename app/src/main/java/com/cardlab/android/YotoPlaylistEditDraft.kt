@@ -72,6 +72,7 @@ internal class YotoPlaylistEditDraft(card: JSONObject) {
         val content = originalCard().getJSONObject("content")
         val metadata = originalCard().optJSONObject("metadata") ?: JSONObject()
         val edited = snapshotChapters()
+        val audio = mutableListOf<YotoTranscodedAudio>()
         var duration = 0.0
         var bytes = 0L
         for (i in 0 until edited.length()) {
@@ -80,10 +81,15 @@ internal class YotoPlaylistEditDraft(card: JSONObject) {
             val seconds = track.getDouble("duration")
             val length = track.getLong("fileSize")
             require(seconds.isFinite() && seconds > 0 && length > 0)
+            audio.add(YotoTranscodedAudio(
+                track.getString("trackUrl").removePrefix("yoto:#"), seconds, length,
+                track.getString("format"), track.opt("channels") as? String
+            ))
             duration += seconds
             bytes = Math.addExact(bytes, length)
             chapter.put("duration", seconds).put("fileSize", length)
         }
+        requireMyoReadyAudio(audio)
         require(duration.isFinite())
         content.put("chapters", edited)
         val media = metadata.optJSONObject("media") ?: JSONObject()

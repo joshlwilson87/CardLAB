@@ -41,6 +41,33 @@ internal class YotoPlaylistEditDraft(card: JSONObject) {
         chapter.getJSONArray("tracks").getJSONObject(0).put("title", title)
     }
 
+    /** Build an update for the original card, without mutating the draft. */
+    fun savePayload(): JSONObject {
+        requireMyoShape(title, size)
+        val content = originalCard().getJSONObject("content")
+        val metadata = originalCard().optJSONObject("metadata") ?: JSONObject()
+        val edited = snapshotChapters()
+        var duration = 0.0
+        var bytes = 0L
+        for (i in 0 until edited.length()) {
+            val chapter = edited.getJSONObject(i)
+            val track = chapter.getJSONArray("tracks").getJSONObject(0)
+            val seconds = track.getDouble("duration")
+            val length = track.getLong("fileSize")
+            require(seconds.isFinite() && seconds > 0 && length > 0)
+            duration += seconds
+            bytes = Math.addExact(bytes, length)
+            chapter.put("duration", seconds).put("fileSize", length)
+        }
+        require(duration.isFinite())
+        content.put("chapters", edited)
+        val media = metadata.optJSONObject("media") ?: JSONObject()
+        media.put("duration", duration).put("fileSize", bytes)
+        metadata.put("media", media)
+        return JSONObject().put("cardId", id).put("title", title)
+            .put("content", content).put("metadata", metadata)
+    }
+
     /** Defensive copies prevent callers mutating the draft or original snapshot. */
     fun snapshotChapters(): JSONArray = JSONArray().apply {
         chapters.forEach { put(JSONObject(it.toString())) }

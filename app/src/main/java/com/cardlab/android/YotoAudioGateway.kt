@@ -116,6 +116,35 @@ internal class YotoAudioGateway(
         return YotoPlaylistEditDraft(card)
     }
 
+    /** Save against the original ID, rejecting stale drafts before publication. */
+    suspend fun saveEditDraft(draft: YotoPlaylistEditDraft) {
+        val payload = draft.savePayload()
+        val id = draft.id
+        requireOwned(id)
+        val current = request(contentUrl(id)).getJSONObject("card")
+        val original = draft.originalCard()
+        check(current.optString("cardId") == id && !current.optBoolean("deleted"))
+        check(sameEditableContent(current, original)) {
+            "Playlist changed on Yoto. Reload it before saving."
+        }
+        val saved = request(contentUrl(), payload).getJSONObject("card")
+        check(saved.optString("cardId") == id) {
+            "Unexpected playlist returned. Refresh your library before retrying."
+        }
+        repeat(4) { attempt ->
+            val verified = request(contentUrl(id)).getJSONObject("card")
+            if (verified.optString("cardId") == id && !verified.optBoolean("deleted") &&
+                sameEditableContent(verified, payload)) return
+            if (attempt < 3) delay(1500)
+        }
+        error("Save could not be verified. Refresh your library before retrying.")
+    }
+
+    private fun sameEditableContent(a: JSONObject, b: JSONObject): Boolean =
+        a.optString("title") == b.optString("title") &&
+            a.optJSONObject("content")?.toString() == b.optJSONObject("content")?.toString() &&
+            a.optJSONObject("metadata")?.toString() == b.optJSONObject("metadata")?.toString()
+
     suspend fun rename(id: String, title: String) {
         require(title.isNotBlank() && title == title.trim() && title.length <= MYO_TITLE_MAX)
         requireOwned(id)

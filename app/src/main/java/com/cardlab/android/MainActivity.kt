@@ -602,7 +602,7 @@ class MainActivity : ComponentActivity() {
   var clear by remember { mutableStateOf(false) }
   var showLicense by rememberSaveable { mutableStateOf(false) }
   var creationSource by rememberSaveable { mutableStateOf<String?>(null) }
-  var recentIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+  var recentIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
   var renameId by rememberSaveable { mutableStateOf<String?>(null) }
   var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
   val connected by client.connected.collectAsState()
@@ -656,7 +656,7 @@ class MainActivity : ComponentActivity() {
   LaunchedEffect(connected) {
    if (!connected) {
     if (page != Settings) selected = null
-    recentIds = arrayListOf()
+    recentIds = emptyList()
     renameId = null
     deleteId = null
    }
@@ -682,7 +682,7 @@ class MainActivity : ComponentActivity() {
    navigation = navigation.select(target)
   }
   fun openDetail(playlist: Playlist) {
-   recentIds = ArrayList((listOf(playlist.id) + recentIds).distinct().take(12))
+   recentIds = (listOf(playlist.id) + recentIds).distinct().take(12)
    selected = playlist
    navigate(PlaylistDetail)
   }
@@ -910,7 +910,7 @@ class MainActivity : ComponentActivity() {
      task {
       val account = client.resolveProcessingAccount()
       YotoAudioGateway(client.managementTokenSupplier(account), { error("No audio upload") }).delete(target.id)
-      recentIds = ArrayList(recentIds.filterNot { it == target.id })
+      recentIds = recentIds.filterNot { it == target.id }
       if (page == PlaylistDetail && selected?.id == target.id) back()
       client.refreshLibrary()
       message = "Deleted from Yoto."

@@ -91,8 +91,9 @@ internal fun LibraryScreen(
             contentPadding = PaddingValues(bottom = 12.dp)) {
             item(key = "library-controls") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Box {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
                             OutlinedButton(onClick = { sortMenu = true }) { Text("Sort: ${sort.label}") }
                             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                 LibrarySort.entries.forEach { option ->

@@ -16,13 +16,13 @@ import kotlin.coroutines.resumeWithException
 internal class YotoAudioGateway(
     private val token: suspend () -> String,
     mimeFor: suspend (File) -> String,
-    private val coverFor: suspend (String) -> String = { error("Cover upload is not configured") }
+    private val coverFor: suspend (String) -> String = { error("Cover upload is not configured") },
+    private val client: OkHttpClient = OkHttpClient.Builder().followRedirects(false)
+        .followSslRedirects(false).retryOnConnectionFailure(false)
+        .callTimeout(60, TimeUnit.SECONDS).build()
 ) : AudioCloudGateway {
     private val transport = YotoAudioTransport(token, mimeFor)
     private val base = "https://api.yotoplay.com/".toHttpUrl()
-    private val client = OkHttpClient.Builder().followRedirects(false)
-        .followSslRedirects(false).retryOnConnectionFailure(false)
-        .callTimeout(60, TimeUnit.SECONDS).build()
 
     private suspend fun request(path: HttpUrl, payload: JSONObject? = null, delete: Boolean = false): JSONObject {
         require(path.host == base.host && path.scheme == "https")

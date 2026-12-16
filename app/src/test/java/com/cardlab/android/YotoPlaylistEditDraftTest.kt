@@ -1,5 +1,12 @@
 package com.cardlab.android
 
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -80,6 +87,39 @@ class YotoPlaylistEditDraftTest {
         val chapters = payload.getJSONObject("content").getJSONArray("chapters")
         assertEquals("02", chapters.getJSONObject(0).getString("key"))
         assertEquals("01", chapters.getJSONObject(1).getString("key"))
+    }
+
+    @Test fun lostSaveResponseIsVerifiedAgainstOriginalIdWithoutRepeatingPost() = runBlocking {
+        var remote = card().apply {
+            getJSONObject("metadata").put("cover", JSONObject().put("imageL", "original-cover"))
+        }
+        val draft = YotoPlaylistEditDraft(remote)
+        draft.move(1, 0)
+        val calls = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val operation = "${request.method} ${request.url.encodedPath}"
+            calls.add(operation)
+            val body = when (operation) {
+                "GET /content/mine" -> """{"cards":[{"cardId":"abc12"}]}"""
+                "GET /content/abc12" -> JSONObject().put("card", remote).toString()
+                "POST /content" -> {
+                    val sent = Buffer()
+                    requireNotNull(request.body).writeTo(sent)
+                    remote = JSONObject(sent.readUtf8())
+                    assertEquals("abc12", remote.getString("cardId"))
+                    assertEquals("original-cover", remote.getJSONObject("metadata").getJSONObject("cover").getString("imageL"))
+                    assertEquals("Second", remote.getJSONObject("content").getJSONArray("chapters").getJSONObject(0).getString("title"))
+                    throw java.io.IOException("Simulated lost response after update")
+                }
+                else -> error("Unexpected request")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val gateway = YotoAudioGateway({ "mock-token" }, { "audio/mpeg" }, client = client)
+        gateway.saveEditDraft(draft)
+        assertEquals(listOf("GET /content/mine", "GET /content/abc12", "POST /content", "GET /content/abc12"), calls)
     }
     @Test fun appendAndReplaceReusePreparedAudio() {
         val draft = YotoPlaylistEditDraft(card())

@@ -861,6 +861,10 @@ class MainActivity : ComponentActivity() {
        if (spotifyOwner != null) SpotifyConnectionSettings(spotifyOwner)
        else Text("Connect with Yoto playlist access to manage Spotify here.", style = MaterialTheme.typography.bodySmall)
        HorizontalDivider()
+       if (spotifyOwner != null) {
+        AudioFolderSettings(spotifyOwner)
+        HorizontalDivider()
+       }
        Text("Appearance",style=MaterialTheme.typography.titleLarge)
        Column(Modifier.selectableGroup()) {
         CardLabAppearance.entries.forEach { option ->

@@ -42,6 +42,7 @@ export function router({sessions,oauth,designs,returns,accounts,publicEnrollment
       if(!await ownerLimit(owner))return rateLimited();
       if(path.startsWith('/metadata/')){
         if(!metadata||!metadataAllowed(owner))return json(403,{error:'metadata_not_enabled'});
+        if(!await sessions.maintain(req.headers.get('authorization')))return json(401,{error:'Authentication required'});
         if(method==='GET'&&path==='/metadata/youtube/status')return json(200,{enabled:true});
         if(method==='POST'&&path==='/metadata/youtube/search')return json(200,await metadata.search((await body(req,2048)).query));
         return json(404,{error:'Not found'});

@@ -84,12 +84,16 @@ fun PlaylistJobsScreen(
                 deleting = true
                 try { source.automaticCleanup(id, requireNotNull(activeReferences).invoke()) }
                 finally { deleting = false; cleanupCount = 0 }
-            } else if (count == null) "Cleanup unavailable." else "$count source audio files eligible for cleanup. No files have been deleted."
+            } else when (count) {
+                null -> "Cleanup unavailable."
+                0 -> "No source audio files qualify for cleanup. Files still in use and files from jobs without a saved audio fingerprint are kept."
+                else -> "$count source audio files eligible for cleanup. No files have been deleted."
+            }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { "Could not safely check source files." }
     }
-    // Offer cleanup once when a job observed processing on this screen becomes verified.
-    // Historical completed jobs remain manual; no automatic deletion occurs.
+    // Only a job observed processing here can use the explicitly enabled automatic cleanup.
+    // Historical jobs are only checked on request.
     var observedProcessing by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var offeredCleanup by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(jobs, cleanup, activeReferences != null) {

@@ -2,6 +2,8 @@ package com.cardlab.android
 
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.*
 
@@ -65,9 +67,17 @@ class PlaylistJobsAdapter(
             "Cleanup selection expired."
         }
         val failures = mutableMapOf<String, Int>()
+        val cleanupContext = currentCoroutineContext()
         val result = manager.deleteConfirmedSources(id, selected.accountKey, selected.references, {
             savedDraftAudioReferences(context) + activeReferences
+        }, verify = { reference, hash ->
+            val failure = verifyCleanupSource(context, reference, hash) {
+                cleanupContext.ensureActive()
+            }
+            if (failure != null) failures[failure] = (failures[failure] ?: 0) + 1
+            failure == null
         }) { reference ->
+            cleanupContext.ensureActive()
             val failure = if (automatic && !AudioImportFolder(context, selected.accountKey).automaticCleanup()) "automatic cleanup disabled"
                 else deleteSourceDocument(context, reference, selected.accountKey, folderOnly = automatic)
             if (failure != null) failures[failure] = (failures[failure] ?: 0) + 1

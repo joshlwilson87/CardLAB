@@ -54,7 +54,8 @@ class AudioProcessingEngineTest {
         var acquisitionAccount: String? = null
         val original = File(root, "original.mp3").apply { writeText("original") }
         val working = File(root, "working")
-        val source = AudioCandidate("Song", listOf("Artist"), 1000, AudioOrigin.LOCAL_FILE, original.path)
+        val source = AudioCandidate("Song", listOf("Artist"), 1000, AudioOrigin.LOCAL_FILE,
+            "content://provider/document/audio%3Aoriginal")
         val job = AudioJob(collection = AudioCollection("Mix", listOf(
             AudioWorkItem(2, "First", source), AudioWorkItem(0, "Second", source)
         )), accountKey = "account")
@@ -80,7 +81,11 @@ class AudioProcessingEngineTest {
 
     @Test fun orderedDuplicatesAndCleanup() { runBlocking {
         val f = Fixture(temp.newFolder())
-        assertEquals(AudioStage.COMPLETE, f.run().stage)
+        val complete = f.run()
+        assertEquals(AudioStage.COMPLETE, complete.stage)
+        val hash = f.original.inputStream().use { requireNotNull(cleanupAudioHash(it)) }
+        assertEquals(mapOf(2 to hash, 0 to hash), complete.sourceSha256)
+        assertEquals(complete, AudioJobCodec.decode(AudioJobCodec.encode(complete)))
         assertEquals(listOf(2, 0), f.gateway.tracks.map { it.occurrence })
         assertEquals("account", f.acquisitionAccount)
         assertEquals(1, f.gateway.uploads)
@@ -195,9 +200,11 @@ class AudioProcessingEngineTest {
         val second = "content://provider/document/audio%3A2"
         val items = listOf(AudioWorkItem(0, "First", f.source.copy(reference = first)),
             AudioWorkItem(1, "Second", f.source.copy(reference = second)))
+        val hash = "a".repeat(64)
         val complete = f.job.copy(collection = AudioCollection("Mix", items),
             stage = AudioStage.COMPLETE, verified = true, playlist = CloudPlaylistReceipt("playlist"),
-            uploaded = mapOf(0 to CloudAudioReceipt("a"), 1 to CloudAudioReceipt("b")), ready = setOf(0, 1))
+            uploaded = mapOf(0 to CloudAudioReceipt("a"), 1 to CloudAudioReceipt("b")), ready = setOf(0, 1),
+            sourceSha256 = mapOf(0 to hash, 1 to hash))
         f.store.save(complete)
         val manager = AudioJobManager(f.store, f.engine, this)
         try {
@@ -206,17 +213,26 @@ class AudioProcessingEngineTest {
             f.store.save(pending)
             assertEquals(emptyList<String>(), manager.cleanupCandidates(complete.id, "account") { setOf(alias) })
             val deleted = mutableListOf<String>()
-            val result = manager.deleteConfirmedSources(complete.id, "account", setOf(first, second), { setOf(alias) }) {
+            val result = manager.deleteConfirmedSources(complete.id, "account", setOf(first, second), { setOf(alias) },
+                verify = { _, _ -> error("Protected sources should not be read") }) {
                 deleted.add(it); true
             }
             assertEquals(SourceCleanupResult(0, 2), result)
             assertTrue(deleted.isEmpty())
             assertTrue(manager.cleanupCandidates(complete.id, "other") { emptySet() }.isEmpty())
-            val result2 = manager.deleteConfirmedSources(complete.id, "account", setOf(first), { emptySet() }) {
+            val changed = manager.deleteConfirmedSources(complete.id, "account", setOf(first), { emptySet() },
+                verify = { reference, original -> reference == first && original == "b".repeat(64) }) {
+                error("A changed document must not be deleted")
+            }
+            assertEquals(SourceCleanupResult(0, 1), changed)
+            val result2 = manager.deleteConfirmedSources(complete.id, "account", setOf(first), { emptySet() },
+                verify = { reference, original -> reference == first && original == hash }) {
                 deleted.add(it); true
             }
             assertEquals(SourceCleanupResult(1, 0), result2)
             assertEquals(listOf(first), deleted)
+            f.store.save(complete.copy(sourceSha256 = emptyMap()))
+            assertTrue(manager.cleanupCandidates(complete.id, "account") { emptySet() }.isEmpty())
         } finally { manager.close() }
     } }
 

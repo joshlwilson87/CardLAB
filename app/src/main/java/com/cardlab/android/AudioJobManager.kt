@@ -118,44 +118,47 @@ class AudioJobManager(
     /** Conservative cleanup candidates only. No folder-wide enumeration. */
     suspend fun cleanupCandidates(id: String, accountKey: String,
                                   protectedDraftReferences: () -> Set<String>): List<String> = withContext(Dispatchers.IO) {
-        synchronized(lock) { eligibleCleanup(id, accountKey, protectedDraftReferences) }
+        synchronized(lock) { eligibleCleanup(id, accountKey, protectedDraftReferences).keys.toList() }
     }
 
     private fun eligibleCleanup(id: String, accountKey: String,
-                                protectedDraftReferences: () -> Set<String>): List<String> {
-        if (!permittedAccount(accountKey) || id in running) return emptyList()
-        val job = store.load(id) ?: return emptyList()
+                                protectedDraftReferences: () -> Set<String>): Map<String, String> {
+        if (!permittedAccount(accountKey) || id in running) return emptyMap()
+        val job = store.load(id) ?: return emptyMap()
         if (job.accountKey != accountKey || !job.verified || job.stage != AudioStage.COMPLETE ||
-            job.publicationPending) return emptyList()
+            job.publicationPending) return emptyMap()
         val protected = store.list().filter { it.id != id &&
             (!it.verified || it.stage != AudioStage.COMPLETE || it.publicationPending || it.id in running) }
             .flatMap { other -> other.collection.items.map { it.source.reference } + listOfNotNull(other.collection.artwork) }.toSet() +
             protectedDraftReferences()
         val protectedKeys = protected.map(::audioDocumentKey).toSet()
-        return job.collection.items.filter { it.occurrence in job.ready && it.source.origin == AudioOrigin.LOCAL_FILE }
-            .map { it.source.reference }.filter {
-                it.startsWith("content://") && audioDocumentKey(it) !in protectedKeys
-            }.distinctBy(::audioDocumentKey)
+        return job.collection.items.filter {
+            it.source.origin == AudioOrigin.LOCAL_FILE && it.source.reference.startsWith("content://")
+        }.groupBy { audioDocumentKey(it.source.reference) }.filterKeys { it !in protectedKeys }.values.mapNotNull { items ->
+            val hashes = items.map { item -> job.sourceSha256[item.occurrence]?.takeIf { item.occurrence in job.ready } }
+            hashes.distinct().singleOrNull()?.let { items.first().source.reference to it }
+        }.toMap()
     }
 
     /** Recheck eligibility while excluding job enqueue/start. Never delete newly eligible files
      * that were not included in the user's confirmed selection. */
     internal suspend fun deleteConfirmedSources(id: String, accountKey: String, confirmed: Set<String>,
-        protectedDraftReferences: () -> Set<String>, delete: (String) -> Boolean): SourceCleanupResult =
+        protectedDraftReferences: () -> Set<String>, verify: (String, String) -> Boolean,
+        delete: (String) -> Boolean): SourceCleanupResult =
         withContext(Dispatchers.IO) {
-            synchronized(lock) {
-                val eligible = eligibleCleanup(id, accountKey, protectedDraftReferences).toSet()
-                var deleted = 0
-                var retained = 0
-                for (reference in confirmed) {
-                    if (reference !in eligible || !permittedAccount(accountKey)) {
-                        retained++
-                        continue
-                    }
-                    if (delete(reference)) deleted++ else retained++
+            val eligible = synchronized(lock) { eligibleCleanup(id, accountKey, protectedDraftReferences) }
+            var deleted = 0
+            for (reference in confirmed) {
+                coroutineContext.ensureActive()
+                val hash = eligible[reference] ?: continue
+                if (!permittedAccount(accountKey) || !verify(reference, hash)) continue
+                coroutineContext.ensureActive()
+                synchronized(lock) {
+                    if (eligibleCleanup(id, accountKey, protectedDraftReferences)[reference] == hash &&
+                        permittedAccount(accountKey) && delete(reference)) deleted++
                 }
-                SourceCleanupResult(deleted, retained)
             }
+            SourceCleanupResult(deleted, confirmed.size - deleted)
         }
 
     suspend fun removeHistory(id: String, accountKey: String): Boolean = withContext(Dispatchers.IO) {

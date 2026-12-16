@@ -21,7 +21,8 @@ data class AudioJob(
     val failureStage: AudioStage? = null,
     val failureHttpStatus: Int? = null,
     val failureLimit: MyoLimit? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val sourceSha256: Map<Int, String> = emptyMap()
 ) {
     init {
         require(UUID.fromString(id).toString() == id)
@@ -117,6 +118,7 @@ internal object AudioJobCodec {
                     putRecordingDetails(item.source)
                     put("uploaded", job.uploaded[item.occurrence]?.reference)
                     put("ready", item.occurrence in job.ready)
+                    put("sourceSha256", job.sourceSha256[item.occurrence])
                 })
             }
         })
@@ -128,12 +130,16 @@ internal object AudioJobCodec {
         val rows = json.getJSONArray("items")
         val uploaded = mutableMapOf<Int, CloudAudioReceipt>()
         val ready = mutableSetOf<Int>()
+        val sourceSha256 = mutableMapOf<Int, String>()
         val items = (0 until rows.length()).map { index ->
             val row = rows.getJSONObject(index)
             val id = row.getInt("occurrence")
             val artists = row.getJSONArray("artists")
             (row.opt("uploaded") as? String)?.let { uploaded[id] = CloudAudioReceipt(it) }
             if (row.getBoolean("ready")) ready.add(id)
+            (row.opt("sourceSha256") as? String)
+                ?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+                ?.let { sourceSha256[id] = it }
             AudioWorkItem(id, row.getString("title"), AudioCandidate(
                 row.getString("sourceTitle"),
                 (0 until artists.length()).map { artists.getString(it) },
@@ -156,7 +162,8 @@ internal object AudioJobCodec {
             failureStage = (json.opt("failureStage") as? String)?.let { AudioStage.valueOf(it) },
             failureHttpStatus = (json.opt("failureHttpStatus") as? Number)?.toInt(),
             failureLimit = (json.opt("failureLimit") as? String)?.let { MyoLimit.valueOf(it) },
-            createdAt = json.optLong("createdAt", 0L)
+            createdAt = json.optLong("createdAt", 0L),
+            sourceSha256 = sourceSha256
         )
     }
 }

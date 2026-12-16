@@ -143,9 +143,13 @@ class AudioProcessingEngine(
                 val gateway = gatewayForAccount(accountKey)
                 check(directory.isDirectory || directory.mkdirs())
                 val preparedSources = mutableMapOf<Pair<AudioOrigin, String>, CloudAudioReceipt>()
+                val preparedHashes = mutableMapOf<Pair<AudioOrigin, String>, String>()
                 for (item in job.collection.items) {
                     val sourceKey = item.source.origin to item.source.reference
-                    if (item.occurrence in job.ready) preparedSources[sourceKey] = job.uploaded.getValue(item.occurrence)
+                    if (item.occurrence in job.ready) {
+                        preparedSources[sourceKey] = job.uploaded.getValue(item.occurrence)
+                        job.sourceSha256[item.occurrence]?.let { preparedHashes[sourceKey] = it }
+                    }
                 }
                 for (item in job.collection.items) {
                     coroutineContext.ensureActive()
@@ -154,7 +158,9 @@ class AudioProcessingEngine(
                     val sourceKey = item.source.origin to item.source.reference
                     val prepared = preparedSources[sourceKey]
                     if (prepared != null) {
-                        checkpoint(job.copy(uploaded = job.uploaded + (key to prepared), ready = job.ready + key))
+                        val hashes = preparedHashes[sourceKey]?.let { job.sourceSha256 + (key to it) } ?: job.sourceSha256
+                        checkpoint(job.copy(uploaded = job.uploaded + (key to prepared), ready = job.ready + key,
+                            sourceSha256 = hashes))
                         continue
                     }
                     var receipt = job.uploaded[key]
@@ -174,6 +180,8 @@ class AudioProcessingEngine(
                                 }))
                         }
                         coroutineContext.ensureActive()
+                        val sourceHash = if (item.source.origin == AudioOrigin.LOCAL_FILE && item.source.reference.startsWith("content://"))
+                            input.inputStream().use { cleanupAudioHash(it) { coroutineContext.ensureActive() } } else null
                         stage(AudioStage.PREPARING)
                         val inspected = preparation.inspect(input)
                         if (inspected.durationMs != null && inspected.durationMs > MYO_TRACK_SECONDS * 1000)
@@ -189,12 +197,14 @@ class AudioProcessingEngine(
                                     (bytes.toDouble() / it).coerceIn(0.0, 1.0)
                                 }))
                         }
-                        checkpoint(job.copy(uploaded = job.uploaded + (key to receipt)))
+                        checkpoint(job.copy(uploaded = job.uploaded + (key to receipt),
+                            sourceSha256 = sourceHash?.let { job.sourceSha256 + (key to it) } ?: job.sourceSha256))
                     }
                     stage(AudioStage.TRANSCODING)
                     val ready = gateway.awaitReady(requireNotNull(receipt))
                     checkpoint(job.copy(uploaded = job.uploaded + (key to ready), ready = job.ready + key))
                     preparedSources[sourceKey] = ready
+                    job.sourceSha256[key]?.let { preparedHashes[sourceKey] = it }
                 }
                 val tracks = job.collection.items.map {
                     CloudTrack(it.occurrence, it.title, job.uploaded.getValue(it.occurrence))

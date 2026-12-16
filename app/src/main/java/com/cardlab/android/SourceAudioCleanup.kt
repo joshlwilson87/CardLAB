@@ -3,8 +3,38 @@ package com.cardlab.android
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import java.io.InputStream
+import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 
 internal data class SourceCleanupResult(val deleted: Int, val retained: Int)
+
+/** Hash the acquired original, before conversion, and recheck it before deleting its document. */
+internal fun cleanupAudioHash(input: InputStream, checkActive: () -> Unit = {}): String? {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        checkActive()
+        val count = input.read(buffer)
+        if (count < 0) break
+        total += count
+        if (total > 512L * 1024 * 1024) return null
+        digest.update(buffer, 0, count)
+    }
+    return if (total == 0L) null else digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+}
+
+internal fun verifyCleanupSource(context: Context, reference: String, expected: String,
+                                 checkActive: () -> Unit): String? = try {
+    val original = context.contentResolver.openInputStream(Uri.parse(reference))
+    val actual = original?.use { cleanupAudioHash(it, checkActive) }
+    if (actual == expected) null else "source changed or unavailable"
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    "source could not be verified"
+}
 
 /** Tree and individually selected document URIs may refer to the same provider document. */
 internal fun audioDocumentKey(reference: String): String {

@@ -19,4 +19,12 @@ class SourceAudioCleanupTest {
         assertNotEquals(audioDocumentKey(direct), audioDocumentKey(tree.replace("provider", "other")))
         assertNotEquals(audioDocumentKey(direct), audioDocumentKey(tree.replace("Track.mp3", "Other.mp3")))
     }
+
+    @Test fun fingerprintUsesRecordingBytesRatherThanFileIdentity() {
+        val original = "first recording".byteInputStream().use { cleanupAudioHash(it) }
+        assertEquals(64, requireNotNull(original).length)
+        assertEquals(original, "first recording".byteInputStream().use { cleanupAudioHash(it) })
+        assertNotEquals(original, "other recording".byteInputStream().use { cleanupAudioHash(it) })
+        assertNull(ByteArray(0).inputStream().use { cleanupAudioHash(it) })
+    }
 }

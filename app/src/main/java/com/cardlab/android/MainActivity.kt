@@ -613,6 +613,7 @@ class MainActivity : ComponentActivity() {
   val screens = rememberSaveableStateHolder()
   val processingAccount by client.processingAccount.collectAsState()
   val loginGeneration by client.loginChanges.collectAsState()
+  var editSession by remember(loginGeneration, connected) { mutableStateOf<PlaylistEditSession?>(null) }
   val dashboard = page in setOf(Home, CreateHub)
   LaunchedEffect(dashboard, page, connected, loginGeneration) {
    if ((!dashboard && page != Settings) || !connected || !client.hasRememberedPlaylistAccount || processingAccount != null) return@LaunchedEffect
@@ -700,6 +701,16 @@ class MainActivity : ComponentActivity() {
   fun libraryAction(playlist: Playlist, action: LibraryAction) {
    if (busy || !connected || playlists.none { it.id == playlist.id }) return
    when (action) {
+    LibraryAction.EDIT -> task {
+     val origin = navigation
+     val account = client.resolveProcessingAccount()
+     val preparation = AndroidAudioPreparation(AudioCompatibilityPolicy { yotoPreparedAudioMime(it) != null }, NativeAacConverter())
+     val gateway = YotoAudioGateway(client.managementTokenSupplier(account), { file ->
+      requireNotNull(yotoPreparedAudioMime(preparation.format(file)))
+     })
+     val editor = PlaylistEditSession.open(gateway, playlist.id)
+     if (navigation == origin && client.processingAccount.value == account) editSession = editor
+    }
     LibraryAction.WRITE -> {
      openDetail(playlist)
      val actions = playlistCardActions(playlist.id, connected, playlists)
@@ -747,6 +758,21 @@ class MainActivity : ComponentActivity() {
     studioReturnsToOrigin = true
     navigate(Studio)
    }
+  }
+  editSession?.let { editor ->
+   val preparation = remember(editor) { AndroidAudioPreparation(AudioCompatibilityPolicy { yotoPreparedAudioMime(it) != null }, NativeAacConverter()) }
+   val picker = rememberPlaylistEditAudioPicker(preparation)
+   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    PlaylistEditHost(editor, picker, allowLiveSave = connected, onExit = { editSession = null }, onSaved = {
+     editSession = null
+     task {
+      client.refreshLibrary()
+      selected = selected?.let { old -> client.library.value.playlists.firstOrNull { it.id == old.id } ?: old }
+      message = "Playlist updated."
+     }
+    })
+   }
+   return
   }
   if (page == Studio && scan.mode.isEmpty()) {
    screens.SaveableStateProvider(Studio.name) {
@@ -836,11 +862,14 @@ class MainActivity : ComponentActivity() {
       PlaylistDetail -> {
        val playlist = playlists.firstOrNull { it.id == playlistId } ?: selected
        if (playlist == null) Text("Open a playlist from your library.")
-       else PlaylistDetailContent(playlist, chapters, scan.history, linkedDesigns,
+       else {
+        if (belongsToLibrary) OutlinedButton(onClick = { libraryAction(playlist, LibraryAction.EDIT) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Edit playlist") }
+        PlaylistDetailContent(playlist, chapters, scan.history, linkedDesigns,
         cardActions = cardActions, canEdit = belongsToLibrary && !busy,
         onLibraryAction = { libraryAction(playlist, it) }, onNewDesign = { startStudio(playlist) },
         onDesign = { startStudio(playlist, it) },
         onDirect = { confirmDirect = true }, onDonor = { confirmDonor = true }, onHistory = { navigate(History) })
+       }
       }
       CardManagement -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
        OutlinedButton(onClick={selected = null; confirmDonor = true},modifier=Modifier.fillMaxWidth()){Text("Copy a card")}

@@ -27,7 +27,7 @@ internal enum class LibrarySort(val label: String) {
     TITLE_ASC("Title A–Z"), TITLE_DESC("Title Z–A"), UPDATED("Recently updated")
 }
 internal enum class LibraryAction(val label: String) {
-    WRITE("Write to card"), DESIGN("Design a label"), RENAME("Rename"), ARTWORK("Change artwork"), DELETE("Delete")
+    EDIT("Edit playlist"), WRITE("Write to card"), DESIGN("Design a label"), RENAME("Rename"), ARTWORK("Change artwork"), DELETE("Delete")
 }
 
 internal fun libraryItems(items: List<Playlist>, query: String, filter: LibraryFilter, sort: LibrarySort): List<Playlist> {

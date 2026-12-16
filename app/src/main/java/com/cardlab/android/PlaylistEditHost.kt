@@ -13,7 +13,7 @@ internal data class PlaylistEditLocalAudio(val file: File, val title: String)
 @Composable
 internal fun PlaylistEditHost(
     session: PlaylistEditSession,
-    pickAudio: suspend () -> PlaylistEditLocalAudio?,
+    pickAudio: suspend (suspend (PlaylistEditLocalAudio) -> Unit) -> Unit,
     allowLiveSave: Boolean,
     onExit: () -> Unit,
     onSaved: () -> Unit
@@ -52,10 +52,10 @@ internal fun PlaylistEditHost(
         onSave = { runOperation { session.save(); onSaved() } },
         onCancel = onExit,
         onAdd = { runOperation {
-            pickAudio()?.let { session.appendLocal(it.file, it.title) { _, _ -> } }
+            pickAudio { session.appendLocal(it.file, it.title) { _, _ -> } }
         } },
         onReplace = { index -> runOperation {
-            pickAudio()?.let { session.replaceLocal(index, it.file) { _, _ -> } }
+            pickAudio { session.replaceLocal(index, it.file) { _, _ -> } }
         } },
         revision = revision
     )

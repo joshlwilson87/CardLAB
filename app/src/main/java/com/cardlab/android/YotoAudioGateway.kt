@@ -124,20 +124,39 @@ internal class YotoAudioGateway(
         val current = request(contentUrl(id)).getJSONObject("card")
         val original = draft.originalCard()
         check(current.optString("cardId") == id && !current.optBoolean("deleted"))
+        // An earlier save may have succeeded despite a lost response.
+        if (sameEditableContent(current, payload)) return
         check(sameEditableContent(current, original)) {
             "Playlist changed on Yoto. Reload it before saving."
         }
-        val saved = request(contentUrl(), payload).getJSONObject("card")
-        check(saved.optString("cardId") == id) {
-            "Unexpected playlist returned. Refresh your library before retrying."
+        var writeFailure: Exception? = null
+        try {
+            val saved = request(contentUrl(), payload).getJSONObject("card")
+            check(saved.optString("cardId") == id) {
+                "Unexpected playlist returned."
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Never automatically repeat a potentially successful POST.
+            writeFailure = failure
         }
         repeat(4) { attempt ->
-            val verified = request(contentUrl(id)).getJSONObject("card")
-            if (verified.optString("cardId") == id && !verified.optBoolean("deleted") &&
-                sameEditableContent(verified, payload)) return
+            try {
+                val verified = request(contentUrl(id)).getJSONObject("card")
+                if (verified.optString("cardId") == id && !verified.optBoolean("deleted") &&
+                    sameEditableContent(verified, payload)) return
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (writeFailure == null) writeFailure = failure
+            }
             if (attempt < 3) delay(1500)
         }
-        error("Save could not be verified. Refresh your library before retrying.")
+        throw IllegalStateException(
+            "Save could not be confirmed. Reload the playlist before making further changes.",
+            writeFailure
+        )
     }
 
     private fun sameEditableContent(a: JSONObject, b: JSONObject): Boolean =

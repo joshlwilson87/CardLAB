@@ -19,6 +19,13 @@ internal fun YouTubeVideoSettings() {
     var configured by remember { mutableStateOf(YouTubeVideoLinks.hasKey(context)) }
     var key by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
+    var sharedStatus by remember { mutableStateOf("Not checked") }
+    LaunchedEffect(showing) {
+        if (showing) {
+            sharedStatus = "Checking…"
+            sharedStatus = withContext(Dispatchers.IO) { sharedYouTubeStatus(context) }
+        }
+    }
     var working by remember { mutableStateOf(false) }
     fun close() {
         if (!working) {
@@ -29,13 +36,15 @@ internal fun YouTubeVideoSettings() {
     }
 
     OutlinedButton(onClick = { showing = true }) {
-        Text(if (configured) "YouTube API key configured" else "Configure YouTube video search")
+        Text(if (configured) "YouTube API key configured" else "YouTube video search settings")
     }
     if (!showing) return
     AlertDialog(onDismissRequest = ::close, title = { Text("YouTube video search") },
         text = {
             Column {
-                Text("Optional. Enable YouTube Data API v3 in Google Cloud and use a key restricted to that API. Each track uses a search request and may also request video details. Your Google Cloud project sets the limits.")
+                Text("Shared metadata: $sharedStatus")
+                Text(if (configured) "Your personal key overrides shared metadata." else "CardLAB automatically uses shared metadata when enabled for this device.")
+                Text("Optional personal key: enable YouTube Data API v3 in Google Cloud and restrict the key to that API.")
                 OutlinedTextField(key, { key = it.take(128); status = null }, enabled = !working,
                     label = { Text(if (configured) "Replacement API key" else "API key") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
@@ -65,4 +74,22 @@ internal fun YouTubeVideoSettings() {
             } else status = "Check the API key format and try again."
         }) { Text("Save key") } },
         dismissButton = { TextButton(enabled = !working, onClick = ::close) { Text("Close") } })
+}
+
+internal suspend fun sharedYouTubeStatus(context: android.content.Context): String {
+    val settings = runCatching { StudioCanvaConnection(context).load() }.getOrNull()
+        ?: return "Connect your CardLAB gateway first"
+    return try {
+        if (CanvaGateway(settings.endpoint, { settings.session }).sharedMetadataEnabled()) "Available" else "Not enabled"
+    } catch (error: CanvaGatewayError) {
+        when (error.code) {
+            401 -> "Reconnect your CardLAB gateway"
+            403, 404 -> "Not enabled for this device"
+            else -> "Temporarily unavailable"
+        }
+    } catch (_: java.io.IOException) {
+        "Temporarily unavailable"
+    } catch (_: org.json.JSONException) {
+        "Temporarily unavailable"
+    }
 }

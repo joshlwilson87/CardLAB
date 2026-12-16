@@ -108,6 +108,14 @@ internal class YotoAudioGateway(
         }) { "This item is unavailable in your Yoto library." }
     }
 
+    /** Read-only entry point; ownership is checked before exposing editable content. */
+    suspend fun loadEditDraft(id: String): YotoPlaylistEditDraft {
+        requireOwned(id)
+        val card = request(contentUrl(id)).getJSONObject("card")
+        check(card.optString("cardId") == id && !card.optBoolean("deleted"))
+        return YotoPlaylistEditDraft(card)
+    }
+
     suspend fun rename(id: String, title: String) {
         require(title.isNotBlank() && title == title.trim() && title.length <= MYO_TITLE_MAX)
         requireOwned(id)

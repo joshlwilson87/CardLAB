@@ -614,6 +614,8 @@ class MainActivity : ComponentActivity() {
   val processingAccount by client.processingAccount.collectAsState()
   val loginGeneration by client.loginChanges.collectAsState()
   var editSession by remember(loginGeneration, connected) { mutableStateOf<PlaylistEditSession?>(null) }
+  var editedPlaylistId by remember(loginGeneration) { mutableStateOf<String?>(null) }
+  var playlistRevision by remember { mutableStateOf(0) }
   val dashboard = page in setOf(Home, CreateHub)
   LaunchedEffect(dashboard, page, connected, loginGeneration) {
    if ((!dashboard && page != Settings) || !connected || !client.hasRememberedPlaylistAccount || processingAccount != null) return@LaunchedEffect
@@ -636,8 +638,8 @@ class MainActivity : ComponentActivity() {
   val playlistId = selected?.id
   val belongsToLibrary = connected && playlists.any { it.id == playlistId }
   val cardActions = remember(playlistId, connected, playlists) { playlistCardActions(playlistId, connected, playlists) }
-  var chapters by remember(page, playlistId, loginGeneration, belongsToLibrary) { mutableStateOf(emptyList<String>()) }
-  LaunchedEffect(page, playlistId, loginGeneration, belongsToLibrary) {
+  var chapters by remember(page, playlistId, loginGeneration, belongsToLibrary, playlistRevision) { mutableStateOf(emptyList<String>()) }
+  LaunchedEffect(page, playlistId, loginGeneration, belongsToLibrary, playlistRevision) {
    if (page == PlaylistDetail && belongsToLibrary && playlistId != null) {
     try { chapters = client.scannedMetadata(playlistId)?.chapters.orEmpty() }
     catch (cancelled: CancellationException) { throw cancelled }
@@ -765,10 +767,12 @@ class MainActivity : ComponentActivity() {
    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
     PlaylistEditHost(editor, picker, allowLiveSave = connected, onExit = { editSession = null }, onSaved = {
      editSession = null
+     editedPlaylistId = editor.draft.id
+     playlistRevision++
      task {
       client.refreshLibrary()
       selected = selected?.let { old -> client.library.value.playlists.firstOrNull { it.id == old.id } ?: old }
-      message = "Playlist updated."
+      message = "Playlist updated. Existing printed labels are unchanged."
      }
     })
    }
@@ -864,6 +868,15 @@ class MainActivity : ComponentActivity() {
        if (playlist == null) Text("Open a playlist from your library.")
        else {
         if (belongsToLibrary) OutlinedButton(onClick = { libraryAction(playlist, LibraryAction.EDIT) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Edit playlist") }
+        if (editedPlaylistId == playlist.id && linkedDesigns.isNotEmpty()) {
+         Text("Track order or titles may have changed. Refresh any printed tracklist in Studio.", style = MaterialTheme.typography.bodySmall)
+         linkedDesigns.forEach { design ->
+          TextButton(onClick = {
+           startStudio(playlist, design)
+           studioSession.editor?.side(true)
+          }) { Text("Review rear label: ${design.title}") }
+         }
+        }
         PlaylistDetailContent(playlist, chapters, scan.history, linkedDesigns,
         cardActions = cardActions, canEdit = belongsToLibrary && !busy,
         onLibraryAction = { libraryAction(playlist, it) }, onNewDesign = { startStudio(playlist) },

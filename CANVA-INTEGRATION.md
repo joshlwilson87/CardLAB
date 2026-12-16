@@ -1,21 +1,20 @@
-# Canva integration
-Target: full deterministic Connect API workflow, not a manual-only substitute.
+# Card Studio Canva integration
 
-## Confirmed API contract
-See https://www.canva.dev/docs/apps/rest-apis/authentication/
-and https://www.canva.dev/docs/apps/rest-apis/reference/designs/create-design/
-and https://www.canva.dev/docs/apps/rest-apis/reference/exports/get-design-export-job/
-Use custom dimensions, 20 pixels/mm based on printed dimensions including cutting allowance. Standard 1088 x 1720. Validate 40..8000 each and area <=25,000,000; scale down proportionally if needed. Use title <=255 characters. Optional uploaded asset_id can seed a design as flat artwork.
-## Security
-OAuth authorization code + PKCE, state verification and server-side token exchange. Client secret and refresh tokens never in APK or Git. Backend must authenticate CardLAB user, bind Canva session and ownership, avoid open proxy endpoints, use HTTPS and encrypted token storage. No deployment or cloud provider selected yet.
-## Workflow
-1. Select design in Canva within Card Studio, choose front/rear, save project.
-2. Authenticate via secure backend; create custom design with optional uploaded image.
-3. Persist association of project and side to Canva design ID; launch returned edit URL using Android ACTION_VIEW.
-4. Return to CardLAB; request PNG export, poll bounded job, download result promptly (URLs expire in 24h), validate MIME, image bounds, size, aspect ratio.
-5. Import as full-cover image layer with undo; keep editable Canva design association and original native layers until confirmed replacement. PDF exporter owns cutting border and exact physical dimensions.
-6. Reopen and refresh exported image. Manual PNG import remains fallback.
-## Registration
-Public integration draft for own development if permitted on account; private team integration requires Enterprise. Confirm scopes design:content:write, design:content:read, design:meta:read, asset:write and asset:read as needed.
-## Remaining
-Choose backend hosting and user authentication, register actual Canva integration, implement server/client, test on real account and Android. Do not claim end-to-end operational yet.
+Phase 1 extends the existing [Node/SQLite Canva gateway](canva-backend/README.md). Studio can search and page through the connected Canva account's published Brand Templates, check the selected template's data fields, and create an editable design with the playlist title and optional cover. It saves a separate link for each card face. Reopening a linked design requests a fresh editor URL using the saved gateway design ID because Canva's editor URLs expire after 30 days. The user returns to Studio and confirms PNG retrieval for the selected face. The existing export validation and print pipeline still handle the artwork.
+
+Deploy the gateway to the provisioned Cloudflare Worker using the [Workers Free and D1 handover](canva-backend/CLOUDFLARE.md).
+
+## Canva configuration
+
+1. Use the existing OAuth user integration in the [Canva Developer Portal](https://www.canva.com/developers/). Canva's Autofill reference explicitly includes Canva for Nonprofits. Brand Template endpoints also require the authorized user to have Brand Template access and access to the published template in the selected Canva team. Private team integrations require Enterprise. For a nonprofit-only pilot without Enterprise, use the public integration's development access available in the portal and verify the intended tester can authorize it. General public distribution requires Canva review. [Autofill eligibility](https://www.canva.dev/docs/connect/api-reference/autofills/create-design-autofill-job/) · [Integration types](https://www.canva.dev/docs/connect/creating-integrations/)
+2. Keep the exact registered HTTPS gateway callback ending in `/oauth/callback`. Enable `brandtemplate:meta:read` for listing and `brandtemplate:content:read` for datasets. Retain `design:content:write` to create designs, `design:meta:read` to read Autofill results and refresh editor URLs, `design:content:read` to export, and `asset:write` plus `asset:read` to upload covers and poll for the uploaded asset ID. The existing OAuth authorization code flow uses PKCE and exchanges tokens on the server. [Authorization](https://www.canva.dev/docs/connect/authentication/) · [List templates](https://www.canva.dev/docs/connect/api-reference/brand-templates/list-brand-templates/) · [Dataset](https://www.canva.dev/docs/connect/api-reference/brand-templates/get-brand-template-dataset/) · [Upload cover](https://www.canva.dev/docs/connect/api-reference/assets/create-asset-upload-job/) · [Autofill status](https://www.canva.dev/docs/connect/api-reference/autofills/get-design-autofill-job/)
+3. Publish a one-page Brand Template in the Canva team. Use the exact pixel dimensions displayed in Studio's Canva dialog for the project, including the existing cutting allowance (1088 × 1720 px with the defaults). In Canva's data autofill setup, bind a text element to `playlist_title` and, optionally, an image frame to `playlist_cover`. Field names are case-sensitive. A title-only run can leave an image placeholder for editing in Canva. Studio checks field types before creation and rejects multi-page designs when Canva supplies their page count. The PNG return flow checks the export contains one image and matches the card's proportions and image size limits. Canva's preview-only page metadata API is excluded from the integration so it can use the public review path.
+4. Deploy the existing gateway with its persistent storage, encryption key, registered Canva credentials, and PNG export host allowlist. Use D1 on Workers, or SQLite on standalone Node. Set `CANVA_BRAND_TEMPLATES=true` after adding the scopes in Canva. Import an operator-issued profile in Studio and select **Connect Canva** or **Reconnect Canva** to grant the enlarged scope set. Profiles and credentials stay private. [Gateway deployment and profile provisioning](canva-backend/README.md)
+
+## Pilot acceptance
+
+- In a playlist project, browse templates, try a search, select the published template, and verify the title and cover in Canva. Try **Title only** with the same template.
+- Edit the design in Canva, return to Studio, and select **Retrieve artwork**. Repeat separately for the rear. Reopen the project and verify that each face opens its own Canva design and imports only that face's PNG. Check undo and native Studio layer editing.
+- Try a missing or mistyped title field, a multi-page or wrong-sized template, an expired profile, and a connected user without template access. Check the sized-design and manual PNG alternatives as applicable.
+
+The live nonprofit authorization, template publication, and Android/Canva round trip require the operator's Canva team and gateway. Jobs remain resumable for one hour from creation. Cancelling or clearing a checkpoint does not delete any Canva assets or designs already created. Canva can retain designs created from incompatible templates. A design with an incompatible PNG can stay linked so it can be corrected in Canva. Use **Unlink Canva design** on the selected face to choose another template while keeping the local artwork. A lost response during initial job creation may require checking Canva before retrying.

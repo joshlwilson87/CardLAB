@@ -37,6 +37,12 @@ class StudioEditorState(initial:StudioDesign) {
         change(if(back)design.copy(rearStyle=next) else design.copy(background=next.color,gradientEnd=next.end,gradientAngle=next.angle,rearStyle=design.rearStyle ?: if(design.backLayers!=null)design.style(true) else null))
     }
     fun side(value:Boolean){endGesture();if(value && design.backLayers==null)change(design.copy(backLayers=emptyList(),rearStyle=design.style(false)));back=value;selectedId=null}
+    internal fun replaceRearTracklist(layers: List<StudioLayer>) {
+        if (!back) return
+        endGesture()
+        change(design.copy(backLayers = layers))
+        select(null)
+    }
     fun select(id:String?){selectedId=id?.takeIf{key->layers.any{it.id==key}}}
     private fun replace(next:List<StudioLayer>)=change(if(back)design.copy(backLayers=next)else design.copy(layers=next))
     fun add(kind:StudioLayerKind,imageRef:String?=null,imageAspect:Double?=null){

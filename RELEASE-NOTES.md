@@ -1,3 +1,10 @@
+## v0.2.9 — Family beta
+
+- Home, Library, Create, Cards and Studio make it easier to find recent content and resume unfinished work. Library adds search, filters, sorting, rename and delete. Playlist details put card writing and label design first.
+- Share a Spotify show or episode to CardLAB to find its public RSS feed. Open Yoto's podcast creation page with the feed ready to paste, or build a curated episode collection in CardLAB.
+- See which Spotify account is connected, switch accounts, and use the improved local audio picker. Each phone keeps its own drafts, designs and settings.
+- Studio adds a streamlined editor, self-service Canva connection when the gateway is configured, and editable rear labels with tracklists that adapt to the available space. Existing designs and actual-size printing are supported.
+
 ## v0.2.8
 
 - Share a Spotify podcast show or episode to CardLAB, or paste its link under Create → Podcasts. CardLAB looks for the publisher’s public RSS feed and asks you to choose when the match is uncertain.

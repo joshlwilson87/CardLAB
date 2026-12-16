@@ -8,3 +8,9 @@ local.properties
 *.pfx
 
 .kotlin/
+
+canva-backend/node_modules/
+canva-backend/.wrangler/
+canva-backend/.dev.vars*
+canva-backend/.env*
+canva-backend/wrangler.local.json

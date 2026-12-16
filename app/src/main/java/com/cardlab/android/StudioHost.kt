@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -18,14 +22,21 @@ import coil.request.SuccessResult
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 
 @Composable
-fun StudioHost(
+internal fun StudioHost(
     session: StudioSession,
+    playlists: List<Playlist>,
     returnAfterEditor: Boolean,
     onClose: () -> Unit,
     hubHeader: @Composable () -> Unit,
-    hubNavigation: @Composable () -> Unit
+    hubNavigation: @Composable () -> Unit,
+    loadTrackTitles: suspend (String) -> List<StudioTrackMetadata> = { emptyList() }
 ) {
     val context=LocalContext.current
     val store=remember{StudioStore(context)}
@@ -47,9 +58,66 @@ fun StudioHost(
     var dimensions by remember{mutableStateOf(false)}
     var notice by remember{mutableStateOf("")}
     var rename by remember{mutableStateOf(false)}
-    var canva by rememberSaveable{mutableStateOf(false)}
+    var canva by rememberSaveable { mutableStateOf<StudioCanvaEntry?>(null) }
+    var snap by rememberSaveable { mutableStateOf(true) }
+    var editorSettings by rememberSaveable { mutableStateOf(false) }
     var templates by rememberSaveable { mutableStateOf(false) }
     var newTemplate by rememberSaveable { mutableStateOf(false) }
+    val connection = remember { StudioCanvaConnection(context) }
+    var resumeCount by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val lifecycle = (context as? LifecycleOwner)?.lifecycle
+        val listener = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeCount++
+        }
+        lifecycle?.addObserver(listener)
+        onDispose { lifecycle?.removeObserver(listener) }
+    }
+    LaunchedEffect(queueReady, resumeCount, session.canvaReturnRequested, editor?.design?.id, editor?.back,
+        editor?.design?.canvaId(editor?.back == true), canva, printing) {
+        if (!queueReady || canva != null || printing) return@LaunchedEffect
+        val requested = session.canvaReturnRequested
+        try {
+            val saved = withContext(Dispatchers.IO) {
+                val profile = connection.load() ?: return@withContext null
+                val pending = connection.returnCheckpoint.load()?.let(StudioCanvaReturn::decode)
+                    ?: return@withContext null
+                if (!pending.isCurrent(connection.fingerprint(profile), System.currentTimeMillis())) {
+                    connection.returnCheckpoint.clear()
+                    return@withContext null
+                }
+                profile to pending
+            } ?: return@LaunchedEffect
+            val (profile, pending) = saved
+            var state = editor
+            if (state == null && requested) {
+                val project = projects.firstOrNull { pending.matches(it, pending.back) } ?: return@LaunchedEffect
+                state = StudioEditorState(project).apply { side(pending.back) }
+                editor = state
+                return@LaunchedEffect // Re-run with the restored project/face.
+            }
+            if (state == null) return@LaunchedEffect
+            if (!pending.matches(state.design, state.back)) {
+                if (requested) notice = "Open the Canva project and face to review its artwork."
+                return@LaunchedEffect
+            }
+            val status = CanvaGateway(profile.endpoint, { profile.session }).returnStatus(pending.id, pending.attempt)
+            if (pending.accepts(status) && editor === state && pending.matches(state.design, state.back)) {
+                val claimed = withContext(Dispatchers.IO) {
+                    if (connection.returnCheckpoint.load() != pending.encode()) false
+                    else { connection.returnCheckpoint.clear(); true }
+                }
+                if (claimed && editor === state && pending.matches(state.design, state.back)) {
+                    canva = StudioCanvaEntry.Update
+                }
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) {
+            if (requested) notice = "Canva return is unavailable. You can use Update artwork."
+        } finally {
+            if (requested) session.canvaReturnRequested = false
+        }
+    }
     val images=remember{mutableStateMapOf<String,Bitmap>()}
     fun task(action:suspend ()->Unit){scope.launch{
         try{error="";action()}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"Studio operation failed"}
@@ -160,26 +228,81 @@ fun StudioHost(
         else if(editor!=null){
             val state=editor!!
             var options by remember { mutableStateOf(false) }
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
-            if (!keyboardOpen) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-                Box {
-                    TextButton(onClick={options=true}){Text("Design options")}
-                    DropdownMenu(expanded=options,onDismissRequest={options=false}){
-                        DropdownMenuItem(text={Text("Dimensions")},onClick={options=false;dimensions=true})
-                        DropdownMenuItem(text={Text("Rename")},onClick={options=false;rename=true})
-                        DropdownMenuItem(text={Text("Templates")},onClick={options=false;templates=true})
-                    }
+            var tracklist by rememberSaveable(state.design.id) { mutableStateOf(false) }
+            if (tracklist && state.back) {
+                key(state.design.id) {
+                    StudioTracklistDialog(state.design,
+                        loadTitles = { state.design.playlistId?.let { loadTrackTitles(it) }.orEmpty() },
+                        onApply = { layers ->
+                            if (editor === state) state.replaceRearTracklist(layers)
+                            tracklist = false
+                        }, onClose = { tracklist = false })
                 }
-                TextButton(onClick={printing=true}){Text("Print queue")}
-                TextButton(onClick={canva=true}){Text("Canva")}
             }
-            if(canva)StudioCanvaDialog(state.design,state.back,store,{state.change(it)},{canva=false})
-            Box(Modifier.weight(1f)){
-                StudioEditorScreen(state,images,{importTarget=state to state.back;picker.launch("image/*")},{design->task{store.save(design);projects=store.list();notice="Design saved"}},
-                    {design,rear->if(queue.sumOf{it.copies}<200){queue=queue+StudioPrintItem(design,rear);printing=true}},
-                    {closeEditor()})
+            var queueOptions by remember { mutableStateOf(false) }
+            fun addToQueue() {
+                if (queue.sumOf { it.copies } < 200) {
+                    queue = queue + StudioPrintItem(state.design, state.back)
+                    printing = true
+                } else notice = "The print queue is full."
             }
+            canva?.let { entry ->
+                key(state.design.id, state.back, entry) {
+                    StudioCanvaDialog(
+                        state.design, state.back, store,
+                        playlist = playlists.firstOrNull { it.id == state.design.playlistId },
+                        loadCover = { artwork(it, 512) },
+                        onChange = { state.change(it) },
+                        onClose = { canva = null },
+                        entry = entry
+                    )
+                }
+            }
+            StudioEditorScreen(
+                state, images,
+                onImport = { importTarget = state to state.back; picker.launch("image/*") },
+                onSave = { design -> task { store.save(design); projects = store.list(); notice = "Design saved" } },
+                onClose = ::closeEditor,
+                snap = snap,
+                workspaceActions = {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box {
+                            StudioAction("Design", Icons.Outlined.Edit, onClick = { options = true })
+                            DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
+                                DropdownMenuItem(text = { Text("Dimensions") }, onClick = { options = false; dimensions = true })
+                                DropdownMenuItem(text = { Text("Rename") }, onClick = { options = false; rename = true })
+                                DropdownMenuItem(text = { Text("Templates") }, onClick = { options = false; templates = true })
+                            }
+                        }
+                        Box {
+                            StudioAction("Print queue", Icons.AutoMirrored.Outlined.List, onClick = { queueOptions = true })
+                            DropdownMenu(expanded = queueOptions, onDismissRequest = { queueOptions = false }) {
+                                DropdownMenuItem(text = { Text("Add this face to queue") }, onClick = { queueOptions = false; addToQueue() })
+                                DropdownMenuItem(text = { Text("View print queue") }, onClick = { queueOptions = false; printing = true })
+                            }
+                        }
+                        StudioAction("Settings", Icons.Outlined.Settings, onClick = { editorSettings = true })
+                    }
+                },
+                onDesignInCanva = { canva = StudioCanvaEntry.Design },
+                onEditInCanva = { canva = StudioCanvaEntry.Edit },
+                onUpdateArtwork = { canva = StudioCanvaEntry.Update },
+                onGenerateTracklist = { tracklist = true }
+            )
+            if (editorSettings) AlertDialog(
+                onDismissRequest = { editorSettings = false },
+                title = { Text("Studio settings") },
+                text = {
+                    Column {
+                        FilterChip(selected = snap, onClick = { snap = !snap }, label = { Text("Snap to edges and centre") })
+                        TextButton(onClick = { editorSettings = false; canva = StudioCanvaEntry.Settings }) {
+                            Text("Canva connection and import")
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { editorSettings = false }) { Text("Done") } }
+            )
             if(templates)AlertDialog(onDismissRequest={templates=false},title={Text("Replace front design with template?")},text={
                 Column {
                     Text("Your current front layers will be replaced. Undo restores them.")

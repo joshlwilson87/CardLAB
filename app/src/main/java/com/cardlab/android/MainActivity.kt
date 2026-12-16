@@ -557,6 +557,7 @@ class MainActivity : ComponentActivity() {
  override fun onNewIntent(intent: Intent) {
   super.onNewIntent(intent)
   receivePodcast(intent)
+  if (isCanvaReturnHint(intent)) studioSession.canvaReturnRequested = true
  }
 
  override fun onCreate(savedInstanceState: Bundle?) {
@@ -572,6 +573,7 @@ class MainActivity : ComponentActivity() {
   sharedPodcast = savedInstanceState?.getString("sharedPodcast")
   if (savedInstanceState == null) receivePodcast(intent)
   appearance = CardLabAppearance.fromPreference(getSharedPreferences("appearance", MODE_PRIVATE).getString("theme", null))
+  if (isCanvaReturnHint(intent)) studioSession.canvaReturnRequested = true
   setContent {
    CardLabTheme(appearance) {
     val background = MaterialTheme.colorScheme.background
@@ -740,14 +742,21 @@ class MainActivity : ComponentActivity() {
   BackHandler(scan.mode.isNotEmpty() || navigation.canGoBack) {
    if (scan.mode.isNotEmpty()) finishScan() else back()
   }
+  LaunchedEffect(studioSession.canvaReturnRequested, page, scan.mode) {
+   if (studioSession.canvaReturnRequested && page != Studio && scan.mode.isEmpty()) {
+    studioReturnsToOrigin = true
+    navigate(Studio)
+   }
+  }
   if (page == Studio && scan.mode.isEmpty()) {
    screens.SaveableStateProvider(Studio.name) {
-    StudioHost(studioSession,
+    StudioHost(studioSession, playlists = playlists,
      returnAfterEditor = studioReturnsToOrigin,
      onClose = ::back,
      hubHeader = { HubHeader(Studio.title, onBack = if (navigation.canGoBack) ::back else null,
       onSettings = { navigate(Settings) }) },
-     hubNavigation = { AppTabs(Studio) { if (it != Studio) selectTab(it) } })
+     hubNavigation = { AppTabs(Studio) { if (it != Studio) selectTab(it) } },
+     loadTrackTitles = { id -> client.scannedMetadata(id, includeTracklist = true)?.tracklist.orEmpty() })
    }
    return
   }

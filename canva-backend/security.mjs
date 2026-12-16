@@ -50,8 +50,9 @@ export function sessions(store,{clock=Date.now,ttl=3600000}={}){
         if(record.renewUntil && record.window && record.expires-now<=record.window/2){
           const next=Math.min(record.renewUntil,now+record.window);
           if(next>record.expires){
-            if(!await store.replace(key,record,{...record,expires:next}))return null;
-            return {expires:next};
+            if(await store.replace(key,record,{...record,expires:next}))return {expires:next};
+            const current=await store.get(key);
+            return current?.expires>clock()?{expires:current.expires}:null;
           }
         }
         return {expires:record.expires};

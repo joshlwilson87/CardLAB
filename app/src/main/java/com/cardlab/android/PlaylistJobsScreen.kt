@@ -81,6 +81,23 @@ fun PlaylistJobsScreen(
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { "Could not safely check source files." }
     }
+    // Offer cleanup once when a job observed processing on this screen becomes verified.
+    // Historical completed jobs remain manual; no automatic deletion occurs.
+    var observedProcessing by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var offeredCleanup by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    LaunchedEffect(jobs, cleanup, activeReferences != null) {
+        if (activeReferences == null) return@LaunchedEffect
+        val running = jobs.filter { it.canCancel && !it.simulated }.map { it.id }
+        observedProcessing = ArrayList((observedProcessing + running).distinct())
+        if (cleanup != null) return@LaunchedEffect
+        val finished = jobs.firstOrNull {
+            it.id in observedProcessing && it.id !in offeredCleanup &&
+                it.phase == PlaylistJobPhase.COMPLETE && it.canOpenPlaylist
+        } ?: return@LaunchedEffect
+        offeredCleanup = ArrayList(offeredCleanup + finished.id)
+        cleanupMessage = null
+        cleanup = finished.id
+    }
     var removal by remember { mutableStateOf<String?>(null) }
     var cancellation by remember { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {

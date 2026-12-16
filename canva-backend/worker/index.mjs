@@ -7,6 +7,8 @@ import {oauth} from '../oauth.mjs';
 import {designs} from '../designs.mjs';
 import {pngStream} from '../download.mjs';
 import {json,rateLimited,router} from '../router.mjs';
+import {youtubeMetadata} from '../youtube.mjs';
+import {sharedMetadata} from '../metadata-cache.mjs';
 import {d1Store} from './d1.mjs';
 
 export default {
@@ -32,7 +34,12 @@ export default {
       const store=d1Store(env.DB),encryption=vault(config.key),api=adapter(config);
       const shared={store,vault:encryption,adapter:api,serial:store.serial};
       const service=designs({...shared,brandTemplates:config.brandTemplates});
+      const metadataOwners=new Set((env.YOUTUBE_ALLOWED_OWNERS??'').split(',').map(v=>v.trim()).filter(Boolean));
+      const metadata=env.YOUTUBE_API_KEY&&metadataOwners.size
+        ? sharedMetadata({store,upstream:youtubeMetadata({key:env.YOUTUBE_API_KEY})})
+        : null;
       return await router({
+        metadata,metadataAllowed:owner=>metadataOwners.has(owner),
         sessions:sessions(store),store,download:pngStream(config),
         oauth:oauth({...config,...shared}),
         designs:service,

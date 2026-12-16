@@ -54,6 +54,12 @@ class CanvaGateway(endpoint:String,private val session:()->String,private val ht
             JSONObject(source.readUtf8())
         }
     }
+    internal suspend fun sharedMetadataEnabled(): Boolean =
+        call("metadata", "youtube", "status").getBoolean("enabled")
+
+    internal suspend fun searchSharedMetadata(query: String): JSONObject =
+        call("metadata", "youtube", "search", body = JSONObject().put("query", query.take(200)))
+
     data class Authorization(val url: String, val automatic: Boolean)
     suspend fun beginAuthorization(attempt: String): Authorization {
         val result = call("oauth", "begin", body = JSONObject().put("attempt", attempt))

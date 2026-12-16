@@ -5,7 +5,7 @@ import {MetadataError} from './youtube.mjs';
 function fixture(options={}){
   let calls=0;
   const handle=router({
-    sessions:{authenticate:async token=>token==='Bearer family'?'family':token==='Bearer stranger'?'stranger':null},
+    sessions:{authenticate:async token=>token==='Bearer family'?'family':token==='Bearer stranger'?'stranger':null,maintain:async()=>({expires:Date.now()+3600000})},
     metadataAllowed:owner=>owner==='family',
     metadata:{search:async query=>{calls++;if(query==='quota')throw new MetadataError(429,'metadata_quota');return {items:[{id:query}]};}},
     ...options
@@ -41,4 +41,10 @@ test('quota errors include retry guidance and unknown paths fail',async()=>{
   assert.equal(result.headers.get('retry-after'),'900');
   assert.deepEqual(await result.json(),{error:'metadata_quota'});
   assert.equal((await f.request('unknown')).status,404);
+});
+
+test('expired session during maintenance cannot search',async()=>{
+  const f=fixture({sessions:{authenticate:async()=> 'family',maintain:async()=>null}});
+  assert.equal((await f.request('search','family',{query:'song'})).status,401);
+  assert.equal(f.calls(),0);
 });

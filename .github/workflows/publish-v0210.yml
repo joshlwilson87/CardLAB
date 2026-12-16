@@ -1,0 +1,36 @@
+name: Publish verified CardLAB 0.2.10 APK
+on:
+  push:
+    branches: [cardlab-v0210-release-upload]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify, upload and publish the approved release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          asset=CardLAB-0.2.10.apk
+          digest=ab65ee990c331669d0fff522d095ae2af718b851dadcbff9e0212dbbfb290059
+          printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -
+          gh api "$api/485549579" | jq -e '
+            .draft and (.prerelease|not) and .tag_name=="v0.2.10" and
+            .target_commitish=="cba503bf86ddc4afe36f8213f96733a503e1e951" and (.assets|length)==0'
+          tagged=$(git ls-remote origin refs/tags/v0.2.10 | cut -f1)
+          [[ -z "$tagged" || "$tagged" == "cba503bf86ddc4afe36f8213f96733a503e1e951" ]]
+          gh release upload v0.2.10 "$asset" --repo "$GITHUB_REPOSITORY"
+          gh api "$api/485549579" | jq -e --arg digest "sha256:$digest" '
+            .draft and (.assets|length)==1 and .assets[0].name=="CardLAB-0.2.10.apk" and
+            .assets[0].size==24444771 and .assets[0].state=="uploaded" and .assets[0].digest==$digest'
+          gh api "$api/latest" | jq -e '
+            .tag_name=="v0.2.9" and (.draft|not) and (.prerelease|not) and
+            .assets[0].digest=="sha256:19db70d62aaec8adadf5327e128ebc268baf4549e46e08277b4d8b3e0c49d020"'
+          gh release edit v0.2.10 --draft=false --latest --repo "$GITHUB_REPOSITORY"

@@ -765,7 +765,7 @@ class MainActivity : ComponentActivity() {
    val preparation = remember(editor) { AndroidAudioPreparation(AudioCompatibilityPolicy { yotoPreparedAudioMime(it) != null }, NativeAacConverter()) }
    val picker = rememberPlaylistEditAudioPicker(preparation)
    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-    PlaylistEditHost(editor, picker, allowLiveSave = connected, onExit = { editSession = null }, onSaved = {
+    PlaylistEditHost(editor, picker, allowLiveSave = false, onExit = { editSession = null }, onSaved = {
      editSession = null
      editedPlaylistId = editor.draft.id
      playlistRevision++

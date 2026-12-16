@@ -51,7 +51,7 @@ internal fun PlaylistEditHost(
         busy = busy,
         saveEnabled = allowLiveSave && !session.requiresReload,
         error = error,
-        onSave = { runOperation { session.save(); onSaved() } },
+        onSave = { if (allowLiveSave) runOperation { session.save(); onSaved() } },
         onCancel = onExit,
         onAdd = { runOperation {
             pickAudio { session.appendLocal(it.file, it.title) { _, _ -> } }

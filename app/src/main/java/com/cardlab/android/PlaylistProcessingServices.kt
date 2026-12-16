@@ -17,7 +17,7 @@ internal class PlaylistProcessingServices(
     private val app = context.applicationContext
     private val store = PrivateAudioJobStore(app)
     val permittedAudio = PermittedAudioStore(app)
-    private val engine = AudioProcessingEngine(
+    val engine = AudioProcessingEngine(
         store,
         app.noBackupFilesDir.resolve("audio-working"),
         listOf(LocalAudioAcquisition(app), ApprovedAudioAcquisition(permittedAudio, account),

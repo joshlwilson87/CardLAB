@@ -771,6 +771,12 @@ class MainActivity : ComponentActivity() {
   editSession?.let { editor ->
    val preparation = remember(editor) { AndroidAudioPreparation(AudioCompatibilityPolicy { yotoPreparedAudioMime(it) != null }, NativeAacConverter()) }
    val picker = rememberPlaylistEditAudioPicker(preparation)
+   val owner = playlistIntegration.active?.takeIf { it.account == processingAccount }
+   var reviewRequest by remember(editor) { mutableStateOf<kotlinx.coroutines.CompletableDeferred<PlaylistReview?>?>(null) }
+   val request = reviewRequest
+   if (request != null && owner != null) {
+    PlaylistEditSpotifyDialog(owner) { request.complete(it) }
+   }
    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
     PlaylistEditHost(editor, picker, allowLiveSave = false, onExit = { editSession = null }, onSaved = {
      editSession = null
@@ -781,7 +787,11 @@ class MainActivity : ComponentActivity() {
       selected = selected?.let { old -> client.library.value.playlists.firstOrNull { it.id == old.id } ?: old }
       message = "Playlist updated. Existing printed labels are unchanged."
      }
-    })
+    }, engine = app.playlistProcessing.engine, reviewSpotify = if (owner == null) null else ({
+     val deferred = kotlinx.coroutines.CompletableDeferred<PlaylistReview?>()
+     reviewRequest = deferred
+     try { deferred.await() } finally { reviewRequest = null; deferred.cancel() }
+    }))
    }
    return
   }

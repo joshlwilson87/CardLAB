@@ -67,6 +67,7 @@ class PlaylistJobsAdapter(
             "Cleanup selection expired."
         }
         val failures = mutableMapOf<String, Int>()
+        var thumbnailsDeleted = 0
         val cleanupContext = currentCoroutineContext()
         val result = manager.deleteConfirmedSources(id, selected.accountKey, selected.references, {
             savedDraftAudioReferences(context) + activeReferences
@@ -79,14 +80,16 @@ class PlaylistJobsAdapter(
         }) { reference ->
             cleanupContext.ensureActive()
             val failure = if (automatic && !AudioImportFolder(context, selected.accountKey).automaticCleanup()) "automatic cleanup disabled"
-                else deleteSourceDocument(context, reference, selected.accountKey, folderOnly = automatic)
+                else deleteCleanupThumbnails(context, reference, selected.accountKey) {
+                    deleteSourceDocument(context, reference, selected.accountKey, folderOnly = automatic)
+                }.let { (error, count) -> thumbnailsDeleted += count; error }
             if (failure != null) failures[failure] = (failures[failure] ?: 0) + 1
             failure == null
         }
         val protected = result.retained - failures.values.sum()
         if (protected > 0) failures["still in use"] = protected
         val details = failures.entries.joinToString(", ") { "${it.value} ${it.key}" }
-        return "${result.deleted} files deleted. ${result.retained} files retained." +
+        return "${result.deleted} audio files deleted. $thumbnailsDeleted thumbnails deleted. ${result.retained} audio files retained." +
             (if (details.isNotEmpty()) " ($details)." else "") + " Your Yoto playlist is unchanged."
     }
 

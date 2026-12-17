@@ -8,6 +8,15 @@ class StudioTracklistLayoutTest {
         override fun width(text: String, sizePt: Double) = text.codePointCount(0, text.length) * sizePt * .55
         override fun lineHeight(sizePt: Double) = sizePt * 1.2
     }
+    @Test fun singleLineTruncatesWithoutDroppingTracks() {
+        val titles = listOf("Short", "Very long title ".repeat(30), "Another song")
+        val layout = StudioTracklistLayout.fit(titles, null, metrics, singleLine = true)!!
+        assertEquals(6, layout.lines.size)
+        assertEquals("Short", layout.lines[1].text)
+        assertTrue(layout.lines[3].text.endsWith("…"))
+        assertEquals("Another song", layout.lines[5].text)
+        assertEquals(3, titles.size)
+    }
     @Test fun fitsTenTracksAtReadableSize() {
         val layout = StudioTracklistLayout.fit(List(10) { "Song title ${it+1}" }, null, metrics)!!
         assertTrue(layout.fontPt >= 8)

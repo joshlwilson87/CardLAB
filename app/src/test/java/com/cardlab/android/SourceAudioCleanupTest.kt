@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SourceAudioCleanupTest {
+    @Test fun thumbnailMatchesExactStemOnly() {
+        assertTrue(matchesCleanupThumbnail("Track.mp3", "Track.webp", "image/webp"))
+        assertTrue(matchesCleanupThumbnail("Track.m4a", "Track.JPG", "application/octet-stream"))
+        assertFalse(matchesCleanupThumbnail("Track.mp3", "Track 2.jpg", "image/jpeg"))
+        assertFalse(matchesCleanupThumbnail("Track.mp3", "cover.jpg", "image/jpeg"))
+        assertFalse(matchesCleanupThumbnail("Track.mp3", "Track.jpg", "vnd.android.document/directory"))
+    }
     @Test fun genericMimeAudioMatchesImporter() {
         assertTrue(isCleanupAudio("application/octet-stream", "Track.MP3"))
         assertTrue(isCleanupAudio("", "Track.m4a"))

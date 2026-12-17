@@ -101,3 +101,43 @@ internal fun deleteSourceDocument(context: Context, reference: String, account: 
       catch (_: java.io.FileNotFoundException) { "file unavailable" }
       catch (_: Exception) { "storage provider error" }
 }
+
+/** Only exact-stem image sidecars, never generic cover art or directories. */
+internal fun matchesCleanupThumbnail(audioName: String, imageName: String, mime: String): Boolean {
+    val stem = audioName.substringBeforeLast('.', "")
+    return stem.isNotBlank() && imageName.substringBeforeLast('.', "") == stem &&
+        imageName.substringAfterLast('.').lowercase(java.util.Locale.ROOT) in setOf("jpg", "jpeg", "png", "webp") &&
+        (mime.startsWith("image/") || mime == "application/octet-stream" || mime.isBlank())
+}
+
+/** Best effort, restricted to the explicitly writable download folder. */
+internal fun deleteCleanupThumbnails(context: Context, reference: String, account: String,
+                                     deleteAudio: () -> String?): Pair<String?, Int> {
+    data class Child(val id: String, val name: String, val mime: String, val flags: Long)
+    val plan = runCatching {
+        val original = Uri.parse(reference)
+        val source = writableSourceUri(context, original, account) ?: return@runCatching null
+        val tree = AudioImportFolder(context, account).selected() ?: return@runCatching null
+        val id = DocumentsContract.getDocumentId(source)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_FLAGS)
+        val rows = context.contentResolver.query(children, columns, null, null, null)?.use { cursor ->
+            buildList { while (cursor.moveToNext()) add(Child(cursor.getString(0), cursor.getString(1).orEmpty(),
+                cursor.getString(2).orEmpty(), cursor.getLong(3))) }
+        } ?: return@runCatching null
+        val audio = rows.singleOrNull { it.id == id } ?: return@runCatching null
+        val stem = audio.name.substringBeforeLast('.', "")
+        if (rows.any { it.id != id && isCleanupAudio(it.mime, it.name) && it.name.substringBeforeLast('.', "") == stem })
+            return@runCatching null
+        rows.filter { it.id != id && matchesCleanupThumbnail(audio.name, it.name, it.mime) &&
+            it.flags and DocumentsContract.Document.FLAG_SUPPORTS_DELETE.toLong() != 0L }
+            .map { DocumentsContract.buildDocumentUriUsingTree(tree, it.id) }
+    }.getOrNull().orEmpty()
+    val failure = deleteAudio()
+    if (failure != null) return failure to 0
+    val count = plan.count { uri ->
+        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }.getOrDefault(false)
+    }
+    return null to count
+}

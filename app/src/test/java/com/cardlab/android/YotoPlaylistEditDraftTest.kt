@@ -94,8 +94,9 @@ class YotoPlaylistEditDraftTest {
             getJSONObject("metadata").put("cover", JSONObject().put("imageL", "original-cover"))
         }
         val draft = YotoPlaylistEditDraft(remote)
-        draft.move(1, 0)
+        draft.replaceAudio(1, YotoTranscodedAudio("replacement", 30.0, 2000, "mp3", "mono").receipt(), "Replacement")
         val calls = mutableListOf<String>()
+        var posted: JSONObject? = null
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val operation = "${request.method} ${request.url.encodedPath}"
@@ -106,10 +107,10 @@ class YotoPlaylistEditDraftTest {
                 "POST /content" -> {
                     val sent = Buffer()
                     requireNotNull(request.body).writeTo(sent)
-                    remote = JSONObject(sent.readUtf8())
-                    assertEquals("abc12", remote.getString("cardId"))
-                    assertEquals("original-cover", remote.getJSONObject("metadata").getJSONObject("cover").getString("imageL"))
-                    assertEquals("Second", remote.getJSONObject("content").getJSONArray("chapters").getJSONObject(0).getString("title"))
+                    posted = JSONObject(sent.readUtf8())
+                    remote = JSONObject(requireNotNull(posted).toString())
+                    remote.getJSONObject("content").getJSONArray("chapters").getJSONObject(1)
+                        .getJSONArray("tracks").getJSONObject(0).put("uid", "assigned-by-yoto")
                     throw java.io.IOException("Simulated lost response after update")
                 }
                 else -> error("Unexpected request")
@@ -120,6 +121,15 @@ class YotoPlaylistEditDraftTest {
         val gateway = YotoAudioGateway({ "mock-token" }, { "audio/mpeg" }, client = client)
         gateway.saveEditDraft(draft)
         assertEquals(listOf("GET /content/mine", "GET /content/abc12", "POST /content", "GET /content/abc12"), calls)
+        val payload = requireNotNull(posted)
+        assertEquals("abc12", payload.getString("cardId"))
+        assertEquals("original-cover", payload.getJSONObject("metadata").getJSONObject("cover").getString("imageL"))
+        val chapters = payload.getJSONObject("content").getJSONArray("chapters")
+        assertEquals(listOf("First", "Replacement", "Third"), (0 until 3).map { chapters.getJSONObject(it).getString("title") })
+        val replacement = chapters.getJSONObject(1)
+        assertEquals("02", replacement.getString("key"))
+        assertEquals("keep", replacement.getString("customMetadata"))
+        assertEquals("yoto:#replacement", replacement.getJSONArray("tracks").getJSONObject(0).getString("trackUrl"))
     }
     @Test fun appendAndReplaceReusePreparedAudio() {
         val draft = YotoPlaylistEditDraft(card())

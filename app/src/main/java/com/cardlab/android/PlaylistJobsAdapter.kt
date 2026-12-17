@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.*
 
@@ -77,10 +78,13 @@ class PlaylistJobsAdapter(
             }
             if (failure != null) failures[failure] = (failures[failure] ?: 0) + 1
             failure == null
-        }) { reference ->
+        }) { reference, protectedKeys ->
             cleanupContext.ensureActive()
             val failure = if (automatic && !AudioImportFolder(context, selected.accountKey).automaticCleanup()) "automatic cleanup disabled"
-                else deleteCleanupThumbnails(context, reference, selected.accountKey) {
+                else deleteCleanupThumbnails(context, reference, selected.accountKey, protectedKeys, canContinue = {
+                    cleanupContext.isActive && account.value == selected.accountKey &&
+                        (!automatic || AudioImportFolder(context, selected.accountKey).automaticCleanup())
+                }) {
                     deleteSourceDocument(context, reference, selected.accountKey, folderOnly = automatic)
                 }.let { (error, count) -> thumbnailsDeleted += count; error }
             if (failure != null) failures[failure] = (failures[failure] ?: 0) + 1

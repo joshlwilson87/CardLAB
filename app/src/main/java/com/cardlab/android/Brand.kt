@@ -54,7 +54,7 @@ private val LocalCardLabDark = androidx.compose.runtime.compositionLocalOf { fal
  }
  val scheme = if (appearance == CardLabAppearance.Playful) Playful else if (dark) Dark else Light
  androidx.compose.runtime.CompositionLocalProvider(LocalCardLabDark provides dark) {
- MaterialTheme(colorScheme=scheme, typography=base.copy(headlineLarge=base.headlineLarge.copy(fontWeight=FontWeight.ExtraBold),headlineMedium=base.headlineMedium.copy(fontWeight=FontWeight.Bold),titleLarge=base.titleLarge.copy(fontWeight=FontWeight.Bold)),shapes=Shapes(medium=RoundedCornerShape(16.dp),large=RoundedCornerShape(24.dp)),content=content)
+ MaterialTheme(colorScheme=scheme, typography=base.copy(headlineLarge=base.headlineLarge.copy(fontWeight=FontWeight.ExtraBold),headlineMedium=base.headlineMedium.copy(fontWeight=FontWeight.Bold),titleLarge=base.titleLarge.copy(fontWeight=FontWeight.Bold)),shapes=Shapes(medium=RoundedCornerShape(8.dp),large=RoundedCornerShape(12.dp)),content=content)
  }
 }
 @Composable fun BrandHeader(modifier: Modifier = Modifier) {
@@ -67,7 +67,7 @@ private val LocalCardLabDark = androidx.compose.runtime.compositionLocalOf { fal
  }
 }
 @Composable fun ActionTile(title:String, subtitle:String, color:Color, onClick:()->Unit, modifier:Modifier=Modifier, compact:Boolean=false, marker:String?=null) {
- Card(onClick=onClick,modifier=modifier,colors=CardDefaults.cardColors(containerColor=color,contentColor=Ink),shape=RoundedCornerShape(24.dp)) {
+ Card(onClick=onClick,modifier=modifier,colors=CardDefaults.cardColors(containerColor=color,contentColor=Ink),shape=MaterialTheme.shapes.large) {
   Column(Modifier.padding(if (compact) 12.dp else 20.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
    Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
     marker?.let { Text(it, Modifier.clearAndSetSemantics {}, style=MaterialTheme.typography.titleMedium) }

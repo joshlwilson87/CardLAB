@@ -3,6 +3,9 @@ package com.cardlab.android
 import java.io.File
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal class PlaylistEditFailure(message: String) : IllegalStateException(message)
 
 /** One editing session per opened playlist. Host disables editing during operations. */
 internal class PlaylistEditSession private constructor(
@@ -15,25 +18,37 @@ internal class PlaylistEditSession private constructor(
     var requiresReload = false
         private set
 
-    suspend fun appendLocal(file: File, title: String, progress: (Long, Long?) -> Unit) =
+    suspend fun appendLocal(file: File, title: String, progress: (PlaylistEditProgress) -> Unit) =
         operations.withLock {
             check(!requiresReload)
             checkAccount()
             require(title.isNotBlank())
-            val ready = gateway.awaitReady(gateway.upload(file, progress))
+            requireMyoShape(draft.title, draft.size + 1)
+            val ready = prepareLocal(file, progress)
             checkAccount()
             draft.append(CloudTrack(draft.size + 1, title.trim(), ready))
         }
 
-    suspend fun replaceLocal(index: Int, file: File, progress: (Long, Long?) -> Unit) =
+    suspend fun replaceLocal(index: Int, file: File, title: String?, progress: (PlaylistEditProgress) -> Unit) =
         operations.withLock {
             check(!requiresReload)
             checkAccount()
             require(index in 0 until draft.size)
-            val ready = gateway.awaitReady(gateway.upload(file, progress))
+            val ready = prepareLocal(file, progress)
             checkAccount()
-            draft.replaceAudio(index, ready)
+            draft.replaceAudio(index, ready, title)
         }
+
+    private suspend fun prepareLocal(file: File, progress: (PlaylistEditProgress) -> Unit): CloudAudioReceipt {
+        progress(PlaylistEditProgress("Requesting a Yoto upload…"))
+        val receipt = gateway.upload(file) { bytes, total ->
+            val percent = total?.takeIf { it > 0 }?.let { (bytes.toDouble() / it * 100).toInt().coerceIn(0, 100) }
+            progress(PlaylistEditProgress("Uploading audio to Yoto…", percent))
+        }
+        progress(PlaylistEditProgress("Waiting for Yoto to process the upload…"))
+        return withTimeoutOrNull(600_000L) { gateway.awaitReady(receipt) }
+            ?: throw PlaylistEditFailure("Yoto is still processing the audio. Try the same file again later.")
+    }
 
     /** Import jobs can pass ready receipts without publishing a separate playlist. */
     suspend fun appendPrepared(track: CloudTrack) = operations.withLock {
@@ -63,12 +78,12 @@ internal class PlaylistEditSession private constructor(
         draft.replaceAudio(index, receipt)
     }
 
-    suspend fun save() = operations.withLock {
+    suspend fun save(progress: (PlaylistEditProgress) -> Unit = {}) = operations.withLock {
         check(!requiresReload)
         checkAccount()
         draft.savePayload() // Validate before locking the session against further writes.
         requiresReload = true
-        gateway.saveEditDraft(draft)
+        gateway.saveEditDraft(draft, progress)
     }
 
     private fun checkAccount() {

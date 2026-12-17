@@ -117,7 +117,7 @@ internal class YotoAudioGateway(
     }
 
     /** Save against the original ID, rejecting stale drafts before publication. */
-    suspend fun saveEditDraft(draft: YotoPlaylistEditDraft) {
+    suspend fun saveEditDraft(draft: YotoPlaylistEditDraft, progress: (PlaylistEditProgress) -> Unit = {}) {
         val payload = draft.savePayload()
         val id = draft.id
         requireOwned(id)
@@ -125,27 +125,30 @@ internal class YotoAudioGateway(
         val original = draft.originalCard()
         check(current.optString("cardId") == id && !current.optBoolean("deleted"))
         // An earlier save may have succeeded despite a lost response.
-        if (sameEditableContent(current, payload)) return
-        check(sameEditableContent(current, original)) {
-            "Playlist changed on Yoto. Reload it before saving."
+        if (matchesSavedEdit(current, payload)) return
+        if (!sameEditableContent(current, original)) {
+            throw PlaylistEditFailure("The playlist changed on Yoto. Reopen it before saving.")
         }
+        progress(PlaylistEditProgress("Saving changes to the existing playlist…"))
         var writeFailure: Exception? = null
-        try {
-            val saved = request(contentUrl(), payload).getJSONObject("card")
-            check(saved.optString("cardId") == id) {
-                "Unexpected playlist returned."
-            }
+        val savedId = try {
+            request(contentUrl(), payload).getJSONObject("card").optString("cardId").takeIf { it.isNotEmpty() }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             // Never automatically repeat a potentially successful POST.
             writeFailure = failure
+            null
         }
+        if (savedId != null && savedId != id) {
+            throw PlaylistEditFailure("Yoto returned a different playlist. Reload before making further changes.")
+        }
+        progress(PlaylistEditProgress("Verifying the saved tracks on Yoto…"))
         repeat(4) { attempt ->
             try {
                 val verified = request(contentUrl(id)).getJSONObject("card")
                 if (verified.optString("cardId") == id && !verified.optBoolean("deleted") &&
-                    sameEditableContent(verified, payload)) return
+                    matchesSavedEdit(verified, payload)) return
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -163,6 +166,19 @@ internal class YotoAudioGateway(
         a.optString("title") == b.optString("title") &&
             playlistJsonEqual(a.opt("content"), b.opt("content")) &&
             playlistJsonEqual(a.opt("metadata"), b.opt("metadata"))
+
+    private fun matchesSavedEdit(actual: JSONObject, expected: JSONObject): Boolean {
+        val normalised = JSONObject(actual.toString())
+        val chapters = expected.getJSONObject("content").getJSONArray("chapters")
+        val saved = normalised.optJSONObject("content")?.optJSONArray("chapters") ?: return false
+        for (i in 0 until chapters.length()) {
+            val track = chapters.getJSONObject(i).getJSONArray("tracks").getJSONObject(0)
+            if (track.opt("uid") != "") continue
+            // Yoto can assign a new UID on save. Other track fields and existing UIDs must still match.
+            saved.optJSONObject(i)?.optJSONArray("tracks")?.optJSONObject(0)?.put("uid", "")
+        }
+        return sameEditableContent(normalised, expected)
+    }
 
     suspend fun rename(id: String, title: String) {
         require(title.isNotBlank() && title == title.trim() && title.length <= MYO_TITLE_MAX)

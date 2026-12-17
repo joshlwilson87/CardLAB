@@ -172,7 +172,7 @@ fun PlaylistJobsScreen(
         AlertDialog(onDismissRequest = { if (!deleting) cleanup = null }, title = { Text("Source audio cleanup") },
             text = { Text(if (deleting) "Deleting confirmed source files…" else
                 (cleanupMessage ?: "Checking saved jobs and drafts…") +
-                    if (cleanupCount > 0) "\n\nDelete these original audio files permanently? Your Yoto playlist will remain." else "") },
+                    if (cleanupCount > 0) "\n\nDelete these original audio files and eligible matching thumbnails permanently? Your Yoto playlist will remain." else "") },
             confirmButton = {
                 if (cleanupCount > 0) TextButton(enabled = !deleting, onClick = {
                     deleting = true

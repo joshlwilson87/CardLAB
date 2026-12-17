@@ -10,6 +10,17 @@ class SourceAudioCleanupTest {
         assertFalse(matchesCleanupThumbnail("Track.mp3", "Track 2.jpg", "image/jpeg"))
         assertFalse(matchesCleanupThumbnail("Track.mp3", "cover.jpg", "image/jpeg"))
         assertFalse(matchesCleanupThumbnail("Track.mp3", "Track.jpg", "vnd.android.document/directory"))
+        assertFalse(matchesCleanupThumbnail("cover.mp3", "cover.jpg", "image/jpeg"))
+    }
+
+    @Test fun sidecarsInUseByOtherAudioOrArtworkAreKept() {
+        val source = CleanupFolderChild("audio", "Track.mp3", "audio/mpeg", true, 5000, 12)
+        val sidecar = CleanupFolderChild("image", "Track.webp", "image/webp", true, 1024, 12)
+        val contents = listOf(source, sidecar)
+        assertEquals(listOf(sidecar), cleanupThumbnailCandidates(source, contents, emptySet()))
+        assertTrue(cleanupThumbnailCandidates(source, contents, setOf("image")).isEmpty())
+        assertTrue(cleanupThumbnailCandidates(source, contents + source.copy(id = "other", name = "TRACK.m4a"), emptySet()).isEmpty())
+        assertTrue(cleanupThumbnailCandidates(source, listOf(source, sidecar.copy(modified = 0)), emptySet()).isEmpty())
     }
     @Test fun genericMimeAudioMatchesImporter() {
         assertTrue(isCleanupAudio("application/octet-stream", "Track.MP3"))

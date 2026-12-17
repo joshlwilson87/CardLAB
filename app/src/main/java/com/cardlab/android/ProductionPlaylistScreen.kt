@@ -342,7 +342,7 @@ internal fun AudioFolderSettings(owner: PlaylistAccountSession) {
     folderNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     if (confirmAutomaticCleanup) AlertDialog(onDismissRequest = { confirmAutomaticCleanup = false },
         title = { Text("Automatically delete uploaded audio?") },
-        text = { Text("After a verified playlist finishes while viewing its progress, eligible original audio files in this download folder will be permanently deleted without another confirmation. Files needed by other drafts or jobs are retained.") },
+        text = { Text("After a verified playlist finishes while viewing its progress, eligible original audio and matching thumbnails in this download folder will be permanently deleted without another confirmation. Files needed by other drafts or jobs are retained.") },
         confirmButton = { TextButton(onClick = {
             confirmAutomaticCleanup = false
             try { folder.setAutomaticCleanup(true); folderNotice = "Automatic cleanup enabled." }

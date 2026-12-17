@@ -14,11 +14,15 @@ internal fun PlaylistEditScreen(
     draft: YotoPlaylistEditDraft,
     busy: Boolean,
     saveEnabled: Boolean,
+    editable: Boolean,
     error: String?,
     onSave: () -> Unit,
     onCancel: () -> Unit,
     onAdd: () -> Unit,
     onReplace: (Int) -> Unit,
+    progress: PlaylistEditProgress?,
+    elapsedSeconds: Int,
+    onCancelOperation: (() -> Unit)?,
     onSpotify: (() -> Unit)? = null,
     revision: Int = 0
 ) {
@@ -29,6 +33,7 @@ internal fun PlaylistEditScreen(
     val titles = remember(draft, changes, revision) {
         List(draft.size) { draft.trackTitle(it) }
     }
+    val canEdit = editable && !busy
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Edit playlist", style = MaterialTheme.typography.headlineSmall)
         Text(draft.title, style = MaterialTheme.typography.titleMedium)
@@ -37,13 +42,23 @@ internal fun PlaylistEditScreen(
                 if (changes > 0 || revision > 0) discard = true else onCancel()
             }, enabled = !busy) { Text("Cancel") }
             Button(onClick = onSave, enabled = !busy && saveEnabled && titles.isNotEmpty()) { Text("Save") }
-            OutlinedButton(onClick = onAdd, enabled = !busy) { Text("Add audio") }
+            OutlinedButton(onClick = onAdd, enabled = canEdit) { Text("Add audio") }
         }
         onSpotify?.let { action ->
-            OutlinedButton(onClick = action, enabled = !busy) { Text("Import from Spotify") }
+            OutlinedButton(onClick = action, enabled = canEdit) { Text("Import from Spotify") }
         }
-        if (!saveEnabled && error == null) Text("Saving is disabled until playlist update testing is complete.", style = MaterialTheme.typography.bodySmall)
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!saveEnabled && error == null && !busy) Text("Reopen the playlist to make changes.", style = MaterialTheme.typography.bodySmall)
+        if (busy && progress != null) {
+            val elapsed = if (elapsedSeconds < 5) "" else " · ${elapsedSeconds / 60}m ${elapsedSeconds % 60}s"
+            Text(progress.message + elapsed, style = MaterialTheme.typography.bodyMedium)
+            val percent = progress.percent
+            if (percent == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else {
+                LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                Text("$percent%", style = MaterialTheme.typography.bodySmall)
+            }
+            if (onCancelOperation != null) TextButton(onClick = onCancelOperation) { Text("Cancel operation") }
+        }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(titles.indices.toList()) { index ->
@@ -52,15 +67,15 @@ internal fun PlaylistEditScreen(
                         Text("${index + 1}. ${titles[index]}")
                         Row {
                             TextButton(onClick = { draft.move(index, index - 1); changes++ },
-                                enabled = !busy && index > 0) { Text("Up") }
+                                enabled = canEdit && index > 0) { Text("Up") }
                             TextButton(onClick = { draft.move(index, index + 1); changes++ },
-                                enabled = !busy && index < titles.lastIndex) { Text("Down") }
+                                enabled = canEdit && index < titles.lastIndex) { Text("Down") }
                             TextButton(onClick = { name = titles[index]; renameIndex = index },
-                                enabled = !busy) { Text("Rename") }
+                                enabled = canEdit) { Text("Rename") }
                         }
                         Row {
-                            TextButton(onClick = { onReplace(index) }, enabled = !busy) { Text("Replace audio") }
-                            TextButton(onClick = { draft.remove(index); changes++ }, enabled = !busy) { Text("Remove") }
+                            TextButton(onClick = { onReplace(index) }, enabled = canEdit) { Text("Replace audio") }
+                            TextButton(onClick = { draft.remove(index); changes++ }, enabled = canEdit) { Text("Remove") }
                         }
                     }
                 }

@@ -54,9 +54,12 @@ internal class YotoPlaylistEditDraft(card: JSONObject) {
         chapters.add(chapter)
     }
 
-    fun replaceAudio(index: Int, audio: CloudAudioReceipt) {
+    fun replaceAudio(index: Int, audio: CloudAudioReceipt, title: String? = null) {
+        require(index in chapters.indices)
         val item = YotoTranscodedAudio.fromReceipt(audio)
-        requireMyoReadyAudio(listOf(item))
+        requireMyoReadyAudio(chapters.mapIndexed { position, chapter ->
+            if (position == index) item else readyAudio(chapter.getJSONArray("tracks").getJSONObject(0))
+        })
         val chapter = chapters[index]
         val track = chapter.getJSONArray("tracks").getJSONObject(0)
         track.put("trackUrl", "yoto:#${item.hash}")
@@ -64,7 +67,13 @@ internal class YotoPlaylistEditDraft(card: JSONObject) {
             .put("format", item.format).put("channels", item.channels ?: JSONObject.NULL)
         track.put("uid", "")
         chapter.put("duration", item.duration).put("fileSize", item.bytes)
+        title?.trim()?.takeIf { it.isNotEmpty() }?.let { rename(index, it) }
     }
+
+    private fun readyAudio(track: JSONObject) = YotoTranscodedAudio(
+        track.getString("trackUrl").removePrefix("yoto:#"), track.getDouble("duration"),
+        track.getLong("fileSize"), track.getString("format"), track.opt("channels") as? String
+    )
 
     /** Build an update for the original card, without mutating the draft. */
     fun savePayload(): JSONObject {
@@ -78,16 +87,11 @@ internal class YotoPlaylistEditDraft(card: JSONObject) {
         for (i in 0 until edited.length()) {
             val chapter = edited.getJSONObject(i)
             val track = chapter.getJSONArray("tracks").getJSONObject(0)
-            val seconds = track.getDouble("duration")
-            val length = track.getLong("fileSize")
-            require(seconds.isFinite() && seconds > 0 && length > 0)
-            audio.add(YotoTranscodedAudio(
-                track.getString("trackUrl").removePrefix("yoto:#"), seconds, length,
-                track.getString("format"), track.opt("channels") as? String
-            ))
-            duration += seconds
-            bytes = Math.addExact(bytes, length)
-            chapter.put("duration", seconds).put("fileSize", length)
+            val item = readyAudio(track)
+            audio.add(item)
+            duration += item.duration
+            bytes = Math.addExact(bytes, item.bytes)
+            chapter.put("duration", item.duration).put("fileSize", item.bytes)
             // Update numeric overlays only; preserve custom labels and stable keys.
             for (entry in listOf(chapter, track)) {
                 if (entry.optString("overlayLabel").matches(Regex("[0-9]+"))) {

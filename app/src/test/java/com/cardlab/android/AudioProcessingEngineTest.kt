@@ -209,25 +209,27 @@ class AudioProcessingEngineTest {
         val manager = AudioJobManager(f.store, f.engine, this)
         try {
             assertEquals(listOf(second), manager.cleanupCandidates(complete.id, "account") { setOf(alias) })
-            val pending = AudioJob(collection = AudioCollection("Other", listOf(items[1])), accountKey = "other")
+            val cover = "content://provider/tree/audio%3Aroot/document/audio%3Athumbnail"
+            val pending = AudioJob(collection = AudioCollection("Other", listOf(items[1]), cover), accountKey = "other")
             f.store.save(pending)
             assertEquals(emptyList<String>(), manager.cleanupCandidates(complete.id, "account") { setOf(alias) })
             val deleted = mutableListOf<String>()
             val result = manager.deleteConfirmedSources(complete.id, "account", setOf(first, second), { setOf(alias) },
-                verify = { _, _ -> error("Protected sources should not be read") }) {
-                deleted.add(it); true
+                verify = { _, _ -> error("Protected sources should not be read") }) { reference, _ ->
+                deleted.add(reference); true
             }
             assertEquals(SourceCleanupResult(0, 2), result)
             assertTrue(deleted.isEmpty())
             assertTrue(manager.cleanupCandidates(complete.id, "other") { emptySet() }.isEmpty())
             val changed = manager.deleteConfirmedSources(complete.id, "account", setOf(first), { emptySet() },
-                verify = { reference, original -> reference == first && original == "b".repeat(64) }) {
+                verify = { reference, original -> reference == first && original == "b".repeat(64) }) { _, _ ->
                 error("A changed document must not be deleted")
             }
             assertEquals(SourceCleanupResult(0, 1), changed)
             val result2 = manager.deleteConfirmedSources(complete.id, "account", setOf(first), { emptySet() },
-                verify = { reference, original -> reference == first && original == hash }) {
-                deleted.add(it); true
+                verify = { reference, original -> reference == first && original == hash }) { reference, protectedKeys ->
+                assertTrue(audioDocumentKey(cover) in protectedKeys)
+                deleted.add(reference); true
             }
             assertEquals(SourceCleanupResult(1, 0), result2)
             assertEquals(listOf(first), deleted)

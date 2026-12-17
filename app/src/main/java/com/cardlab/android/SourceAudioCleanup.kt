@@ -105,39 +105,74 @@ internal fun deleteSourceDocument(context: Context, reference: String, account: 
 /** Only exact-stem image sidecars, never generic cover art or directories. */
 internal fun matchesCleanupThumbnail(audioName: String, imageName: String, mime: String): Boolean {
     val stem = audioName.substringBeforeLast('.', "")
-    return stem.isNotBlank() && imageName.substringBeforeLast('.', "") == stem &&
+    return stem.isNotBlank() && stem.lowercase(java.util.Locale.ROOT) !in
+        setOf("artwork", "album", "cover", "folder", "thumbnail") && imageName.substringBeforeLast('.', "") == stem &&
         imageName.substringAfterLast('.').lowercase(java.util.Locale.ROOT) in setOf("jpg", "jpeg", "png", "webp") &&
         (mime.startsWith("image/") || mime == "application/octet-stream" || mime.isBlank())
 }
 
-/** Best effort, restricted to the explicitly writable download folder. */
+internal data class CleanupFolderChild(val id: String, val name: String, val mime: String,
+                                      val canDelete: Boolean, val size: Long, val modified: Long)
+
+private fun sharesAudioStem(name: String, child: CleanupFolderChild): Boolean =
+    isCleanupAudio(child.mime, child.name) &&
+        child.name.substringBeforeLast('.', "").equals(name.substringBeforeLast('.', ""), ignoreCase = true)
+
+internal fun cleanupThumbnailCandidates(audio: CleanupFolderChild, children: List<CleanupFolderChild>,
+                                        protectedIds: Set<String>): List<CleanupFolderChild> {
+    if (children.any { it.id != audio.id && sharesAudioStem(audio.name, it) }) return emptyList()
+    return children.filter {
+        it.id != audio.id && it.id !in protectedIds && it.canDelete && it.size > 0 && it.modified > 0 &&
+            matchesCleanupThumbnail(audio.name, it.name, it.mime)
+    }
+}
+
+private fun cleanupFolderChildren(context: Context, tree: Uri): List<CleanupFolderChild>? = runCatching {
+    val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+    val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_FLAGS,
+        DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+    context.contentResolver.query(children, columns, null, null, null)?.use { cursor ->
+        buildList<CleanupFolderChild> {
+            while (cursor.moveToNext()) {
+                check(size < 2000)
+                add(CleanupFolderChild(cursor.getString(0), cursor.getString(1).orEmpty(), cursor.getString(2).orEmpty(),
+                    cursor.getLong(3) and DocumentsContract.Document.FLAG_SUPPORTS_DELETE.toLong() != 0L,
+                    cursor.getLong(4), cursor.getLong(5)))
+            }
+        }
+    }
+}.getOrNull()
+
+/** Only remove unchanged sidecars after the corresponding verified audio has been deleted. */
 internal fun deleteCleanupThumbnails(context: Context, reference: String, account: String,
+                                     protectedKeys: Set<String>, canContinue: () -> Boolean,
                                      deleteAudio: () -> String?): Pair<String?, Int> {
-    data class Child(val id: String, val name: String, val mime: String, val flags: Long)
-    val plan = runCatching {
-        val original = Uri.parse(reference)
-        val source = writableSourceUri(context, original, account) ?: return@runCatching null
-        val tree = AudioImportFolder(context, account).selected() ?: return@runCatching null
-        val id = DocumentsContract.getDocumentId(source)
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_FLAGS)
-        val rows = context.contentResolver.query(children, columns, null, null, null)?.use { cursor ->
-            buildList { while (cursor.moveToNext()) add(Child(cursor.getString(0), cursor.getString(1).orEmpty(),
-                cursor.getString(2).orEmpty(), cursor.getLong(3))) }
-        } ?: return@runCatching null
-        val audio = rows.singleOrNull { it.id == id } ?: return@runCatching null
-        val stem = audio.name.substringBeforeLast('.', "")
-        if (rows.any { it.id != id && isCleanupAudio(it.mime, it.name) && it.name.substringBeforeLast('.', "") == stem })
-            return@runCatching null
-        rows.filter { it.id != id && matchesCleanupThumbnail(audio.name, it.name, it.mime) &&
-            it.flags and DocumentsContract.Document.FLAG_SUPPORTS_DELETE.toLong() != 0L }
-            .map { DocumentsContract.buildDocumentUriUsingTree(tree, it.id) }
-    }.getOrNull().orEmpty()
+    val folder = AudioImportFolder(context, account)
+    val tree = folder.selected()?.takeIf { folder.cleanupEnabled() }
+    val original = Uri.parse(reference)
+    val id = runCatching { DocumentsContract.getDocumentId(original) }.getOrNull()
+    val before = tree?.takeIf { it.authority == original.authority }
+        ?.let { cleanupFolderChildren(context, it) }.orEmpty()
+    val audio = before.singleOrNull { it.id == id && isCleanupAudio(it.mime, it.name) }
+    val candidates = if (tree != null && audio != null) {
+        val protectedIds = before.filter {
+            audioDocumentKey(DocumentsContract.buildDocumentUriUsingTree(tree, it.id).toString()) in protectedKeys
+        }.map { it.id }.toSet()
+        cleanupThumbnailCandidates(audio, before, protectedIds)
+    } else emptyList()
     val failure = deleteAudio()
     if (failure != null) return failure to 0
-    val count = plan.count { uri ->
-        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }.getOrDefault(false)
+    if (tree == null || audio == null || candidates.isEmpty() || folder.selected() != tree || !folder.cleanupEnabled()) {
+        return null to 0
+    }
+    val after = cleanupFolderChildren(context, tree) ?: return null to 0
+    if (after.any { sharesAudioStem(audio.name, it) }) return null to 0
+    val count = candidates.count { child ->
+        child in after && canContinue() && runCatching {
+            DocumentsContract.deleteDocument(context.contentResolver,
+                DocumentsContract.buildDocumentUriUsingTree(tree, child.id))
+        }.getOrDefault(false)
     }
     return null to count
 }

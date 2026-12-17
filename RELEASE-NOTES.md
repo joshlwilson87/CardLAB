@@ -1,10 +1,7 @@
-# CardLAB 0.2.10 — Family beta
+# CardLAB 0.2.11
 
-- Streamlined Spotify track review with bulk approval, skip remaining, reset decisions and track artwork.
-- Simplified local audio folder refresh, import and settings; clearer Download with Seal action.
-- Source audio cleanup now checks that the current file matches the original uploaded recording. Files from older jobs without a saved fingerprint are kept.
-- Simplified Canva creation, editing and artwork refresh in Studio while retaining existing label dimensions.
-- Added optional shared YouTube metadata gateway support, with personal key and manual search alternatives. Shared access requires server configuration.
-- Added existing-playlist editing preview, including local audio and Spotify review imports. Saving changes remains disabled pending live Yoto acceptance testing.
-
-Update in place to keep existing account connections and saved designs. Live account workflows, NFC cards and actual-size printing are part of the family beta checks.
+- Edit an existing Yoto playlist and save changes to its original card ID. Replace a single recording in place, preserving track order, playlist artwork and the existing NFC link.
+- See separate audio preparation, upload, Yoto processing and save verification stages. Cancel audio preparation or upload without changing the published playlist.
+- Use optional single-line printed track titles that truncate with a measured ellipsis. Print dimensions and artwork geometry are unchanged.
+- Clean up matching thumbnail sidecars after verified source audio deletion. Keep artwork referenced by drafts or jobs, thumbnails shared with other audio, and images whose identity changed.
+- Use app tiles and cards with half their previous corner radius in all four appearance modes.

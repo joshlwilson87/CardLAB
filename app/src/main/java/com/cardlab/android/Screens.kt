@@ -35,7 +35,7 @@ data class WriteEntry(val title:String,val id:String?,val time:Long,val method:S
   val maintenance = mode == "format" || mode == "reset"
   Text(when(mode){"source","sourceRead"->"Copy a card · Step 1 of 2";"inspect"->"Read a card";"format"->"Format card";"reset"->"Reset reusable card";else->"Write card"},style=MaterialTheme.typography.titleLarge)
   Text(title)
-  Surface(color=if(verified||mode=="inspect") Mint else if(mode=="source"||mode=="sourceRead") Color(0xFFF6B5A8) else Butter,shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth()) {
+  Surface(color=if(verified||mode=="inspect") Mint else if(mode=="source"||mode=="sourceRead") Color(0xFFF6B5A8) else Butter,shape=MaterialTheme.shapes.large,modifier=Modifier.fillMaxWidth()) {
    Canvas(Modifier.fillMaxWidth().height(220.dp).padding(24.dp)) {
     val w=size.width;val h=size.height;val u=minOf(w,h)/160f;val x=w/2-80*u;val y=h/2-80*u
     fun pt(a:Float,b:Float)=Offset(x+a*u,y+b*u)

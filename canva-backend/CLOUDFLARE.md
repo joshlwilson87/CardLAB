@@ -21,6 +21,10 @@ The provisioned Worker is `cardlab-canva` and the D1 database is `cardlab-canva-
 
 A first deployment uses `deploy-and-provision` for both steps, or `deploy` for deployment alone. To activate a fresh bearer later, update the environment secret and request `provision` with the next number. To revoke a bearer, set that same secret to the bearer you want to revoke and request `revoke` with the next number. These two operations write to D1 without redeploying the Worker. Each profile starts with a 24-hour window and can renew on use for up to 30 days.
 
+For shared YouTube metadata, use `deploy-metadata` after adding the restricted `YOUTUBE_API_KEY` as a Worker secret. This requires the existing Canva vault and D1 binding, inherits Worker variables, skips migrations and verifies the metadata route remains closed. It reports only counts of active owners and profiles.
+
+Use `enable-family-metadata` only after the operator confirms the owner of the existing private family profiles. It verifies an active profile for that owner, writes its identifier directly into the Worker secret and checks auth rejection, search and cache reuse with disposable sessions. It stops if an allowlist already exists. Confirm additional owners separately and configure their exact IDs privately in Cloudflare. [Shared metadata deployment](https://github.com/joshlwilson87/CardLAB/blob/ui/v0.2.0/docs/shared-metadata-api.md#deployment-after-lead-approval)
+
 Use a phone password manager with a cryptographic generator. If it cannot generate exactly 43 characters, generate a longer random string using letters and digits and keep its first 43 characters. The bearer belongs in the environment **secret** and the phone's password manager. The request file contains only an action and a number. The workflow sends only the bearer hash to D1 and does not publish a downloadable profile. A failed profile smoke check after a successful write may leave the profile registered. Try the bearer in Card Studio or use `revoke` before replacing it.
 
 ## What the workflow configures

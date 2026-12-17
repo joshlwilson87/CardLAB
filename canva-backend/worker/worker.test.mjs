@@ -415,3 +415,42 @@ test('Worker verifies a signed Canva return and checks the initiating session an
   assert.deepEqual(await (await call('/returns/status',{body:{id,attempt}})).json(),
     {ready:true,projectId:'project',back:true,designId:design});
 });
+
+test('shared metadata uses authenticated family sessions and a single D1 cache across devices',{timeout:20000},async t=>{
+  let searches=0,details=0,entered,release;
+  const started=new Promise(resolve=>{entered=resolve;});
+  const waiting=new Promise(resolve=>{release=resolve;});
+  const id='abcdefghijk';
+  const video={id,snippet:{title:'Song',channelTitle:'Artist'},contentDetails:{duration:'PT3M'},status:{privacyStatus:'public',uploadStatus:'processed'}};
+  const {call,aliceOther,bob,auth,alice}=await gateway(t,async request=>{
+    const url=new URL(request.url);
+    assert.equal(url.origin,'https://www.googleapis.com');
+    assert.equal(request.headers.get('X-Goog-Api-Key'),'test-metadata-key');
+    assert.equal(url.searchParams.has('key'),false);
+    if(url.pathname.endsWith('/search')){
+      searches++;entered();await waiting;
+      return Response.json({items:[{id:{videoId:id}}]});
+    }
+    assert.ok(url.pathname.endsWith('/videos'));
+    details++;
+    return Response.json({items:[video]});
+  },{},{YOUTUBE_API_KEY:'test-metadata-key',YOUTUBE_ALLOWED_OWNERS:'alice'});
+  const status='/metadata/youtube/status',search='/metadata/youtube/search',body={query:'Song Artist'};
+  assert.equal((await call(status,{token:null})).status,401);
+  assert.equal((await call(status,{token:bob})).status,403);
+  assert.deepEqual(await (await call(status)).json(),{enabled:true});
+  assert.deepEqual(await (await call(status,{token:aliceOther})).json(),{enabled:true});
+  const first=call(search,{body});
+  await Promise.race([started,first.then(r=>assert.fail('Search completed early: '+r.status))]);
+  try{
+    const parallel=await call(search,{token:aliceOther,body});
+    assert.equal(parallel.status,429);
+    assert.equal(parallel.headers.get('retry-after'),'1');
+  }finally{release();}
+  assert.deepEqual(await (await first).json(),{items:[video]});
+  assert.deepEqual(await (await call(search,{token:aliceOther,body})).json(),{items:[video]});
+  assert.equal(searches,1);
+  assert.equal(details,1);
+  await auth.revoke(alice);
+  assert.equal((await call(status)).status,401);
+});

@@ -2,10 +2,10 @@ const api='https://api.cloudflare.com/client/v4';
 
 export function cloudflare({account,token,fetcher=fetch}){
   if(!/^[a-f0-9]{32}$/i.test(account??'')||!token)throw Error('Configure the Cloudflare account ID and API token');
-  async function request(path,description,body){
+  async function request(path,description,body,method=body===undefined?'GET':'POST'){
     try{
       const response=await fetcher(api+'/accounts/'+account+path,{
-        method:body===undefined?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(20000),
+        method,redirect:'error',signal:AbortSignal.timeout(20000),
         headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
         body:body===undefined?undefined:JSON.stringify(body)
       });
@@ -34,6 +34,10 @@ export function cloudflare({account,token,fetcher=fetch}){
       ]);
       if(!Array.isArray(settings?.bindings)||!Array.isArray(secrets))throw Error('Cloudflare did not return Worker bindings');
       return [...settings.bindings.filter(binding=>binding.type!=='secret_text'),...secrets];
+    },
+    async putSecret(worker,name,value){
+      await request('/workers/scripts/'+encodeURIComponent(worker)+'/secrets','set the Worker secret',
+        {name,text:value,type:'secret_text'},'PUT');
     },
     async query(database,sql,params=[]){
       const result=await request('/d1/database/'+database+'/query','access the D1 data',{sql,params});

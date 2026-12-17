@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {digest,opaqueId} from '../security.mjs';
 import {cloudflare} from './cloudflare.mjs';
 import {configure,deploymentConfig} from './configure.mjs';
+import {metadataOperation} from './metadata-operator.mjs';
 
 const name='cardlab-canva';
 const databaseName='cardlab-canva-db';
@@ -24,6 +25,9 @@ export async function operations(action,{
   env,api,wrangler,renderConfig,checkStatus,clock=Date.now,generateVault=()=>randomBytes(32).toString('hex'),
   report=()=>{}
 }){
+  if(action==='deploy-metadata'||action==='enable-family-metadata'){
+    return metadataOperation(action,{env,api,wrangler,renderConfig,checkStatus,clock,report});
+  }
   const deployment=action==='deploy'||action==='deploy-and-provision';
   const provision=action==='provision'||action==='deploy-and-provision';
   const revoke=action==='revoke';

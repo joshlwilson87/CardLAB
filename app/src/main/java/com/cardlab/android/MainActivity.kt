@@ -778,7 +778,7 @@ class MainActivity : ComponentActivity() {
     PlaylistEditSpotifyDialog(owner) { request.complete(it) }
    }
    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-    PlaylistEditHost(editor, picker, allowLiveSave = false, onExit = { editSession = null }, onSaved = {
+    PlaylistEditHost(editor, picker, allowLiveSave = connected, onExit = { editSession = null }, onSaved = {
      editSession = null
      editedPlaylistId = editor.draft.id
      playlistRevision++

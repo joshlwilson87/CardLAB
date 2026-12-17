@@ -30,7 +30,7 @@ object StudioTracklistLayout {
     fun fit(titles: List<String>, header: String?, metrics: Metrics,
         orientation: Orientation = Orientation.AUTO,
         trimWidthMm: Double = 52.4, trimHeightMm: Double = 84.0,
-        insetMm: Double = 2.0, accept: (Layout) -> Boolean = { true }): Layout? {
+        insetMm: Double = 2.0, singleLine: Boolean = false, accept: (Layout) -> Boolean = { true }): Layout? {
         require(trimWidthMm.isFinite() && trimHeightMm.isFinite() && insetMm.isFinite())
         require(insetMm >= 0)
         if (titles.isEmpty() || trimWidthMm <= 2 * insetMm || trimHeightMm <= 2 * insetMm) return null
@@ -66,7 +66,10 @@ object StudioTracklistLayout {
                     if (!lh.isFinite() || lh <= 0 || availableHeight <= 0) continue
                     val indent = tracks.indices.maxOf { metrics.width("${it + 1}. ", size) }
                     if (!indent.isFinite() || cw <= indent) continue
-                    val wrapped = tracks.map { wrap(it, cw - indent, size, metrics, (availableHeight / lh).toInt()) }
+                    val wrapped = tracks.map {
+                        if (singleLine) ellipsize(it, cw - indent, size, metrics)?.let(::listOf)
+                        else wrap(it, cw - indent, size, metrics, (availableHeight / lh).toInt())
+                    }
                     if (wrapped.any { it == null }) continue
                     val rows = wrapped.filterNotNull()
                     for (spacing in listOf(size * .4, size * .2, 0.0)) {
@@ -126,6 +129,22 @@ object StudioTracklistLayout {
             }
         }
         return null
+    }
+
+    private fun ellipsize(text: String, width: Double, size: Double, metrics: Metrics): String? {
+        if (metrics.width(text, size) <= width) return text
+        val suffix = "…"
+        if (metrics.width(suffix, size) > width) return null
+        val breaker = java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT)
+        breaker.setText(text)
+        var end = breaker.last()
+        while (end != java.text.BreakIterator.DONE && end > 0) {
+            end = breaker.previous()
+            if (end < 0) break
+            val candidate = text.substring(0, end).trimEnd() + suffix
+            if (metrics.width(candidate, size) <= width) return candidate
+        }
+        return suffix
     }
 
     private fun wrap(text: String, width: Double, size: Double, metrics: Metrics, maxLines: Int): List<String>? {

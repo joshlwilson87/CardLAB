@@ -17,11 +17,12 @@ object StudioTracklistLayers {
         header: String? = null,
         orientation: StudioTracklistLayout.Orientation = StudioTracklistLayout.Orientation.AUTO,
         font: StudioFont = StudioFont.SANS,
-        color: Int = 0xff24232a.toInt()
+        color: Int = 0xff24232a.toInt(),
+        singleLine: Boolean = false
     ): Result? {
-        val regular = measure(dimensions, titles, header, orientation, font, color)
+        val regular = measure(dimensions, titles, header, orientation, font, color, singleLine)
         if (font != StudioFont.SANS || regular?.layout?.readabilityWarning == false) return regular
-        val condensed = measure(dimensions, titles, header, orientation, StudioFont.CONDENSED, color)
+        val condensed = measure(dimensions, titles, header, orientation, StudioFont.CONDENSED, color, singleLine)
         return if (condensed != null && condensed.layout.fontPt > (regular?.layout?.fontPt ?: 0.0)) condensed else regular
     }
 
@@ -31,7 +32,8 @@ object StudioTracklistLayers {
         header: String?,
         orientation: StudioTracklistLayout.Orientation,
         font: StudioFont,
-        color: Int
+        color: Int,
+        singleLine: Boolean
     ): Result? {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(font.androidFamily(), Typeface.NORMAL)
@@ -58,7 +60,7 @@ object StudioTracklistLayers {
         )
         val inset = maxOf(2.0, trimRadius * (1.0 - 1.0 / kotlin.math.sqrt(2.0)) + .25)
         var result: Result? = null
-        StudioTracklistLayout.fit(titles, header, metrics, orientation, dimensions.trimWidth, dimensions.trimHeight, inset) { layout ->
+        StudioTracklistLayout.fit(titles, header, metrics, orientation, dimensions.trimWidth, dimensions.trimHeight, inset, singleLine) { layout ->
             val layers = layout.lines.map { line ->
                 val lw = metrics.width(line.text, line.sizePt)
                 val lh = metrics.lineHeight(line.sizePt)

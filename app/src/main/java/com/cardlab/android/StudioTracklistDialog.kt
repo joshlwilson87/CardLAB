@@ -28,6 +28,7 @@ internal fun StudioTracklistDialog(
     var inputTooLong by remember { mutableStateOf(false) }
     var titles by rememberSaveable { mutableStateOf("") }
     var edited by rememberSaveable { mutableStateOf(false) }
+    var singleLine by rememberSaveable { mutableStateOf(false) }
     var header by rememberSaveable { mutableStateOf(false) }
     var orientation by rememberSaveable { mutableStateOf(StudioTracklistLayout.Orientation.AUTO) }
     var loading by remember { mutableStateOf(true) }
@@ -69,13 +70,13 @@ internal fun StudioTracklistDialog(
             titles = if (inputTooLong) "" else formatted
         }
     }
-    LaunchedEffect(titles, header, orientation, design.dimensions, ink) {
+    LaunchedEffect(titles, header, orientation, design.dimensions, ink, singleLine) {
         calculated = false
         result = null
         if (titles.isNotBlank()) {
             result = withContext(Dispatchers.Default) {
                 StudioTracklistLayers.generate(design.dimensions, titles.lines().filter { it.isNotBlank() },
-                    if (header) design.playlistTitle ?: design.title else null, orientation, color = ink)
+                    if (header) design.playlistTitle ?: design.title else null, orientation, color = ink, singleLine = singleLine)
             }
             calculated = true
         }
@@ -114,6 +115,7 @@ internal fun StudioTracklistDialog(
                         FilterChip(showDuration, { showDuration = !showDuration }, label = { Text("Duration") })
                     }
                 }
+                FilterChip(singleLine, { singleLine = !singleLine; result = null; calculated = false }, label = { Text("Single-line track names (…)" ) })
                 FilterChip(header, { header = !header; result = null; calculated = false }, label = { Text("Title header") })
                 StudioTracklistLayout.Orientation.values().forEach { option ->
                     FilterChip(selected = orientation == option, onClick = { orientation = option; result = null; calculated = false },

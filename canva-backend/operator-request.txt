@@ -1,1 +1,1 @@
-deploy-and-provision 1
+deploy-metadata 2

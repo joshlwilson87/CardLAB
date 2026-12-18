@@ -37,6 +37,7 @@ internal fun StudioHost(
     onClose: () -> Unit,
     hubHeader: @Composable () -> Unit,
     hubNavigation: @Composable () -> Unit,
+    guideAttemptId: String? = null,
     loadTrackTitles: suspend (String) -> List<StudioTrackMetadata> = { emptyList() }
 ) {
     val context=LocalContext.current
@@ -48,7 +49,7 @@ internal fun StudioHost(
     val guideProgress = guide?.progress
     fun studioTicket(step: String): GuideRuntime.Ticket? =
         guide?.ticket()?.takeIf {
-            guideProgress?.guideId in setOf(StudioGuide.ID, "studio-print") && it.stepId == step
+            (guide.ownsAttempt(StudioGuide.ID, guideAttemptId) || guide.ownsAttempt("studio-print", guideAttemptId)) && it.stepId == step
         }
     LaunchedEffect(editor?.design?.id, editor?.back, guideProgress) {
         if (editor != null) {
@@ -273,7 +274,7 @@ internal fun StudioHost(
                         loadCover = { artwork(it, 512) },
                         onChange = { state.change(it) },
                         onClose = { canva = null },
-                        entry = entry
+                        entry = entry, guideAttemptId = guideAttemptId
                     )
                 }
             }

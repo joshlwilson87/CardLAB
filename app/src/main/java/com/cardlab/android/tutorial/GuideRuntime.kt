@@ -8,6 +8,8 @@ class GuideRuntime(private val store: GuideProgressStore) {
     val targets = GuideTargets()
     private var controller: GuideController? = null
     private var generation = 0L
+    var trackedJobId by mutableStateOf<String?>(null)
+        private set
     var progress by mutableStateOf<GuideProgress?>(null)
         private set
     var step by mutableStateOf<GuideStep?>(null)
@@ -17,6 +19,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
 
     fun start(definition: GuideDefinition, facts: Set<String> = emptySet()) {
         pause()
+        trackedJobId = null
         controller = GuideController(definition).also { it.start(facts) }
         publish()
     }
@@ -43,6 +46,12 @@ class GuideRuntime(private val store: GuideProgressStore) {
         return true
     }
 
+    fun acceptSubmission(ticket: Ticket, jobId: String): Boolean {
+        if (jobId.isBlank() || !accept(ticket, "job.submitted")) return false
+        trackedJobId = jobId
+        return true
+    }
+
     fun skip(facts: Set<String> = emptySet()) {
         if (controller?.skipOptional(facts) == true) publish()
     }
@@ -56,6 +65,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         progress?.let { store.clear(it.guideId) }
         controller?.exit()
         controller = null
+        trackedJobId = null
         publish()
     }
 

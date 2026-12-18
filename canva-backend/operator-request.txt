@@ -1,1 +1,1 @@
-enable-family-metadata 5
+split-family-canva 6

@@ -2,16 +2,17 @@ package com.cardlab.android.tutorial
 
 import android.content.Context
 
-/** Stores only guide identifiers and progress, never playlist links or account data. */
+/** Stores only guide identifiers and progress, and opaque local job identifiers, never playlist links or credentials. */
 class GuideProgressStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("guided_tutorials", Context.MODE_PRIVATE)
 
-    fun save(progress: GuideProgress) {
+    fun save(progress: GuideProgress, jobId: String? = null) {
         val prefix = progress.guideId + "."
         prefs.edit()
             .putInt(prefix + "version", progress.version)
             .putString(prefix + "step", progress.stepId)
             .putString(prefix + "status", progress.status.name)
+            .putString(prefix + "job", jobId)
             .apply()
     }
 
@@ -26,9 +27,11 @@ class GuideProgressStore(context: Context) {
         return if (controller.restore(saved)) controller.progress else null
     }
 
+    fun loadJobId(guideId: String): String? = prefs.getString(guideId + ".job", null)
+
     fun clear(guideId: String) {
         val prefix = guideId + "."
         prefs.edit().remove(prefix + "version").remove(prefix + "step")
-            .remove(prefix + "status").apply()
+            .remove(prefix + "status").remove(prefix + "job").apply()
     }
 }

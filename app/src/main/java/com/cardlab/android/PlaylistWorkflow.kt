@@ -473,7 +473,7 @@ fun PlaylistWorkflowHost(
             }
             val opened = if (share) shareVideo(context, intent, target, rememberNative)
             else runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
-            if (opened && share && target != null && guideTicket != null) guide?.accept(guideTicket, "seal.opened")
+            if (opened && share && target?.contains("seal", ignoreCase = true) == true && guideTicket != null) guide?.accept(guideTicket, "seal.opened")
             if (!opened) {
                 session.pendingVideoSearch = null
                 error = "No app could handle this link."
@@ -713,8 +713,10 @@ fun PlaylistWorkflowHost(
                                             TextButton(onClick = { openPublicLink(link) }, enabled = !busy) { Text("Open video") }
                                             TextButton(onClick = edit, enabled = !busy) { Text("Change match") }
                                         }
-                                        ShareVideoButton(enabled = !busy) { recipient ->
-                                            if (recipient == null) shareOptions = link else openPublicLink(link, share = true, target = recipient)
+                                        Box(Modifier.guideTarget(SpotifyGuide.SEAL + "." + index)) {
+                                            ShareVideoButton(enabled = !busy) { recipient ->
+                                                if (recipient == null) shareOptions = link else openPublicLink(link, share = true, target = recipient)
+                                            }
                                         }
                                     } else {
                                         val diagnostic = if (searchingVideo == row.track.videoKey()) "Searching for video"

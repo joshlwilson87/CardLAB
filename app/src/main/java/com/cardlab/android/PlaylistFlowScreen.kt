@@ -24,6 +24,7 @@ fun PlaylistFlowScreen(
     onOpenJobs: () -> Unit,
     modifier: Modifier = Modifier,
     draftAccount: String? = null,
+    draftGuideAttempt: String? = null,
     onSettings: (() -> Unit)? = null,
     folderControls: FolderRecordingControls? = null,
     creationSource: String? = null,
@@ -44,8 +45,8 @@ fun PlaylistFlowScreen(
     val guide = LocalGuideRuntime.current
     val guideProgress = guide?.progress
     LaunchedEffect(selection, session.review, page, guideProgress) {
-        if (selection != null && session.review != null && page == "review" &&
-            guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "choose") {
+        if (guide?.ownsAttempt(SpotifyGuide.ID, draftGuideAttempt) == true &&
+            session.review != null && page == "review" && guideProgress?.stepId == "choose") {
             guide?.ticket()?.let { guide.accept(it, "review.ready") }
         }
     }
@@ -54,7 +55,7 @@ fun PlaylistFlowScreen(
     }
     Column(modifier.fillMaxSize()) {
         when (page) {
-            "spotify" -> SpotifyPlaylistScreen(spotify, onBack = { page = "review" }, modifier = Modifier.weight(1f), onSettings = onSettings)
+            "spotify" -> SpotifyPlaylistScreen(spotify, onBack = { page = "review" }, modifier = Modifier.weight(1f), onSettings = onSettings, guideAttemptId = draftGuideAttempt)
             else -> {
                 PlaylistWorkflowHost(workflow, onSpotify = {
                     spotify.clearSelection()
@@ -62,7 +63,7 @@ fun PlaylistFlowScreen(
                 }, spotifyPlaylist = selection, onExit = onExit, onJob = {
                     spotify.clearSelection()
                     onOpenJobs()
-                }, modifier = Modifier.weight(1f), session = session, draftAccount = draftAccount, onOpenJobs = onOpenJobs, onSettings = onSettings, folderControls = folderControls,
+                }, modifier = Modifier.weight(1f), session = session, draftAccount = draftAccount, draftGuideAttempt = draftGuideAttempt, onOpenJobs = onOpenJobs, onSettings = onSettings, folderControls = folderControls,
                     creationSource = creationSource, onCreationSourceHandled = onCreationSourceHandled, onStartAudio = onStartAudio, sourceControls = sourceControls)
             }
         }

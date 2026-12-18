@@ -920,7 +920,7 @@ fun PlaylistWorkflowHost(
                         }
                         val guideTicket = guide?.ticket()?.takeIf { guideProgress?.guideId == SpotifyGuide.ID && it.stepId == "submit" }
                         val id = service.submit(current, session.artwork, submission)
-                        if (guideTicket != null) guide?.accept(guideTicket, "job.submitted")
+                        if (guideTicket != null) guide?.acceptSubmission(guideTicket, id)
                         session.clear()
                         if (persistDrafts) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { draftStore.clear() }
                         onJob(id)

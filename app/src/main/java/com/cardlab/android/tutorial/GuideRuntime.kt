@@ -8,6 +8,9 @@ class GuideRuntime(private val store: GuideProgressStore) {
     val targets = GuideTargets()
     private var controller: GuideController? = null
     private var generation = 0L
+    // A fresh attempt has its own screen state and (for Spotify) durable review.
+    var attemptId by mutableStateOf<String?>(null)
+        private set
     var trackedJobId by mutableStateOf<String?>(null)
         private set
     var progress by mutableStateOf<GuideProgress?>(null)
@@ -32,6 +35,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         pause()
         trackedPlaylistId = null
         trackedJobId = null
+        attemptId = java.util.UUID.randomUUID().toString().replace("-", "")
         controller = GuideController(definition).also { it.start(facts) }
         publish()
     }
@@ -39,12 +43,36 @@ class GuideRuntime(private val store: GuideProgressStore) {
     fun resume(definition: GuideDefinition, facts: Set<String> = emptySet()): Boolean {
         val saved = store.load(definition) ?: return false
         if (saved.status != GuideStatus.PAUSED) return false
+        val savedAttempt = store.loadAttemptId(definition.id)
+        // Older pre-submit guides used the ordinary draft. Never guess that
+        // the existing user draft belongs to that tutorial.
+        if (savedAttempt == null && definition.id in setOf(SpotifyGuide.ID, PodcastGuide.ID) &&
+            saved.stepId !in setOf("processing", "open", "write", "verify", "finish")) {
+            start(definition, facts)
+            return true
+        }
         pause()
+        attemptId = savedAttempt ?: java.util.UUID.randomUUID().toString().replace("-", "")
         trackedJobId = store.loadJobId(definition.id)
         trackedPlaylistId = store.loadPlaylistId(definition.id)
         controller = GuideController(definition).also {
             if (!it.restore(saved)) return false
             it.resume(facts)
+        }
+        publish()
+        return true
+    }
+
+    /** After a restart, a missing isolated review must not strand the guide
+     * on a review-only target. Re-select metadata in the same isolated attempt. */
+    fun recoverMissingSpotifyDraft(expectedAttempt: String): Boolean {
+        if (attemptId != expectedAttempt || progress?.guideId != SpotifyGuide.ID ||
+            progress?.status != GuideStatus.ACTIVE ||
+            step?.id !in setOf("review", "seal", "return", "audio", "submit")) return false
+        controller = GuideController(SpotifyGuide.entry.definition).also {
+            check(it.restore(GuideProgress(SpotifyGuide.ID, SpotifyGuide.entry.definition.version,
+                "choose", GuideStatus.PAUSED)))
+            it.resume()
         }
         publish()
         return true
@@ -63,6 +91,10 @@ class GuideRuntime(private val store: GuideProgressStore) {
             val index = definition.steps.indexOfFirst { it.id == step?.id }
             return if (index >= 0) "Step ${index + 1} of ${definition.steps.size}" else "CardLAB guide"
         }
+
+    fun ownsAttempt(guideId: String, expectedAttempt: String?): Boolean =
+        expectedAttempt != null && attemptId == expectedAttempt &&
+            progress?.guideId == guideId && progress?.status == GuideStatus.ACTIVE
 
     fun ticket(): Ticket? = step?.takeIf { progress?.status == GuideStatus.ACTIVE }
         ?.let { Ticket(generation, it.id) }
@@ -108,6 +140,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         progress?.let { store.clear(it.guideId) }
         controller?.exit()
         controller = null
+        attemptId = null
         trackedPlaylistId = null
         trackedJobId = null
         publish()
@@ -117,7 +150,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         generation++
         progress = controller?.progress
         step = controller?.currentStep
-        progress?.let { store.save(it, trackedJobId, trackedPlaylistId) }
+        progress?.let { store.save(it, trackedJobId, trackedPlaylistId, attemptId) }
     }
 }
 

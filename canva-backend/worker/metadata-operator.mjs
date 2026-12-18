@@ -112,5 +112,20 @@ export async function metadataOperation(action,{env,api,wrangler,renderConfig,ch
           before[0].expires_at!==after[0]?.expires_at)throw Error('The second device did not reuse the metadata cache');
     });
   });
+  const phones=[env.CARDLAB_FAMILY_PHONE_1,env.CARDLAB_FAMILY_PHONE_2];
+  if(phones.some(Boolean)){
+    if(new Set(phones).size!==2||phones.some(token=>!/^[A-Za-z0-9_-]{43}$/.test(token??''))){
+      throw Error('Both private phone secrets are required for device verification');
+    }
+    for(const token of phones){
+      await checkStatus(token);
+      const status=await request(metadataRoute+'status',token);
+      const search=await request(metadataRoute+'search',token,{query:'Beethoven Moonlight Sonata'});
+      if(status.status!==200||status.body?.enabled!==true||search.status!==200||!search.body?.items?.length){
+        throw Error('A family profile did not pass shared metadata verification');
+      }
+    }
+    report('Both privately provisioned phone profiles passed shared YouTube metadata checks.');
+  }
   report('Shared metadata verified for the confirmed owner using two disposable sessions. Authentication, search and cross-device cache passed.');
 }

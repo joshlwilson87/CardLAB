@@ -28,10 +28,11 @@ fun StudioCanvaDialog(
     design: StudioDesign, back: Boolean, store: StudioStore, playlist: Playlist?,
     loadCover: suspend (String) -> android.graphics.Bitmap?,
     onChange: (StudioDesign) -> Unit, onClose: () -> Unit, entry: StudioCanvaEntry = StudioCanvaEntry.Design,
-    connectionOnly: Boolean = false
+    connectionOnly: Boolean = false,
+    guideAttemptId: String? = null
 ) {
     val guide = LocalGuideRuntime.current
-    fun guideTicket(step: String) = guide?.ticket()?.takeIf { guide.progress?.guideId == StudioGuide.ID && it.stepId == step }
+    fun guideTicket(step: String) = guide?.ticket()?.takeIf { guide.ownsAttempt(StudioGuide.ID, guideAttemptId) && it.stepId == step }
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var activeProfile by remember { mutableStateOf<StudioCanvaConnection.Settings?>(null) }

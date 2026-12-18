@@ -473,7 +473,7 @@ fun PlaylistWorkflowHost(
             }
             val opened = if (share) shareVideo(context, intent, target, rememberNative)
             else runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
-            if (opened && share && target?.contains("seal", ignoreCase = true) == true && guideTicket != null) guide?.accept(guideTicket, "seal.opened")
+            if (opened && share && target?.let { android.content.ComponentName.unflattenFromString(it)?.packageName in setOf("com.sanshiro.sealex", "com.junkfood.seal") } == true && guideTicket != null) guide?.accept(guideTicket, "seal.opened")
             if (!opened) {
                 session.pendingVideoSearch = null
                 error = "No app could handle this link."

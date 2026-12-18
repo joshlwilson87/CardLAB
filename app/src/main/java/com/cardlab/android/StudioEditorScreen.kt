@@ -1,5 +1,7 @@
 package com.cardlab.android
 
+import com.cardlab.android.tutorial.*
+
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -98,14 +100,14 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             StudioAction("Back", Icons.AutoMirrored.Outlined.ArrowBack, onClick = onClose)
             Text(design.title, Modifier.weight(1f).padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            StudioAction("Save", Icons.Outlined.Check, onClick = { finishText(); onSave(state.design) })
+            StudioAction("Save", Icons.Outlined.Check, onClick = { finishText(); onSave(state.design) }, modifier = Modifier.guideTarget(StudioGuide.SAVE))
         }
         if (textLayer == null) {
             workspaceActions()
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = !state.back, onClick = { state.side(false) }, label = { Text("Front") })
-                FilterChip(selected = state.back, onClick = { state.side(true) }, label = { Text("Rear") })
+                FilterChip(selected = state.back, onClick = { state.side(true) }, label = { Text("Rear") }, modifier = Modifier.guideTarget(StudioGuide.REAR))
                 IconButton(enabled = state.canUndo, onClick = state::undo) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Undo")
                 }
@@ -224,17 +226,17 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
             return@Column
         }
         if (state.back) {
-            OutlinedButton(onClick = onGenerateTracklist, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onGenerateTracklist, modifier = Modifier.fillMaxWidth().guideTarget(StudioGuide.TRACKLIST)) {
                 Text("Generate tracklist")
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (design.canvaId(state.back) == null) {
-                StudioAction("Create in Canva", Icons.Outlined.Edit, onClick = onDesignInCanva)
+                StudioAction("Create in Canva", Icons.Outlined.Edit, onClick = onDesignInCanva, modifier = Modifier.guideTarget(StudioGuide.CANVA))
             } else {
-                StudioAction("Edit in Canva", Icons.Outlined.Edit, onClick = onEditInCanva)
-                StudioAction("Refresh artwork", Icons.Outlined.Refresh, onClick = onUpdateArtwork)
+                StudioAction("Edit in Canva", Icons.Outlined.Edit, onClick = onEditInCanva, modifier = Modifier.guideTarget(StudioGuide.CANVA))
+                StudioAction("Refresh artwork", Icons.Outlined.Refresh, onClick = onUpdateArtwork, modifier = Modifier.guideTarget(StudioGuide.REFRESH))
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -339,8 +341,8 @@ fun StudioEditorScreen(state:StudioEditorState, images:Map<String,Bitmap>,
     }
 }
 @Composable
-internal fun StudioAction(label: String, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true) {
-    OutlinedButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)) {
+internal fun StudioAction(label: String, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(5.dp))
         Text(label, maxLines = 1)

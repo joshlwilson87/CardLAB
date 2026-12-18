@@ -1,6 +1,15 @@
 package com.cardlab.android.tutorial
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.cardlab.android.Butter
+import com.cardlab.android.Ink
 
 /** Main-thread UI coordinator. Event tickets are valid only for one activation and step. */
 @Stable
@@ -13,6 +22,12 @@ class GuideRuntime(private val store: GuideProgressStore) {
         private set
     var trackedJobId by mutableStateOf<String?>(null)
         private set
+    var minimised by mutableStateOf(false)
+        private set
+
+    fun minimise() { if (progress?.status == GuideStatus.ACTIVE) minimised = true }
+    fun expand() { minimised = false }
+
     var progress by mutableStateOf<GuideProgress?>(null)
         private set
     var step by mutableStateOf<GuideStep?>(null)
@@ -132,11 +147,13 @@ class GuideRuntime(private val store: GuideProgressStore) {
     }
 
     fun pause() {
+        minimised = false
         controller?.pause()
         publish()
     }
 
     fun exit() {
+        minimised = false
         progress?.let { store.clear(it.guideId) }
         controller?.exit()
         controller = null
@@ -160,18 +177,44 @@ val LocalGuideRuntime = staticCompositionLocalOf<GuideRuntime?> { null }
 fun GuideHost(runtime: GuideRuntime, positionLabel: String = runtime.positionLabel, facts: () -> Set<String> = { emptySet() },
               content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalGuideRuntime provides runtime, LocalGuideTargets provides runtime.targets) {
-        androidx.compose.foundation.layout.Box {
+        Box(Modifier.fillMaxSize()) {
             content()
             val step = runtime.step
-            if (step != null && runtime.progress?.status == GuideStatus.ACTIVE) {
-                GuideOverlay(step, positionLabel, runtime.targets,
-                    onPause = runtime::pause, onExit = runtime::exit,
-                    onSkip = { runtime.skip(facts()) },
-                    onContinue = {
-                        if (step.kind == GuideStepKind.INFORMATION) {
-                            runtime.ticket()?.let { runtime.accept(it, step.completionEvent, facts()) }
+            val active = runtime.progress?.status == GuideStatus.ACTIVE
+            // Minimising removes the spotlight but keeps event tracking active.
+            var earlierIndex by remember(runtime.attemptId, step?.id, active) { mutableStateOf<Int?>(null) }
+            if (step != null && active) {
+                val steps = GuideCatalog.entries.firstOrNull { it.definition.id == runtime.progress?.guideId }
+                    ?.definition?.steps.orEmpty()
+                val currentIndex = steps.indexOfFirst { it.id == step.id }
+                val shownIndex = earlierIndex ?: currentIndex
+                val earlier = earlierIndex != null && shownIndex in steps.indices && shownIndex < currentIndex
+                if (runtime.minimised) {
+                    Box(Modifier.matchParentSize().safeDrawingPadding().imePadding()) {
+                        SmallFloatingActionButton(onClick = { runtime.expand(); earlierIndex = null },
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 84.dp)
+                                .semantics { contentDescription = "Expand guide" },
+                            containerColor = Butter, contentColor = Ink) {
+                            Text("?", style = MaterialTheme.typography.titleLarge)
                         }
-                    })
+                    }
+                } else {
+                    // Previous instructions are read-only; never rewind writes, jobs or imported content.
+                    val shown = if (earlier) steps[shownIndex].copy(kind = GuideStepKind.INFORMATION,
+                        target = null, optional = false) else step
+                    GuideOverlay(shown, if (earlier) "Step ${shownIndex + 1} of ${steps.size}" else positionLabel,
+                        runtime.targets,
+                        onPause = runtime::minimise, onExit = runtime::exit,
+                        onSkip = { runtime.skip(facts()) },
+                        onContinue = {
+                            if (earlier) earlierIndex = (shownIndex + 1).takeIf { it < currentIndex }
+                            else if (step.kind == GuideStepKind.INFORMATION) {
+                                runtime.ticket()?.let { runtime.accept(it, step.completionEvent, facts()) }
+                            }
+                        },
+                        onBack = if (shownIndex > 0) ({ earlierIndex = shownIndex - 1 }) else null,
+                        reviewingEarlier = earlier)
+                }
             }
         }
     }

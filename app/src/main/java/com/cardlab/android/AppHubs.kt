@@ -117,7 +117,7 @@ internal fun HomeHub(draftTitle: String?, jobs: List<PlaylistJobUi>, recent: Lis
     onJobs: () -> Unit, onPodcasts: () -> Unit, onResume: () -> Unit, onOpen: (Playlist) -> Unit
 ) = HubContent {
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ActionTile("Make a music playlist", "Choose your music", Sky, onCreate, Modifier.weight(1f).fillMaxHeight(), compact = true)
+        ActionTile("Make a music playlist", "Choose your music", Sky, onCreate, Modifier.weight(1f).fillMaxHeight().guideTarget(SpotifyGuide.START), compact = true)
         ActionTile("Podcasts", "Find a show", Mint, onPodcasts, Modifier.weight(1f).fillMaxHeight(), compact = true)
     }
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -143,7 +143,7 @@ internal fun HomeHub(draftTitle: String?, jobs: List<PlaylistJobUi>, recent: Lis
 internal fun CreateHubContent(draftTitle: String?, jobs: List<PlaylistJobUi>,
     onSpotify: () -> Unit, onAudio: () -> Unit, onPlaylist: () -> Unit, onPodcasts: () -> Unit, onJobs: () -> Unit
 ) = HubContent {
-    ActionTile("Spotify playlists", "Choose a playlist to import", Mint, onSpotify, Modifier.fillMaxWidth(), compact = true)
+    ActionTile("Spotify playlists", "Choose a playlist to import", Mint, onSpotify, Modifier.fillMaxWidth().guideTarget(SpotifyGuide.START), compact = true)
     ActionTile("Podcasts", "Find a show or add an RSS feed", Sky, onPodcasts, Modifier.fillMaxWidth(), compact = true)
     ActionTile("Local audio", "Choose files from your phone", Butter, onAudio, Modifier.fillMaxWidth(), compact = true)
     if (draftTitle != null) {

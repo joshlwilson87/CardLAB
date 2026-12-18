@@ -53,12 +53,13 @@ fun SpotifyPlaylistScreen(source: SpotifyBrowserSource, onBack: () -> Unit, modi
                 onClick = { if (!state.busy) source.connect() }, modifier = Modifier.fillMaxWidth().guideTarget(SpotifyGuide.CONNECT))
         } else {
             OutlinedTextField(query, { query = it }, label = { Text("Search loaded playlists") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedButton(onClick = source::refresh, enabled = !state.busy) { Text("Refresh playlists") }
             val filtered = state.playlists.filter { it.title.contains(query, ignoreCase = true) }
+            OutlinedButton(onClick = source::refresh, enabled = !state.busy,
+                modifier = if (filtered.isEmpty()) Modifier.guideTarget(SpotifyGuide.SELECT) else Modifier) { Text("Refresh playlists") }
             if (!state.busy && filtered.isEmpty()) Text(if (query.isBlank()) "No playlists found." else "No loaded playlists match your search.")
-            LazyColumn(Modifier.weight(1f).guideTarget(SpotifyGuide.SELECT), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filtered, key = { it.id }) { playlist ->
-                    Card(onClick = { source.select(playlist.id) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                    Card(onClick = { source.select(playlist.id) }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().guideTarget(SpotifyGuide.SELECT + "." + playlist.id)) {
                         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (playlist.artwork != null) AsyncImage(model = playlist.artwork, contentDescription = null, modifier = Modifier.size(56.dp))
                             else Surface(color = Butter, contentColor = Ink, modifier = Modifier.size(56.dp)) { Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text("♫") } }

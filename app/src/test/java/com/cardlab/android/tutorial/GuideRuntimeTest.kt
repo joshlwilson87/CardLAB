@@ -20,11 +20,27 @@ class GuideRuntimeTest {
     @Test fun skippedSealDoesNotRequireReturn() {
         val runtime = GuideRuntime(store)
         runtime.start(SpotifyGuide.entry.definition, setOf("yoto.ready", "spotify.ready"))
+        assertEquals("start", runtime.step?.id)
+        assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "creation.opened", setOf("yoto.ready", "spotify.ready")))
+        assertEquals("choose", runtime.step?.id)
         assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.ready"))
         assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.confirmed"))
         assertEquals("seal", runtime.step?.id)
         runtime.skip()
         assertEquals("audio", runtime.step?.id)
+    }
+
+    @Test fun minimisingKeepsEventsActiveAndExpandingDoesNotRewind() {
+        val runtime = GuideRuntime(store)
+        runtime.start(SpotifyGuide.entry.definition, setOf("yoto.ready", "spotify.ready"))
+        val ticket = requireNotNull(runtime.ticket())
+        runtime.minimise()
+        assertTrue(runtime.minimised)
+        assertTrue(runtime.accept(ticket, "creation.opened", setOf("yoto.ready", "spotify.ready")))
+        assertEquals("choose", runtime.step?.id)
+        runtime.expand()
+        assertFalse(runtime.minimised)
+        assertEquals("choose", runtime.step?.id)
     }
 
     @Test fun skippedCanvaDoesNotRequireRefresh() {
@@ -39,6 +55,9 @@ class GuideRuntimeTest {
         val definition = SpotifyGuide.entry.definition
         val runtime = GuideRuntime(store)
         runtime.start(definition, setOf("yoto.ready", "spotify.ready"))
+        assertEquals("start", runtime.step?.id)
+        assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "creation.opened", setOf("yoto.ready", "spotify.ready")))
+        assertEquals("choose", runtime.step?.id)
         assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.ready"))
         assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.confirmed", setOf("audio.ready")))
         assertTrue(runtime.acceptSubmission(requireNotNull(runtime.ticket()), "job-1"))
@@ -86,13 +105,16 @@ class GuideRuntimeTest {
         store.save(GuideProgress(definition.id, definition.version, "review", GuideStatus.PAUSED))
         val runtime = GuideRuntime(store)
         assertTrue(runtime.resume(definition, setOf("yoto.ready", "spotify.ready")))
-        assertEquals("choose", runtime.step?.id)
+        assertEquals("start", runtime.step?.id)
         assertNotNull(runtime.attemptId)
     }
 
     @Test fun missingGuidedDraftRewindsOnlyItsOwnActiveAttempt() {
         val runtime = GuideRuntime(store)
         runtime.start(SpotifyGuide.entry.definition, setOf("yoto.ready", "spotify.ready"))
+        assertEquals("start", runtime.step?.id)
+        assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "creation.opened", setOf("yoto.ready", "spotify.ready")))
+        assertEquals("choose", runtime.step?.id)
         assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.ready"))
         val oldTicket = requireNotNull(runtime.ticket())
         val attempt = requireNotNull(runtime.attemptId)

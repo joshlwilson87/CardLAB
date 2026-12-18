@@ -129,7 +129,9 @@ fun GuideOverlay(
     onExit: () -> Unit,
     onSkip: () -> Unit,
     onContinue: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    reviewingEarlier: Boolean = false
 ) {
     val bounds = step.target?.let(targets::bounds)
     Box(modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
@@ -163,7 +165,8 @@ fun GuideOverlay(
                     missingTarget = step.target != null && target == null,
                     floating = placement.floating && target != null,
                     alignBottom = placement.alignBottom,
-                    onPause = onPause, onExit = onExit, onSkip = onSkip, onContinue = onContinue
+                    onPause = onPause, onExit = onExit, onSkip = onSkip, onContinue = onContinue,
+                    onBack = onBack, reviewingEarlier = reviewingEarlier
                 )
             }
         }
@@ -209,7 +212,9 @@ private fun GuideCallout(
     onPause: () -> Unit,
     onExit: () -> Unit,
     onSkip: () -> Unit,
-    onContinue: () -> Unit
+    onContinue: () -> Unit,
+    onBack: (() -> Unit)?,
+    reviewingEarlier: Boolean
 ) {
     val alpha = remember { Animatable(1f) }
     LaunchedEffect(step.id, positionLabel, floating, alignBottom) {
@@ -258,25 +263,29 @@ private fun GuideCallout(
                 shadow = Shadow(Color.Black.copy(alpha = .65f), Offset(0f, 2f), 5f)
             ))
         }
-        if (missingTarget) {
-            Text("Find the control on this screen, or pause the guide to navigate.",
+        if (reviewingEarlier) {
+            Text("Earlier instruction — your actual progress is unchanged.",
+                color = Cream.copy(alpha = .86f), style = MaterialTheme.typography.bodySmall)
+        } else if (missingTarget) {
+            Text("Find the control on this screen, or minimise the guide to navigate.",
                 color = Cream.copy(alpha = .86f), style = MaterialTheme.typography.bodySmall)
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
+            onBack?.let { GuideTextButton("Back", Cream, it) }
             if (step.kind == GuideStepKind.INFORMATION) {
                 Button(onClick = onContinue, colors = ButtonDefaults.buttonColors(
                     containerColor = Butter, contentColor = Ink
                 ), contentPadding = PaddingValues(horizontal = 17.dp, vertical = 8.dp)) {
-                    Text("Continue")
+                    Text(if (reviewingEarlier) "Next" else "Continue")
                 }
             }
             if (step.optional) {
                 GuideTextButton("Skip", Butter, onSkip)
             }
-            GuideTextButton("Pause", Cream, onPause)
+            GuideTextButton("Minimise", Cream, onPause)
             GuideTextButton("Exit guide", Cream, onExit)
         }
     }

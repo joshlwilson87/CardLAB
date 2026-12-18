@@ -728,6 +728,19 @@ class MainActivity : ComponentActivity() {
    creationSource = source
    navigate(Review)
   }
+  // Only dedicated creation entry points start the isolated Spotify guide.
+  fun openSpotifyEntry(source: String? = null) {
+   val runtime = guide
+   if (runtime != null && runtime.progress?.guideId == SpotifyGuide.ID && runtime.step?.id == "start") {
+    val facts = if (connected && processingAccount != null) setOf("yoto.ready") else emptySet()
+    val ticket = runtime.ticket()
+    if (ticket != null && runtime.accept(ticket, "creation.opened", facts)) {
+     openCreation("spotify", runtime.attemptId)
+     return
+    }
+   }
+   openCreation(source)
+  }
   fun openPodcasts(guideAttempt: String? = null) {
    podcastGuideAttempt = guideAttempt
    navigate(Podcasts)
@@ -743,6 +756,7 @@ class MainActivity : ComponentActivity() {
    showGuides = false
    when (id) {
     SpotifyGuide.ID, PodcastGuide.ID -> when (runtime.step?.id) {
+     "start" -> selectTab(Home)
      "processing", "open" -> navigate(Jobs)
      "write", "verify", "finish" -> {
       val tracked = playlists.firstOrNull { it.id == runtime.trackedPlaylistId }
@@ -970,14 +984,14 @@ class MainActivity : ComponentActivity() {
         }
         OutlinedButton(onClick = { guide?.pause(); showGuides = true }, modifier = Modifier.fillMaxWidth()) { Text("Guides") }
         HomeHub(
-       draftTitle, jobs, recentLibraryItems(playlists, recentIds), onCreate = { openCreation() },
+       draftTitle, jobs, recentLibraryItems(playlists, recentIds), onCreate = { openSpotifyEntry() },
        onWrite = { navigate(Library) },
        onStudio = { startStudio(null, StudioTemplates.create("New card", null)) }, onJobs = { navigate(Jobs) },
        onPodcasts = { openPodcasts() }, onResume = { openCreation() }, onOpen = ::openDetail)
        }
       }
       CreateHub -> CreateHubContent(draftTitle, jobs,
-       onSpotify = { openCreation("spotify") }, onAudio = { openCreation("audio") }, onPlaylist = { openCreation() },
+       onSpotify = { openSpotifyEntry("spotify") }, onAudio = { openCreation("audio") }, onPlaylist = { openCreation() },
        onPodcasts = { openPodcasts() }, onJobs = { navigate(Jobs) })
       Cards -> CardsHub(onWrite = { navigate(Library) }, onRead = { selected = null; arm("inspect") },
        onManage = { navigate(CardManagement) }, onReset = { selected = null; arm("reset") })

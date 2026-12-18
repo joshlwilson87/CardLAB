@@ -15,17 +15,17 @@ object SpotifyGuide {
 
     val entry = GuideMenuEntry(
         GuideDefinition(ID, 2, listOf(
-            GuideStep("yoto", "Authorize Yoto to create personal playlists.", GuideStepKind.ACTION,
+            GuideStep("yoto", "Authorize Yoto in your browser with permission to create personal playlists, then return to CardLAB.", GuideStepKind.ACTION,
                 YOTO, "yoto.ready", skipWhenFact = "yoto.ready"),
-            GuideStep("spotify", "Connect your Spotify account to browse playlists.", GuideStepKind.ACTION,
+            GuideStep("spotify", "Connect Spotify, complete sign-in and grant access, then return to CardLAB to browse your playlists.", GuideStepKind.ACTION,
                 CONNECT, "spotify.ready", skipWhenFact = "spotify.ready"),
             GuideStep("choose", "Choose the Spotify playlist you want to recreate. CardLAB imports track information, not Spotify audio.",
                 GuideStepKind.ACTION, SELECT, "review.ready"),
             GuideStep("review", "Review the tracks and identify recordings you still need. Approve available permitted recordings and skip unwanted tracks.",
                 GuideStepKind.INFORMATION, REVIEW, "review.confirmed"),
-            GuideStep("seal", "Use Download with Seal for permitted recordings that still need audio. Skip this step if you already have the files.",
+            GuideStep("seal", "Use Download with Seal for permitted recordings that still need audio. Finish the downloads in Seal, then return to CardLAB and refresh your audio folder. Skip if you already have the files.",
                 GuideStepKind.ACTION, SEAL, "seal.opened", optional = true, skipWhenFact = "audio.ready"),
-            GuideStep("return", "Finish any permitted downloads in Seal, then return to CardLAB.",
+            GuideStep("return", "Back in CardLAB? When your permitted downloads are ready, continue to refresh or import the audio.",
                 GuideStepKind.INFORMATION, completionEvent = "seal.returned", optional = true, skipWhenFact = "audio.ready"),
             GuideStep("audio", "Refresh your audio folder or import files. Approve matched recordings and skip unwanted tracks until the playlist is ready.",
                 GuideStepKind.ACTION, AUDIO, "audio.ready", skipWhenFact = "audio.ready"),

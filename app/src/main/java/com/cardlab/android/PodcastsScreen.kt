@@ -1,5 +1,6 @@
 package com.cardlab.android
 
+import com.cardlab.android.tutorial.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -65,6 +66,13 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
         finally { busy = "" }
     }
     val recipe = recipes.firstOrNull { it.id == selectedId }
+    val guide = LocalGuideRuntime.current
+    val guideProgress = guide?.progress
+    LaunchedEffect(recipe?.id, guideProgress) {
+        if (recipe != null && guideProgress?.guideId == PodcastGuide.ID && guideProgress.stepId == "feed") {
+            guide?.ticket()?.let { guide.accept(it, "podcast.feed.ready") }
+        }
+    }
     val job = snapshots[recipe?.pendingJob]?.takeIf { it.job.accountKey == account }?.job
     val verifiedTarget = job?.takeIf { it.stage == AudioStage.COMPLETE && it.verified }?.playlist?.reference
     val effectiveTarget = verifiedTarget ?: recipe?.target
@@ -96,6 +104,7 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (recipe == null) {
             YotoPodcastHandoff()
+            Column(Modifier.guideTarget(PodcastGuide.FEED)) {
             key(sharedLink) {
             SpotifyPodcastImport(spotify, sharedLink, feeds, saved && busy.isEmpty() && recipes.size < 12) { match ->
                 task("Saving feed…", "Could not save the discovered feed.") {
@@ -111,6 +120,7 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
             }
             Text("Curated collections")
             Button(onClick = { adding = true }, enabled = saved && busy.isEmpty() && recipes.size < 12) { Text("Add RSS feed") }
+            }
             if (recipes.isEmpty() && saved) Text("No podcast feeds saved yet.")
             recipes.forEach { savedFeed ->
                 OutlinedButton(onClick = { selectedId = savedFeed.id }, modifier = Modifier.fillMaxWidth()) { Text(savedFeed.title) }
@@ -125,7 +135,7 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
             Button(onClick = { refresh(recipe) }, enabled = busy.isEmpty()) { Text("Refresh episodes") }
             TextButton(onClick = { removing = true }, enabled = busy.isEmpty() && !pending) { Text("Remove feed") }
         }
-        Text("Listening model", style = MaterialTheme.typography.titleMedium)
+        Text("Listening model", style = MaterialTheme.typography.titleMedium, modifier = Modifier.guideTarget(PodcastGuide.MODE))
         FilterChip(recipe.mode == PodcastMode.FAVOURITES, { update(recipe.copy(mode = PodcastMode.FAVOURITES)) },
             { Text("Familiar favourites") }, enabled = busy.isEmpty())
         FilterChip(recipe.mode == PodcastMode.DISCOVERY, { update(recipe.copy(mode = PodcastMode.DISCOVERY)) },
@@ -152,7 +162,7 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
             if (effectiveTarget == null) TextButton(onClick = { linkTarget = true }, enabled = busy.isEmpty() && library.playlists.isNotEmpty()) {
                 Text("Link existing MYO playlist")
             }
-            Button(onClick = { queueConfirm = true }, enabled = busy.isEmpty() && publicationSelection.isNotEmpty()) {
+            Button(onClick = { queueConfirm = true }, enabled = busy.isEmpty() && publicationSelection.isNotEmpty(), modifier = Modifier.guideTarget(PodcastGuide.QUEUE)) {
                 Text("Queue ${publicationSelection.size} episodes")
             }
         }
@@ -237,7 +247,9 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
                 val target = effectiveTarget?.let(::CloudPlaylistReceipt)
                 val targetTitle = library.playlists.firstOrNull { it.id == effectiveTarget }?.title ?: recipe.title
                 replace(recipe.copy(target = effectiveTarget, pendingJob = id))
+                val guideTicket = guide?.ticket()?.takeIf { guideProgress?.guideId == PodcastGuide.ID && it.stepId == "submit" }
                 app.playlistProcessing.submission.submit(account, AudioCollection(targetTitle, items), id, target)
+                if (guideTicket != null) guide?.acceptSubmission(guideTicket, id)
                 onJobs()
             }
         }) { Text("Confirm and queue") } })

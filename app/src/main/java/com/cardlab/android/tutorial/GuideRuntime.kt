@@ -15,10 +15,20 @@ class GuideRuntime(private val store: GuideProgressStore) {
     var step by mutableStateOf<GuideStep?>(null)
         private set
 
+    var trackedPlaylistId by mutableStateOf<String?>(null)
+        private set
+
+    fun acceptPlaylist(ticket: Ticket, playlistId: String): Boolean {
+        if (playlistId.isBlank() || !accept(ticket, "playlist.opened")) return false
+        trackedPlaylistId = playlistId
+        return true
+    }
+
     data class Ticket internal constructor(val generation: Long, val stepId: String)
 
     fun start(definition: GuideDefinition, facts: Set<String> = emptySet()) {
         pause()
+        trackedPlaylistId = null
         trackedJobId = null
         controller = GuideController(definition).also { it.start(facts) }
         publish()

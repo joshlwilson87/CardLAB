@@ -6,7 +6,7 @@ import android.content.Context
 class GuideProgressStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("guided_tutorials", Context.MODE_PRIVATE)
 
-    fun save(progress: GuideProgress, jobId: String? = null, playlistId: String? = null) {
+    fun save(progress: GuideProgress, jobId: String? = null, playlistId: String? = null, attemptId: String? = null) {
         val prefix = progress.guideId + "."
         prefs.edit()
             .putInt(prefix + "version", progress.version)
@@ -14,6 +14,7 @@ class GuideProgressStore(context: Context) {
             .putString(prefix + "status", progress.status.name)
             .putString(prefix + "job", jobId)
             .putString(prefix + "playlist", playlistId)
+            .putString(prefix + "attempt", attemptId)
             .apply()
     }
 
@@ -32,9 +33,13 @@ class GuideProgressStore(context: Context) {
 
     fun loadPlaylistId(guideId: String): String? = prefs.getString(guideId + ".playlist", null)
 
+    fun loadAttemptId(guideId: String): String? = prefs.getString(guideId + ".attempt", null)
+        ?.takeIf { it.matches(Regex("[a-f0-9]{32}")) }
+
     fun clear(guideId: String) {
         val prefix = guideId + "."
         prefs.edit().remove(prefix + "version").remove(prefix + "step")
-            .remove(prefix + "status").remove(prefix + "job").remove(prefix + "playlist").apply()
+            .remove(prefix + "status").remove(prefix + "job").remove(prefix + "playlist")
+            .remove(prefix + "attempt").apply()
     }
 }

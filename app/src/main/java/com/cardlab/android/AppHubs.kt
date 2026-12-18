@@ -1,5 +1,8 @@
 package com.cardlab.android
 
+import com.cardlab.android.tutorial.SpotifyGuide
+import com.cardlab.android.tutorial.guideTarget
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -193,9 +196,9 @@ internal fun PlaylistDetailContent(playlist: Playlist, chapters: List<String>, h
         }
     }
     if (cardActions.directPayload != null) {
-        Button(onClick = onDirect, modifier = Modifier.fillMaxWidth()) { Text("Write to card") }
+        Button(onClick = onDirect, modifier = Modifier.fillMaxWidth().guideTarget(SpotifyGuide.WRITE)) { Text("Write to card") }
     } else if (cardActions.canUseDonor) {
-        Button(onClick = onDonor, modifier = Modifier.fillMaxWidth()) { Text("Write using a linked card") }
+        Button(onClick = onDonor, modifier = Modifier.fillMaxWidth().guideTarget(SpotifyGuide.WRITE)) { Text("Write using a linked card") }
     }
 
     OutlinedButton(onClick = onNewDesign, modifier = Modifier.fillMaxWidth()) { Text("Design a label") }

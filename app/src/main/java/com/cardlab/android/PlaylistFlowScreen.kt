@@ -30,7 +30,7 @@ fun PlaylistFlowScreen(
     creationSource: String? = null,
     onCreationSourceHandled: () -> Unit = {},
     onStartAudio: () -> Unit = {},
-    sourceControls: @Composable () -> Unit = {}
+    sourceControls: @Composable (() -> Unit) -> Unit = { _ -> }
 ) {
     var page by session::page
     BackHandler {

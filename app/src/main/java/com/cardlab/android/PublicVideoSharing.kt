@@ -55,6 +55,24 @@ private fun recipients(context: Context): List<ShareRecipient> {
 internal fun preferredVideoRecipient(context: Context): String? =
     sharePreferences(context).getString(RECIPIENT, null)
 
+private val sealPackages = listOf("com.sanshiro.sealex", "com.junkfood.seal")
+
+internal fun sealLaunchPackages(preferredRecipient: String?): List<String> {
+    val preferred = preferredRecipient?.substringBefore('/')?.takeIf { it in sealPackages }
+    return (listOfNotNull(preferred) + sealPackages).distinct()
+}
+
+/** Launch the app itself, not its share activity; never resubmit the recording link. */
+internal fun openSealApp(context: Context): Boolean {
+    return sealLaunchPackages(preferredVideoRecipient(context)).any { packageName ->
+        runCatching {
+            val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return@runCatching false
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }.getOrDefault(false)
+    }
+}
+
 @Composable
 private fun currentRecipient(): String? {
     val context = LocalContext.current

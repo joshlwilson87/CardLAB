@@ -7,6 +7,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
@@ -193,6 +195,7 @@ interface PlaylistWorkflowService {
     suspend fun submit(review: PlaylistReview, artwork: String?, submissionId: String): String = submit(review, artwork)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlaylistWorkflowHost(
     service: PlaylistWorkflowService,
@@ -210,7 +213,7 @@ fun PlaylistWorkflowHost(
     creationSource: String? = null,
     onCreationSourceHandled: () -> Unit = {},
     onStartAudio: () -> Unit = {},
-    sourceControls: @Composable () -> Unit = {},
+    sourceControls: @Composable (() -> Unit) -> Unit = { _ -> },
     onReviewedTracks: (suspend (PlaylistReview) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
@@ -486,6 +489,19 @@ fun PlaylistWorkflowHost(
             }
         }
     }
+    var sealLaunchError by remember { mutableStateOf(false) }
+    fun launchSeal() {
+        runTask {
+            sealLaunchError = false
+            // Preserve exactly the current review before handing control to another app.
+            val snapshot = session.draftWithVideos()
+            if (persistDrafts && snapshot != null) {
+                val cover = session.artwork
+                withContext(Dispatchers.IO) { draftStore.save(snapshot, cover) }
+            }
+            sealLaunchError = !openSealApp(context)
+        }
+    }
     val audioLocation = remember(context) { AudioImportLocation(context) }
     val audioPicker = rememberLauncherForActivityResult(RememberedAudioDocument(audioLocation)) { uri ->
         audioLocation.remember(uri)
@@ -549,7 +565,11 @@ fun PlaylistWorkflowHost(
         }
         val current = review
         if (draftReady) CreationStage(if (current == null) 1 else 2)
-        if (current != null) sourceControls()
+        if (current != null) {
+            sourceControls(::launchSeal)
+            if (sealLaunchError) Text("Seal could not be opened. Check that Seal or SealEx is installed.",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
         if (current == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (!draftReady) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -559,7 +579,7 @@ fun PlaylistWorkflowHost(
             ActionTile("Create from audio files", "Choose recordings on this device", Mint, onClick = { if (!busy) onStartAudio() }, modifier = Modifier.fillMaxWidth())
             ActionTile("Import a track list", "Paste track names or playlist text", Butter, onClick = { if (!busy) textImport = true }, modifier = Modifier.fillMaxWidth())
             OutlinedButton(onClick = { picker.launch(arrayOf("text/*", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/octet-stream")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Choose CSV, M3U or text file") }
-            sourceControls()
+            sourceControls(::launchSeal)
             if (textImport) {
                 Text("Playlist format")
                 PlaylistTextFormat.values().forEach { option ->
@@ -659,34 +679,82 @@ fun PlaylistWorkflowHost(
                 itemsIndexed(current.rows) { index, row ->
                     if ((!focusReview || index == focusedIndex) && (!filter || row.decision == ReviewDecision.UNREVIEWED) &&
                         (!missingOnly || (row.decision == ReviewDecision.UNREVIEWED && row.candidate == null))) {
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                val localArtwork = rememberLocalTrackArtwork(context, row.candidate)
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val candidate = row.candidate
+                        val video = session.videoResult(row)
+                        val link = row.videoLink ?: video?.matchedLink?.takeUnless { row.videoEdited }
+                        val edit = { videoPrefill = null; videoFromClipboard = false; videoRow = index }
+                        var trackMenu by remember { mutableStateOf(false) }
+                        val reviewed = row.decision != ReviewDecision.UNREVIEWED
+                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
+                            containerColor = if (reviewed) MaterialTheme.colorScheme.surface
+                                else MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                val localArtwork = rememberLocalTrackArtwork(context, candidate)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.Top) {
                                     val artwork = row.track.reviewArtworkUrl ?: service.artwork(row.track)
-                                    if (localArtwork != null || artwork != null) AsyncImage(model = artwork ?: localArtwork, contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
-                                    else Surface(color = Butter, contentColor = Ink, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(56.dp)) {
+                                    if (localArtwork != null || artwork != null) {
+                                        AsyncImage(model = artwork ?: localArtwork, contentDescription = null,
+                                            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)))
+                                    } else Surface(color = Butter, contentColor = Ink, shape = RoundedCornerShape(7.dp),
+                                        modifier = Modifier.size(38.dp)) {
                                         Box(contentAlignment = androidx.compose.ui.Alignment.Center) { Text("♫") }
                                     }
                                     Column(Modifier.weight(1f)) {
-                                        Text("${index + 1}. ${row.track.title}", style = MaterialTheme.typography.titleMedium)
-                                        Text(row.track.artists.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                                        Text("${index + 1}. ${row.track.title}", style = MaterialTheme.typography.titleSmall)
+                                        if (row.track.artists.isNotEmpty()) Text(row.track.artists.joinToString(", "),
+                                            style = MaterialTheme.typography.bodySmall)
+                                        val status = when {
+                                            row.decision == ReviewDecision.SKIPPED -> "Skipped"
+                                            row.decision == ReviewDecision.APPROVED -> "Approved · audio ready"
+                                            candidate != null -> "Audio matched"
+                                            link != null -> if (row.videoEdited) "Video selected · needs audio" else "Video matched · needs audio"
+                                            searchingVideo == row.track.videoKey() -> "Searching for video…"
+                                            !service.automaticRemoteDiscovery && index in session.pending -> "Needs audio"
+                                            index in session.pending -> "Search pending"
+                                            else -> "No recording found"
+                                        }
+                                        Text(status, style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                }
-                                val candidate = row.candidate
-                                if (candidate == null) Text(if (!service.automaticRemoteDiscovery && index in session.pending) "Choose a recording or import audio files" else if (index in session.pending) "Search pending or incomplete" else "No recording found")
-                                else {
-                                    Text(candidate.title, style = MaterialTheme.typography.bodyMedium)
-                                    Text(recordingDetails(candidate), style = MaterialTheme.typography.bodySmall)
-                                    if (localArtwork != null && candidate.origin == AudioOrigin.LOCAL_FILE) {
-                                        TextButton(enabled = !busy && session.artwork != candidate.reference,
-                                            onClick = { session.artwork = candidate.reference }) {
-                                            Text(if (session.artwork == candidate.reference) "Selected as playlist cover" else "Use track artwork as cover")
+                                    Box {
+                                        IconButton(onClick = { trackMenu = true }, enabled = !busy,
+                                            modifier = Modifier.size(48.dp).semantics { contentDescription = "More track actions" }) {
+                                            Text("⋮", style = MaterialTheme.typography.titleLarge)
+                                        }
+                                        DropdownMenu(expanded = trackMenu, onDismissRequest = { trackMenu = false }) {
+                                            DropdownMenuItem(text = { Text(if (candidate == null) "Assign recording" else "Change recording") },
+                                                onClick = { trackMenu = false; choosing = index })
+                                            if (candidate != null && service.canPreview(candidate)) {
+                                                DropdownMenuItem(text = { Text(if (previewing == (index to candidate.reference)) "Stop preview" else "Preview") },
+                                                    onClick = { trackMenu = false; togglePreview(index, candidate) })
+                                            }
+                                            if (localArtwork != null && candidate != null && candidate.origin == AudioOrigin.LOCAL_FILE) {
+                                                DropdownMenuItem(text = { Text(if (session.artwork == candidate.reference)
+                                                    "Selected as playlist cover" else "Use track artwork as cover") },
+                                                    enabled = session.artwork != candidate.reference,
+                                                    onClick = { trackMenu = false; session.artwork = candidate.reference })
+                                            }
+                                            if (link != null) {
+                                                DropdownMenuItem(text = { Text("Open video") }, onClick = { trackMenu = false; openPublicLink(link) })
+                                                DropdownMenuItem(text = { Text("Change match") }, onClick = { trackMenu = false; edit() })
+                                                DropdownMenuItem(text = { Text("Share options") }, onClick = { trackMenu = false; shareOptions = link })
+                                            }
+                                            DropdownMenuItem(text = { Text("Duplicate track") }, enabled = candidate != null,
+                                                onClick = { trackMenu = false; stopPreview(); session.duplicate(index) })
+                                            DropdownMenuItem(text = { Text("Move up") }, enabled = index > 0, onClick = { trackMenu = false; move(index, index - 1) })
+                                            DropdownMenuItem(text = { Text("Move down") }, enabled = index < current.rows.lastIndex, onClick = { trackMenu = false; move(index, index + 1) })
                                         }
                                     }
-                                    if (row.decision != ReviewDecision.APPROVED) Text(listOfNotNull(service.matchLabel(row.track, candidate),
-                                        service.confidence(row.track, candidate)?.let { "$it/100" }).joinToString(" · "),
-                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (candidate != null && row.decision != ReviewDecision.SKIPPED) {
+                                    if (candidate.title != row.track.title) Text(candidate.title, style = MaterialTheme.typography.bodySmall)
+                                    Text(recordingDetails(candidate), style = MaterialTheme.typography.bodySmall)
+                                    if (!reviewed) {
+                                        val match = listOfNotNull(service.matchLabel(row.track, candidate),
+                                            service.confidence(row.track, candidate)?.let { "$it/100" }).joinToString(" · ")
+                                        if (match.isNotBlank()) Text(match, style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     Row(Modifier.weight(1f).toggleable(
@@ -696,7 +764,7 @@ fun PlaylistWorkflowHost(
                                     ).heightIn(min = 48.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         Checkbox(checked = row.decision == ReviewDecision.APPROVED, onCheckedChange = null,
                                             enabled = !busy && candidate != null)
-                                        Text("Approve", Modifier.padding(start = 8.dp))
+                                        Text("Approve", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium)
                                     }
                                     Row(Modifier.weight(1f).toggleable(
                                         value = row.decision == ReviewDecision.SKIPPED,
@@ -704,56 +772,33 @@ fun PlaylistWorkflowHost(
                                         onValueChange = { checked -> change(index, if (checked) row.skip() else row.copy(decision = ReviewDecision.UNREVIEWED)) }
                                     ).heightIn(min = 48.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         Checkbox(checked = row.decision == ReviewDecision.SKIPPED, onCheckedChange = null, enabled = !busy)
-                                        Text("Skip", Modifier.padding(start = 8.dp))
+                                        Text("Skip", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
-                                val video = session.videoResult(row)
-                                val link = row.videoLink ?: video?.matchedLink?.takeUnless { row.videoEdited }
-                                if (row.decision == ReviewDecision.UNREVIEWED) {
-                                    val edit = { videoPrefill = null; videoFromClipboard = false; videoRow = index }
-                                    if (link != null) {
-                                        Text(if (row.videoEdited) "Selected public video link" else "Public video link · Reliable match",
-                                            style = MaterialTheme.typography.labelMedium)
-                                        Row {
-                                            TextButton(onClick = { openPublicLink(link) }, enabled = !busy) { Text("Open video") }
-                                            TextButton(onClick = edit, enabled = !busy) { Text("Change match") }
-                                        }
-                                        Box(Modifier.guideTarget(SpotifyGuide.SEAL + "." + index)) {
-                                            ShareVideoButton(enabled = !busy) { recipient ->
-                                                if (recipient == null) shareOptions = link else openPublicLink(link, share = true, target = recipient)
+                                if (!reviewed) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (link != null) {
+                                            Box(Modifier.guideTarget(SpotifyGuide.SEAL + "." + index)) {
+                                                ShareVideoButton(enabled = !busy) { recipient ->
+                                                    if (recipient == null) shareOptions = link else openPublicLink(link, share = true, target = recipient)
+                                                }
+                                            }
+                                        } else {
+                                            TextButton(onClick = edit, enabled = !busy,
+                                                contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                                Text(if (!video?.suggestions.isNullOrEmpty() && !row.videoEdited)
+                                                    "Review suggested matches" else "Find video")
                                             }
                                         }
-                                    } else {
-                                        val diagnostic = if (searchingVideo == row.track.videoKey()) "Searching for video"
-                                            else video?.takeUnless { it.failed && it.suggestions.isEmpty() }?.diagnostic?.takeUnless { row.videoEdited }
-                                        diagnostic?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-                                        TextButton(onClick = edit, enabled = !busy) {
-                                            Text(if (!video?.suggestions.isNullOrEmpty() && !row.videoEdited)
-                                                "Review suggested matches" else "Find video")
+                                        TextButton(onClick = { choosing = index }, enabled = !busy,
+                                            contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                            Text(if (candidate == null) "Assign recording" else "Change recording")
                                         }
                                     }
-                                }
-                                var trackMenu by remember { mutableStateOf(false) }
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    TextButton(onClick = { choosing = index }, enabled = !busy) { Text(if (candidate == null) "Assign recording" else "Change recording") }
-                                    Box {
-                                        TextButton(onClick = { trackMenu = true }, enabled = !busy) { Text("More") }
-                                        DropdownMenu(expanded = trackMenu, onDismissRequest = { trackMenu = false }) {
-                                            if (candidate != null && service.canPreview(candidate)) {
-                                                DropdownMenuItem(text = { Text(if (previewing == (index to candidate.reference)) "Stop preview" else "Preview") },
-                                                    onClick = { trackMenu = false; togglePreview(index, candidate) })
-                                            }
-                                            if (link != null) {
-                                                DropdownMenuItem(text = { Text("Share options") }, onClick = {
-                                                    trackMenu = false
-                                                    shareOptions = link
-                                                })
-                                            }
-                                            DropdownMenuItem(text = { Text("Duplicate track") }, enabled = candidate != null,
-                                                onClick = { trackMenu = false; stopPreview(); session.duplicate(index) })
-                                            DropdownMenuItem(text = { Text("Move up") }, enabled = index > 0, onClick = { trackMenu = false; move(index, index - 1) })
-                                            DropdownMenuItem(text = { Text("Move down") }, enabled = index < current.rows.lastIndex, onClick = { trackMenu = false; move(index, index + 1) })
-                                        }
+                                    if (link == null && candidate == null) {
+                                        val diagnostic = video?.takeUnless { it.failed && it.suggestions.isEmpty() }
+                                            ?.diagnostic?.takeUnless { row.videoEdited }
+                                        if (!diagnostic.isNullOrBlank()) Text(diagnostic, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }

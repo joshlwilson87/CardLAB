@@ -167,7 +167,7 @@ private fun ConnectedPlaylistScreen(
     var addPermitted by remember { mutableStateOf(false) }
     val pending by spotify.pendingImport.collectAsState()
     val jobError by app.playlistProcessing.jobs.error.collectAsState()
-    val sourceControls: @Composable () -> Unit = {
+    val sourceControls: @Composable (() -> Unit) -> Unit = { onOpenSeal ->
         if (session.page == "review") {
             var sourceOptions by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -179,11 +179,14 @@ private fun ConnectedPlaylistScreen(
                 }) {
                     Text(when {
                         scanningFolder -> "Scanning…"
-                        folderUri != null -> "Refresh audio folder"
+                        folderUri != null -> "Refresh audio"
                         else -> "Import audio"
                     })
                 }
-                if (folderUri != null) {
+                if (session.review != null) {
+                    OutlinedButton(onClick = onOpenSeal, enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Open Seal") }
+                } else if (folderUri != null) {
                     OutlinedButton(onClick = { catalogPicker.launch(arrayOf("audio/*")) }, enabled = enabled) { Text("Files") }
                 }
                 Box {

@@ -1,5 +1,6 @@
 package com.cardlab.android
 
+import com.cardlab.android.tutorial.*
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -62,6 +63,15 @@ fun PlaylistJobsScreen(
     activeReferences: (() -> Set<String>)? = null
 ) {
     val jobs by source.jobs.collectAsState()
+    val guide = LocalGuideRuntime.current
+    val guideProgress = guide?.progress
+    val trackedJob = guide?.trackedJobId
+    LaunchedEffect(jobs, guideProgress, trackedJob) {
+        if (trackedJob != null && guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "processing" &&
+            jobs.any { it.id == trackedJob && it.phase == PlaylistJobPhase.COMPLETE && it.canOpenPlaylist }) {
+            guide?.ticket()?.let { guide.accept(it, "job.verified") }
+        }
+    }
     val context = LocalContext.current
     var canNotify by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 33 ||
@@ -159,7 +169,14 @@ fun PlaylistJobsScreen(
                         if (job.canOpenPlaylist) {
                             if (activeReferences != null && job.phase == PlaylistJobPhase.COMPLETE) OutlinedButton(onClick = { automaticOffer = false; cleanupMessage = null; cleanup = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Check source audio cleanup") }
                             val id = requireNotNull(job.verifiedPlaylistId)
-                            Button(onClick = { onWriteCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Open playlist") }
+                            Button(onClick = {
+                                if (job.id == trackedJob && guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "open") {
+                                    guide?.ticket()?.let { guide.accept(it, "playlist.opened") }
+                                }
+                                onWriteCard(id)
+                            }, modifier = Modifier.fillMaxWidth().then(
+                                if (job.id == trackedJob) Modifier.guideTarget(SpotifyGuide.OPEN) else Modifier
+                            )) { Text("Open playlist") }
                             OutlinedButton(onClick = { onDesignCard(id) }, modifier = Modifier.fillMaxWidth()) { Text("Design a card label") }
                         }
                         }

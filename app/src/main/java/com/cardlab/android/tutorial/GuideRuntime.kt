@@ -19,8 +19,10 @@ class GuideRuntime(private val store: GuideProgressStore) {
         private set
 
     fun acceptPlaylist(ticket: Ticket, playlistId: String): Boolean {
-        if (playlistId.isBlank() || !accept(ticket, "playlist.opened")) return false
+        if (playlistId.isBlank() || ticket.generation != generation) return false
+        if (controller?.acceptEvent(ticket.stepId, "playlist.opened") != true) return false
         trackedPlaylistId = playlistId
+        publish()
         return true
     }
 
@@ -39,6 +41,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         if (saved.status != GuideStatus.PAUSED) return false
         pause()
         trackedJobId = store.loadJobId(definition.id)
+        trackedPlaylistId = store.loadPlaylistId(definition.id)
         controller = GuideController(definition).also {
             if (!it.restore(saved)) return false
             it.resume(facts)
@@ -78,6 +81,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         progress?.let { store.clear(it.guideId) }
         controller?.exit()
         controller = null
+        trackedPlaylistId = null
         trackedJobId = null
         publish()
     }
@@ -86,7 +90,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         generation++
         progress = controller?.progress
         step = controller?.currentStep
-        progress?.let { store.save(it, trackedJobId) }
+        progress?.let { store.save(it, trackedJobId, trackedPlaylistId) }
     }
 }
 

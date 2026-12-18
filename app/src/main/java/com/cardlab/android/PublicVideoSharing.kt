@@ -174,3 +174,55 @@ internal fun PublicVideoShareSettings() {
     OutlinedButton(onClick = { showing = true }) { Text(label?.let { "Sharing app · $it" } ?: "Preferred sharing app") }
     if (showing) PublicVideoShareDialog(null, { showing = false }) { _, _ -> }
 }
+
+@Composable
+internal fun SealSetupSettings(owner: PlaylistAccountSession?) {
+    val context = LocalContext.current
+    val browser = androidx.compose.ui.platform.LocalUriHandler.current
+    var showing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var problem by remember { mutableStateOf(false) }
+    val compatible = { recipients(context).firstOrNull { it.component.packageName == "com.sanshiro.sealex" } }
+    var seal by remember(context) { mutableStateOf(compatible()) }
+    val target = currentRecipient()
+    DisposableEffect(context) {
+        val lifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+        val listener = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) seal = compatible()
+        }
+        lifecycle?.addObserver(listener)
+        onDispose { lifecycle?.removeObserver(listener) }
+    }
+    OutlinedButton(onClick = { seal = compatible(); showing = true }) {
+        Text(if (seal == null) "Set up SealEx" else "SealEx settings")
+    }
+    if (showing) AlertDialog(
+        onDismissRequest = { showing = false },
+        title = { Text("SealEx setup") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val recipient = seal
+                Text(if (recipient == null) "Install SealEx, then return to CardLAB. Android will ask you to confirm the installation."
+                    else "SealEx is installed and can receive links.")
+                if (recipient == null) {
+                    OutlinedButton(onClick = {
+                        problem = runCatching {
+                            browser.openUri("https://github.com/San-Shiro/SealEx/releases/download/2.0.0-alpha.5/Seal-2.0.0-alpha.5-generic-universal-release.apk")
+                        }.isFailure
+                    }) { Text("Install SealEx 2.0.0-alpha.5") }
+                    if (problem) Text("Could not open the official SealEx download.")
+                    TextButton(onClick = { seal = compatible() }) { Text("Check installation") }
+                } else {
+                    val selected = target == recipient.component.flattenToString()
+                    OutlinedButton(enabled = !selected, onClick = {
+                        sharePreferences(context).edit().putString(RECIPIENT, recipient.component.flattenToString()).apply()
+                    }) { Text(if (selected) "SealEx selected" else "Use SealEx for links") }
+                    Text("In SealEx, choose your audio defaults and a download folder. Grant CardLAB access to that same folder below.")
+                }
+                if (owner != null) AudioFolderSettings(owner)
+                else Text("Connect Yoto with playlist access to choose an audio folder.")
+                if (recipient != null) Text("To test the setup, share an authorised recording link from playlist review. After saving the recording in SealEx, return and tap Refresh audio folder.")
+            }
+        },
+        confirmButton = { TextButton(onClick = { showing = false }) { Text("Done") } }
+    )
+}

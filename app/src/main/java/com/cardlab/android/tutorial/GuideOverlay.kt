@@ -22,6 +22,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.dp
@@ -52,8 +56,17 @@ fun GuideOverlay(
         val heightPx = with(density) { maxHeight.toPx() }
         val cardAlignment = if (target != null && target.center.y > heightPx / 2)
             Alignment.TopCenter else Alignment.BottomCenter
-        val accent = MaterialTheme.colorScheme.primary
-        val shade by animateFloatAsState(if (target != null) .46f else 0f, tween(220), label = "guide shade")
+        val accent = Color(0xFFFFD66B)
+        val ink = Color(0xFFFFF8E7)
+        val panel = Color(0xFF20242C)
+        val tapCue = remember { Animatable(0f) }
+        LaunchedEffect(step.id, target != null) {
+            tapCue.snapTo(0f)
+            if (target != null && step.kind == GuideStepKind.ACTION) {
+                tapCue.animateTo(1f, keyframes { durationMillis = 1100; 0f at 0; 1f at 250; 1f at 850; 0f at 1100 })
+            }
+        }
+        val shade by animateFloatAsState(if (target != null) .76f else 0f, tween(220), label = "guide shade")
         val left by animateFloatAsState(target?.left ?: 0f, tween(240), label = "spotlight left")
         val top by animateFloatAsState(target?.top ?: 0f, tween(240), label = "spotlight top")
         val right by animateFloatAsState(target?.right ?: 0f, tween(240), label = "spotlight right")
@@ -70,13 +83,39 @@ fun GuideOverlay(
                     addRoundRect(RoundRect(Rect(l,t,r,b), CornerRadius(radius)))
                 }
                 clipPath(cutout, ClipOp.Difference) {
-                    drawRect(Color.Black.copy(alpha = shade))
+                    drawRect(Brush.radialGradient(
+                        colors = listOf(Color.Black.copy(alpha = shade * .32f), Color.Black.copy(alpha = shade)),
+                        center = Offset((l+r)/2,(t+b)/2),
+                        radius = maxOf(size.width, size.height) * .48f
+                    ))
                 }
                 if (r > l && b > t) {
                     drawRoundRect(accent.copy(alpha = .25f), Offset(l,t), Size(r-l,b-t),
                         CornerRadius(radius), style = Stroke(7.dp.toPx()))
                     drawRoundRect(accent, Offset(l,t), Size(r-l,b-t),
                         CornerRadius(radius), style = Stroke(2.dp.toPx()))
+                    if (step.kind == GuideStepKind.ACTION && tapCue.value > 0f) {
+                        val x = ((l+r)/2 + 8.dp.toPx()).coerceIn(0f, size.width-38.dp.toPx())
+                        val y = (b - 10.dp.toPx()).coerceIn(0f, size.height-48.dp.toPx())
+                        translate(x, y + (1f-tapCue.value)*8.dp.toPx()) {
+                            val u = 1.dp.toPx()
+                            val hand = Path().apply {
+                                moveTo(0f, 20*u); lineTo(0f, 0f)
+                                quadraticBezierTo(0f,-6*u,5*u,-6*u)
+                                quadraticBezierTo(10*u,-6*u,10*u,0f)
+                                lineTo(10*u,12*u)
+                                quadraticBezierTo(17*u,6*u,20*u,14*u)
+                                quadraticBezierTo(27*u,10*u,30*u,19*u)
+                                lineTo(30*u,29*u)
+                                quadraticBezierTo(30*u,39*u,21*u,42*u)
+                                lineTo(11*u,42*u); lineTo(-7*u,23*u)
+                                quadraticBezierTo(-10*u,16*u,-4*u,16*u)
+                                close()
+                            }
+                            drawPath(hand, ink.copy(alpha = tapCue.value))
+                            drawPath(hand, panel.copy(alpha = tapCue.value), style = Stroke(1.5*u))
+                        }
+                    }
                 }
             }
         }
@@ -84,7 +123,7 @@ fun GuideOverlay(
             modifier = Modifier.align(cardAlignment).safeDrawingPadding().imePadding().padding(12.dp).widthIn(max = 440.dp)
                 .fillMaxWidth().heightIn(max = maxHeight * .45f),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            colors = CardDefaults.cardColors(containerColor = panel.copy(alpha = .94f), contentColor = ink),
             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
         ) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -106,9 +145,9 @@ fun GuideOverlay(
                     Button(onClick = onContinue) { Text("Continue") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (step.optional) TextButton(onClick = onSkip) { Text("Skip") }
-                    TextButton(onClick = onPause) { Text("Pause") }
-                    TextButton(onClick = onExit) { Text("Exit guide") }
+                    if (step.optional) TextButton(onClick = onSkip, colors = ButtonDefaults.textButtonColors(contentColor = accent)) { Text("Skip") }
+                    TextButton(onClick = onPause, colors = ButtonDefaults.textButtonColors(contentColor = ink)) { Text("Pause") }
+                    TextButton(onClick = onExit, colors = ButtonDefaults.textButtonColors(contentColor = ink)) { Text("Exit guide") }
                 }
             }
         }

@@ -3,7 +3,7 @@ import {appendFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
 const requestPath='canva-backend/operator-request.txt';
-const requestPattern=/^(none|deploy|deploy-and-provision|provision|revoke|deploy-metadata|enable-family-metadata) ([0-9]{1,9})\n?$/;
+const requestPattern=/^(none|deploy|deploy-and-provision|provision|revoke|provision-family|deploy-metadata|enable-family-metadata) ([0-9]{1,9})\n?$/;
 
 export function authorize({paths,before,after}){
   if(paths.length!==1||paths[0]!==requestPath)throw Error('Change only the operator request file');

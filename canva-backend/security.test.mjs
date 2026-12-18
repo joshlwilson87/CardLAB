@@ -22,3 +22,23 @@ test('profile sessions extend only while active and stay revocable',async t=>{
   await auth.revoke(token);
   assert.equal(await auth.maintain(header),null);
 });
+
+test('privately provisioned devices renew independently and expire when idle', async t=>{
+  const {persistentStore}=await import('./store.mjs');
+  const store=persistentStore(':memory:');
+  t.after(()=>store.close());
+  let now=0;
+  const auth=sessions(store,{clock:()=>now});
+  for(const token of ['phone-one','phone-two']){
+    await store.put('session:'+digest(token.repeat(6).slice(0,43)),{owner:'family',expires:30,window:30,privateDevice:true});
+  }
+  const first='phone-one'.repeat(6).slice(0,43);
+  const second='phone-two'.repeat(6).slice(0,43);
+  now=20;
+  assert.deepEqual(await auth.maintain('Bearer '+first),{expires:50});
+  now=31;
+  assert.equal(await auth.authenticate('Bearer '+second),null);
+  assert.equal(await auth.authenticate('Bearer '+first),'family');
+  await auth.revoke(first);
+  assert.equal(await auth.maintain('Bearer '+first),null);
+});

@@ -47,8 +47,8 @@ export function sessions(store,{clock=Date.now,ttl=3600000}={}){
       return serial(key,async()=>{
         const record=await store.get(key), now=clock();
         if(!record||record.expires<=now)return null;
-        if(record.renewUntil && record.window && record.expires-now<=record.window/2){
-          const next=Math.min(record.renewUntil,now+record.window);
+        if((record.privateDevice===true || record.renewUntil) && record.window && record.expires-now<=record.window/2){
+          const next=record.privateDevice===true ? now+record.window : Math.min(record.renewUntil,now+record.window);
           if(next>record.expires){
             if(await store.replace(key,record,{...record,expires:next}))return {expires:next};
             const current=await store.get(key);

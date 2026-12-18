@@ -28,10 +28,11 @@ export async function operations(action,{
   if(action==='deploy-metadata'||action==='enable-family-metadata'){
     return metadataOperation(action,{env,api,wrangler,renderConfig,checkStatus,clock,report});
   }
+  const family=action==='provision-family';
   const deployment=action==='deploy'||action==='deploy-and-provision';
   const provision=action==='provision'||action==='deploy-and-provision';
   const revoke=action==='revoke';
-  if(!deployment&&!provision&&!revoke)throw Error('Invalid operator action');
+  if(!deployment&&!provision&&!revoke&&!family)throw Error('Invalid operator action');
 
   const owner=env.CARDLAB_OWNER_ID||'cardlab-studio';
   const bearer=env.CARDLAB_PROFILE_TOKEN;
@@ -48,6 +49,30 @@ export async function operations(action,{
       [sessionKey(token),JSON.stringify(record),String(record.expires)]
     );
     if(rows.length!==1)throw Error('This profile token is already registered. Use a fresh random bearer.');
+  }
+
+  if(family){
+    const tokens=[env.CARDLAB_FAMILY_PHONE_1,env.CARDLAB_FAMILY_PHONE_2];
+    if(new Set(tokens).size!==2||tokens.some(token=>!/^[A-Za-z0-9_-]{43}$/.test(token??''))){
+      throw Error('Configure two distinct private phone secrets');
+    }
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(owner))throw Error('Invalid CARDLAB_OWNER_ID');
+    const evidence=await query("SELECT 1 AS present FROM records WHERE key=? LIMIT 1",['credentials:'+owner]);
+    if(!evidence.length)throw Error('The configured owner has no existing Canva authorization');
+    const inserted=[];
+    try{
+      for(const token of tokens){
+        const now=clock(),window=30*day;
+        await put(token,{owner,expires:now+window,window,privateDevice:true});
+        inserted.push(token);
+      }
+      for(const token of tokens)await checkStatus(token);
+    }catch(error){
+      for(const token of inserted)await remove(token);
+      throw error;
+    }
+    report('Two independently revocable family profiles passed gateway authentication.');
+    return;
   }
 
   if(revoke){

@@ -76,5 +76,7 @@ jobs:
           CANVA_CLIENT_ID: ${{ vars.CANVA_CLIENT_ID }}
           CANVA_CLIENT_SECRET: ${{ secrets.CANVA_CLIENT_SECRET }}
           CARDLAB_PROFILE_TOKEN: ${{ secrets.CARDLAB_PROFILE_TOKEN }}
+          CARDLAB_FAMILY_PHONE_1: ${{ secrets.CARDLAB_FAMILY_PHONE_1 }}
+          CARDLAB_FAMILY_PHONE_2: ${{ secrets.CARDLAB_FAMILY_PHONE_2 }}
           CARDLAB_OWNER_ID: ${{ vars.CARDLAB_OWNER_ID }}
         run: node worker/deploy.mjs "$CANVA_OPERATION"

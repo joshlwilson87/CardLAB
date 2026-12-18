@@ -1,5 +1,7 @@
 package com.cardlab.android
 
+import com.cardlab.android.tutorial.*
+
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
@@ -28,6 +30,8 @@ fun StudioCanvaDialog(
     onChange: (StudioDesign) -> Unit, onClose: () -> Unit, entry: StudioCanvaEntry = StudioCanvaEntry.Design,
     connectionOnly: Boolean = false
 ) {
+    val guide = LocalGuideRuntime.current
+    fun guideTicket(step: String) = guide?.ticket()?.takeIf { guide.progress?.guideId == StudioGuide.ID && it.stepId == step }
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var activeProfile by remember { mutableStateOf<StudioCanvaConnection.Settings?>(null) }
@@ -212,6 +216,7 @@ fun StudioCanvaDialog(
         }
     }
     suspend fun openEditor(gateway: CanvaGateway, linked: StudioDesign) {
+        val tutorialTicket = guideTicket("canva")
         val settings = requireNotNull(activeProfile)
         val id = requireNotNull(linked.canvaId(back))
         val attempt = canvaNonce()
@@ -225,6 +230,7 @@ fun StudioCanvaDialog(
             )
             withContext(Dispatchers.IO) { connection.returnCheckpoint.save(checkpoint.encode()) }
             open(launch.editUrl)
+            tutorialTicket?.let { guide?.accept(it, "studio.canva.opened") }
             return
         }
         // Older and offline gateways still support manual Update artwork.
@@ -232,6 +238,7 @@ fun StudioCanvaDialog(
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { linked.canvaUrl(back) ?: throw failure }
         open(url)
+        tutorialTicket?.let { guide?.accept(it, "studio.canva.opened") }
     }
     fun editInCanva() {
         val cached = design.canvaUrl(back)
@@ -242,7 +249,9 @@ fun StudioCanvaDialog(
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) { connection.returnCheckpoint.clear() }
+                    val tutorialTicket = guideTicket("canva")
                     open(cached)
+                    tutorialTicket?.let { guide?.accept(it, "studio.canva.opened") }
                     onClose()
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { message = "Cannot open Canva editor." }
@@ -563,6 +572,7 @@ fun StudioCanvaDialog(
         confirmButton={TextButton(onClick={manual=false;manualPicker.launch("image/png")}){Text("Choose PNG")}},dismissButton={TextButton(onClick={manual=false}){Text("Cancel")}})
     if(replace)AlertDialog(onDismissRequest={replace=false},title={Text(if(back)"Update rear artwork?" else "Update front artwork?")},text={Text("Import the latest saved Canva artwork for this face. Undo restores the previous layers.")},
         confirmButton={TextButton(onClick={replace=false;run{
+            val tutorialTicket = guideTicket("refresh")
             exporting = true
             val job = exportJobId ?: it.startExport(requireNotNull(linkedDesign)).also { id -> saveCheckpoint(id) }
             val download = it.awaitExport(job) { status -> message = status }
@@ -573,6 +583,7 @@ fun StudioCanvaDialog(
             onChange(if(back)design.copy(backLayers=layers) else design.copy(layers=layers))
             saveCheckpoint(null)
             message="Artwork imported"
+            tutorialTicket?.let { guide?.accept(it, "studio.artwork.ready") }
         }}){Text("Import")}},dismissButton={TextButton(onClick={
             replace=false
             if (entry == StudioCanvaEntry.Update) onClose()

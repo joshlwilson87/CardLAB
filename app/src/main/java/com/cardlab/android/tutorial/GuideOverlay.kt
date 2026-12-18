@@ -37,7 +37,7 @@ fun GuideOverlay(
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned {
         origin = it.positionInWindow()
     }) {
-        val target = bounds?.translate(-origin)
+        val target = bounds?.translate(-origin)?.takeIf { it.width > 0f && it.height > 0f }
         val density = androidx.compose.ui.platform.LocalDensity.current
         val heightPx = with(density) { maxHeight.toPx() }
         val cardAlignment = if (target != null && target.center.y > heightPx / 2)
@@ -64,7 +64,7 @@ fun GuideOverlay(
             }
         }
         Card(
-            modifier = Modifier.align(cardAlignment).padding(12.dp).widthIn(max = 440.dp)
+            modifier = Modifier.align(cardAlignment).safeDrawingPadding().imePadding().padding(12.dp).widthIn(max = 440.dp)
                 .fillMaxWidth().heightIn(max = maxHeight * .45f),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)

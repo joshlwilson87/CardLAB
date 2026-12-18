@@ -631,6 +631,11 @@ class MainActivity : ComponentActivity() {
   val screens = rememberSaveableStateHolder()
   val processingAccount by client.processingAccount.collectAsState()
   val loginGeneration by client.loginChanges.collectAsState()
+  var previousGuideAccount by remember { mutableStateOf(processingAccount) }
+  LaunchedEffect(processingAccount) {
+   if (previousGuideAccount != null && previousGuideAccount != processingAccount) guide?.pause()
+   previousGuideAccount = processingAccount
+  }
   var editSession by remember(loginGeneration, connected, processingAccount) { mutableStateOf<PlaylistEditSession?>(null) }
   var editedPlaylistId by remember(loginGeneration) { mutableStateOf<String?>(null) }
   var playlistRevision by remember { mutableStateOf(0) }
@@ -742,9 +747,8 @@ class MainActivity : ComponentActivity() {
     }
     else -> {
      if (resume && runtime.step?.id != "select" && studioSession.editor == null) {
-      runtime.pause()
+      runtime.start(definition, facts)
       startStudio(null)
-      message = "Reopen your design, then resume the guide from Home."
      } else if (resume && studioSession.editor != null) navigate(Studio)
      else startStudio(null)
     }

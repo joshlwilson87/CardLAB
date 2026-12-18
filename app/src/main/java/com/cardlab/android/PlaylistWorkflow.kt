@@ -220,10 +220,8 @@ fun PlaylistWorkflowHost(
     var review by session::review
     val guide = LocalGuideRuntime.current
     val guideProgress = guide?.progress
-    LaunchedEffect(review, guideProgress) {
-        if (review?.ready == true && guide?.ownsAttempt(SpotifyGuide.ID, draftGuideAttempt) == true && guideProgress?.stepId == "audio") {
-            guide?.ticket()?.let { guide.accept(it, "audio.ready") }
-        }
+    LaunchedEffect(review, guideProgress, draftGuideAttempt) {
+        guide?.updateAudioReady(draftGuideAttempt, review?.ready == true)
     }
     var alternatives by session::alternatives
     var input by rememberSaveable { mutableStateOf("") }
@@ -808,7 +806,13 @@ fun PlaylistWorkflowHost(
             }
             val limit = myoShapeIssue(current.title, current.rows.count { it.decision == ReviewDecision.APPROVED }, allowEmpty = true)
             limit?.let { Text(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            Button(onClick = { confirm = true }, enabled = !busy && current.ready && limit == null, modifier = Modifier.fillMaxWidth().guideTarget(SpotifyGuide.SUBMIT)) { Text(if (onReviewedTracks == null) "Review and create" else "Add approved tracks") }
+            Button(onClick = {
+                if (guide?.ownsAttempt(SpotifyGuide.ID, draftGuideAttempt) == true && guideProgress?.stepId == "audio") {
+                    guide.updateAudioReady(draftGuideAttempt, current.ready)
+                    guide.confirmAudioReady()
+                }
+                confirm = true
+            }, enabled = !busy && current.ready && limit == null, modifier = Modifier.fillMaxWidth().guideTarget(SpotifyGuide.SUBMIT)) { Text(if (onReviewedTracks == null) "Review and create" else "Add approved tracks") }
         }
     }
     val openUri = androidx.compose.ui.platform.LocalUriHandler.current

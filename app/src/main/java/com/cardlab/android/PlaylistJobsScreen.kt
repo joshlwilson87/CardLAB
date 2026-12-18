@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,6 +38,24 @@ data class PlaylistJobUi(
 ) {
     val canOpenPlaylist: Boolean get() = !simulated && !verifiedPlaylistId.isNullOrBlank() &&
         (phase == PlaylistJobPhase.COMPLETE || phase == PlaylistJobPhase.PARTIAL)
+}
+
+/** The same persisted processing step adapts to the actual tracked job; a tap alone
+ * is not proof that the processing service started or that the cloud save succeeded. */
+internal fun processingGuidePrompt(step: GuideStep, job: PlaylistJobUi?): GuideStep = when {
+    job == null -> step.copy(kind = GuideStepKind.WAIT, target = null,
+        instruction = "Waiting for your newly submitted job to appear. If it does not appear, check the playlist jobs screen and your Yoto connection.")
+    job.canReconcile -> step.copy(kind = GuideStepKind.ACTION, target = SpotifyGuide.PROCESS,
+        instruction = "CardLAB needs to check whether Yoto saved the playlist. Tap Check for saved playlist.")
+    job.canRetry -> step.copy(kind = GuideStepKind.ACTION, target = SpotifyGuide.PROCESS,
+        instruction = if (job.phase == PlaylistJobPhase.QUEUED)
+            "Your playlist is queued but has not started. Tap Start processing. CardLAB will then upload and verify it."
+        else "Processing stopped. Tap Resume processing to retry the job.")
+    job.phase in setOf(PlaylistJobPhase.FAILED, PlaylistJobPhase.CANCELLED, PlaylistJobPhase.PARTIAL) ->
+        step.copy(kind = GuideStepKind.WAIT, target = null,
+            instruction = "This job has not completed successfully. Check its status and resolve the problem before continuing.")
+    else -> step.copy(kind = GuideStepKind.WAIT, target = null,
+        instruction = "Wait for CardLAB to finish processing and verify the playlist in your Yoto account.")
 }
 
 /** The engine owns persistence, retries, cancellation and cloud verification. */
@@ -66,10 +85,22 @@ fun PlaylistJobsScreen(
     val guide = LocalGuideRuntime.current
     val guideProgress = guide?.progress
     val trackedJob = guide?.trackedJobId
+    val guidedJob = trackedJob != null && guideProgress?.status == GuideStatus.ACTIVE &&
+        guideProgress?.guideId in setOf(SpotifyGuide.ID, PodcastGuide.ID) &&
+        guideProgress?.stepId in setOf("processing", "open")
+    val trackedIndex = jobs.indexOfFirst { it.id == trackedJob }
+    val listState = rememberLazyListState()
+    LaunchedEffect(guidedJob, trackedIndex, guide?.minimised) {
+        if (guidedJob && trackedIndex >= 0 && guide?.minimised != true) listState.scrollToItem(trackedIndex)
+    }
     LaunchedEffect(jobs, guideProgress, trackedJob) {
-        if (trackedJob != null && (guideProgress?.guideId == SpotifyGuide.ID || guideProgress?.guideId == PodcastGuide.ID) && guideProgress?.stepId == "processing" &&
-            jobs.any { it.id == trackedJob && it.phase == PlaylistJobPhase.COMPLETE && it.canOpenPlaylist }) {
-            guide?.ticket()?.let { guide.accept(it, "job.verified") }
+        if (trackedJob != null && guidedJob && guideProgress?.stepId == "processing") {
+            val job = jobs.firstOrNull { it.id == trackedJob }
+            if (job?.phase == PlaylistJobPhase.COMPLETE && job.canOpenPlaylist) {
+                guide?.ticket()?.let { guide.accept(it, "job.verified") }
+            } else {
+                guide?.step?.let { guide?.updateJobPresentation(trackedJob, processingGuidePrompt(it, job)) }
+            }
         }
     }
     val context = LocalContext.current
@@ -131,15 +162,16 @@ fun PlaylistJobsScreen(
             }
         }
         if (jobs.isEmpty()) Text("No playlist jobs yet. Your submitted playlists will appear here.")
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(jobs, key = { it.id }) { job ->
                 var expandedOverride by rememberSaveable(job.id) { mutableStateOf<Boolean?>(null) }
-                val expanded = expandedOverride ?: (job.id == jobs.firstOrNull()?.id || job.canCancel)
+                val guideExpanded = guidedJob && job.id == trackedJob && guide?.minimised != true
+                val expanded = guideExpanded || (expandedOverride ?: (job.id == jobs.firstOrNull()?.id || job.canCancel))
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth().clickable { expandedOverride = !expanded }, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(Modifier.fillMaxWidth().then(if (guideExpanded) Modifier else Modifier.clickable { expandedOverride = !expanded }), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(job.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            Text(if (expanded) "Collapse" else "Expand", color = MaterialTheme.colorScheme.primary)
+                            if (!guideExpanded) Text(if (expanded) "Collapse" else "Expand", color = MaterialTheme.colorScheme.primary)
                         }
                         if (job.simulated) Text("Demo only — no cloud changes", color = MaterialTheme.colorScheme.error)
                         Text(when (job.phase) {
@@ -161,9 +193,11 @@ fun PlaylistJobsScreen(
                         }
                         if (expanded) {
                         job.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                        if (job.canRetry) OutlinedButton(onClick = { source.retry(job.id) }, modifier = Modifier.fillMaxWidth()) { Text(if (job.phase == PlaylistJobPhase.QUEUED) "Start processing" else "Resume processing") }
+                        if (job.canRetry) OutlinedButton(onClick = { source.retry(job.id) }, modifier = Modifier.fillMaxWidth().then(
+                            if (job.id == trackedJob) Modifier.guideTarget(SpotifyGuide.PROCESS) else Modifier)) { Text(if (job.phase == PlaylistJobPhase.QUEUED) "Start processing" else "Resume processing") }
                         if (job.canReconcile) OutlinedButton(onClick = { source.reconcile(job.id) },
-                            modifier = Modifier.fillMaxWidth()) { Text("Check for saved playlist") }
+                            modifier = Modifier.fillMaxWidth().then(if (job.id == trackedJob && !job.canRetry)
+                                Modifier.guideTarget(SpotifyGuide.PROCESS) else Modifier)) { Text("Check for saved playlist") }
                         if (job.canCancel) OutlinedButton(onClick = { cancellation = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Cancel job") }
                         if (!job.canCancel && !job.canReconcile) OutlinedButton(onClick = { removal = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Remove from history") }
                         if (job.canOpenPlaylist) {

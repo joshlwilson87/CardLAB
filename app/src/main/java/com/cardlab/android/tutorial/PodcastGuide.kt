@@ -16,7 +16,7 @@ object PodcastGuide {
                 GuideStepKind.INFORMATION, MODE, "podcast.selection.reviewed"),
             GuideStep("submit", "Queue your selected episodes and confirm that you may upload them for personal listening.",
                 GuideStepKind.ACTION, QUEUE, "job.submitted"),
-            GuideStep("processing", "Open playlist jobs and start processing if required. Wait for Yoto verification.",
+            GuideStep("processing", "Open the newly queued playlist job. Start processing if required, then wait for Yoto verification.",
                 GuideStepKind.WAIT, completionEvent = "job.verified"),
             GuideStep("open", "Open the verified playlist.", GuideStepKind.ACTION, SpotifyGuide.OPEN, "playlist.opened"),
             GuideStep("write", "Choose the write option for a compatible card you own.", GuideStepKind.ACTION,

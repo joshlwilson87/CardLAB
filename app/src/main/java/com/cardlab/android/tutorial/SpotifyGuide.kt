@@ -11,6 +11,7 @@ object SpotifyGuide {
     const val SEAL = "spotify.seal"
     const val AUDIO = "spotify.audio.refresh"
     const val SUBMIT = "spotify.submit"
+    const val PROCESS = "guide.job.process"
     const val OPEN = "spotify.job.open"
     const val WRITE = "spotify.card.write"
 
@@ -26,15 +27,15 @@ object SpotifyGuide {
                 GuideStepKind.ACTION, SELECT, "review.ready"),
             GuideStep("review", "For missing tracks, tap Review suggested matches (or Find video). Tap Open to check a suggestion, then Use link if correct, or Search YouTube for another. A link is not audio: approve once a permitted recording is matched, or skip unwanted tracks. Minimise the guide while you review.",
                 GuideStepKind.INFORMATION, REVIEW, "review.confirmed"),
-            GuideStep("seal", "Use Download with Seal for permitted recordings that still need audio. Finish the downloads in Seal, then return to CardLAB and refresh your audio folder. Skip if you already have the files.",
-                GuideStepKind.ACTION, SEAL, "seal.opened", optional = true, skipWhenFact = "audio.ready"),
+            GuideStep("seal", "Use Download with Seal for permitted recordings that still need audio. Finish the downloads in Seal, then return to CardLAB and tap Refresh audio. If your audio is already ready, skip Seal and its return step.",
+                GuideStepKind.ACTION, SEAL, "seal.opened", optional = true),
             GuideStep("return", "Back in CardLAB? When your permitted downloads are ready, continue to refresh or import the audio.",
-                GuideStepKind.INFORMATION, completionEvent = "seal.returned", optional = true, skipWhenFact = "audio.ready"),
-            GuideStep("audio", "Refresh your audio folder or import files. Approve matched recordings and skip unwanted tracks until the playlist is ready.",
-                GuideStepKind.ACTION, AUDIO, "audio.ready", skipWhenFact = "audio.ready"),
+                GuideStepKind.INFORMATION, completionEvent = "seal.returned", optional = true),
+            GuideStep("audio", "Tap Refresh audio or choose audio files from More. Approve matched recordings and skip unwanted tracks until your playlist is ready.",
+                GuideStepKind.ACTION, AUDIO, "audio.ready"),
             GuideStep("submit", "Check the playlist and submit it to Yoto.", GuideStepKind.ACTION,
                 SUBMIT, "job.submitted"),
-            GuideStep("processing", "Wait for CardLAB to finish processing and verify the playlist in your Yoto account.",
+            GuideStep("processing", "Open the newly queued playlist job. Start processing if required, then wait for Yoto verification.",
                 GuideStepKind.WAIT, completionEvent = "job.verified"),
             GuideStep("open", "Open your completed playlist.", GuideStepKind.ACTION, OPEN, "playlist.opened"),
             GuideStep("write", "Choose the write option for your own compatible NFC card.", GuideStepKind.ACTION,

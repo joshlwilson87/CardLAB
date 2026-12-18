@@ -45,7 +45,7 @@ fun Modifier.guideTarget(id: String): Modifier = composed {
     val runtime = LocalGuideRuntime.current
     val requester = remember { BringIntoViewRequester() }
     var positioned by remember { mutableStateOf(false) }
-    val activeTarget = runtime?.step?.target
+    val activeTarget = runtime?.presentationStep?.target
     LaunchedEffect(activeTarget, runtime?.progress?.status, runtime?.minimised, positioned) {
         if (positioned && activeTarget == id && runtime?.progress?.status == GuideStatus.ACTIVE && runtime?.minimised != true) {
             requester.bringIntoView()

@@ -26,8 +26,12 @@ class GuideRuntimeTest {
         assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.ready"))
         assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.confirmed"))
         assertEquals("seal", runtime.step?.id)
+        runtime.updateAudioReady(runtime.attemptId, true)
         runtime.skip()
         assertEquals("audio", runtime.step?.id)
+        assertEquals(GuideStepKind.INFORMATION, runtime.presentationStep?.kind)
+        assertTrue(runtime.confirmAudioReady())
+        assertEquals("submit", runtime.step?.id)
     }
 
     @Test fun minimisingKeepsEventsActiveAndExpandingDoesNotRewind() {
@@ -60,6 +64,10 @@ class GuideRuntimeTest {
         assertEquals("choose", runtime.step?.id)
         assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.ready"))
         assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.confirmed", setOf("audio.ready")))
+        runtime.skip()
+        assertFalse(runtime.confirmAudioReady())
+        runtime.updateAudioReady(runtime.attemptId, true)
+        assertTrue(runtime.confirmAudioReady())
         assertTrue(runtime.acceptSubmission(requireNotNull(runtime.ticket()), "job-1"))
         val resumed = GuideRuntime(store)
         assertTrue(resumed.resume(definition))

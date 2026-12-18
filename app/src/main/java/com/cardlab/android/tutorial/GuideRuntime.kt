@@ -22,6 +22,8 @@ class GuideRuntime(private val store: GuideProgressStore) {
         private set
     var trackedJobId by mutableStateOf<String?>(null)
         private set
+    private var audioReady by mutableStateOf(false)
+    private var jobPresentation by mutableStateOf<GuideStep?>(null)
     var minimised by mutableStateOf(false)
         private set
 
@@ -32,6 +34,37 @@ class GuideRuntime(private val store: GuideProgressStore) {
         private set
     var step by mutableStateOf<GuideStep?>(null)
         private set
+
+    /** UI prompts adapt to the live workflow, without changing the stored step or its event. */
+    val presentationStep: GuideStep?
+        get() {
+            val current = step ?: return null
+            return when {
+                progress?.guideId == SpotifyGuide.ID && current.id == "seal" && audioReady ->
+                    current.copy(kind = GuideStepKind.WAIT, target = null,
+                        instruction = "Your chosen tracks already have audio. Skip Seal and its return instruction; the audio readiness check is next.")
+                progress?.guideId == SpotifyGuide.ID && current.id == "audio" && audioReady ->
+                    current.copy(kind = GuideStepKind.INFORMATION, target = null,
+                        instruction = "Your approved tracks have audio and unwanted tracks are skipped. No further refresh is needed. Continue to review and create your playlist.")
+                current.id == "processing" -> jobPresentation ?: current
+                else -> current
+            }
+        }
+
+    fun updateAudioReady(expectedAttempt: String?, ready: Boolean) {
+        if (ownsAttempt(SpotifyGuide.ID, expectedAttempt)) audioReady = ready
+    }
+
+    fun confirmAudioReady(): Boolean {
+        if (!audioReady || progress?.guideId != SpotifyGuide.ID || step?.id != "audio") return false
+        return ticket()?.let { accept(it, "audio.ready") } == true
+    }
+
+    fun updateJobPresentation(jobId: String, prompt: GuideStep?) {
+        if (jobId == trackedJobId && progress?.status == GuideStatus.ACTIVE && step?.id == "processing") {
+            jobPresentation = prompt?.takeIf { it.id == "processing" && it.completionEvent == "job.verified" }
+        }
+    }
 
     var trackedPlaylistId by mutableStateOf<String?>(null)
         private set
@@ -84,6 +117,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         if (attemptId != expectedAttempt || progress?.guideId != SpotifyGuide.ID ||
             progress?.status != GuideStatus.ACTIVE ||
             step?.id !in setOf("review", "seal", "return", "audio", "submit")) return false
+        audioReady = false
         controller = GuideController(SpotifyGuide.entry.definition).also {
             check(it.restore(GuideProgress(SpotifyGuide.ID, SpotifyGuide.entry.definition.version,
                 "choose", GuideStatus.PAUSED)))
@@ -148,12 +182,16 @@ class GuideRuntime(private val store: GuideProgressStore) {
 
     fun pause() {
         minimised = false
+        audioReady = false
+        jobPresentation = null
         controller?.pause()
         publish()
     }
 
     fun exit() {
         minimised = false
+        audioReady = false
+        jobPresentation = null
         progress?.let { store.clear(it.guideId) }
         controller?.exit()
         controller = null
@@ -201,14 +239,16 @@ fun GuideHost(runtime: GuideRuntime, positionLabel: String = runtime.positionLab
                 } else {
                     // Previous instructions are read-only; never rewind writes, jobs or imported content.
                     val shown = if (earlier) steps[shownIndex].copy(kind = GuideStepKind.INFORMATION,
-                        target = null, optional = false) else step
+                        target = null, optional = false) else runtime.presentationStep ?: step
                     GuideOverlay(shown, if (earlier) "Step ${shownIndex + 1} of ${steps.size}" else positionLabel,
                         runtime.targets,
                         onPause = runtime::minimise, onExit = runtime::exit,
                         onSkip = { runtime.skip(facts()) },
                         onContinue = {
                             if (earlier) earlierIndex = (shownIndex + 1).takeIf { it < currentIndex }
-                            else if (step.kind == GuideStepKind.INFORMATION) {
+                            else if (step.id == "audio" && runtime.progress?.guideId == SpotifyGuide.ID) {
+                                runtime.confirmAudioReady()
+                            } else if (step.kind == GuideStepKind.INFORMATION) {
                                 runtime.ticket()?.let { runtime.accept(it, step.completionEvent, facts()) }
                             }
                         },

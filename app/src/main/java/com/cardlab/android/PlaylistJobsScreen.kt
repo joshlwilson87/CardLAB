@@ -171,7 +171,7 @@ fun PlaylistJobsScreen(
                             val id = requireNotNull(job.verifiedPlaylistId)
                             Button(onClick = {
                                 if (job.id == trackedJob && guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "open") {
-                                    guide?.ticket()?.let { guide.accept(it, "playlist.opened") }
+                                    guide?.ticket()?.let { guide.acceptPlaylist(it, id) }
                                 }
                                 onWriteCard(id)
                             }, modifier = Modifier.fillMaxWidth().then(

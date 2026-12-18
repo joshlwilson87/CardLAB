@@ -931,11 +931,13 @@ class MainActivity : ComponentActivity() {
           }) { Text("Review rear label: ${design.title}") }
          }
         }
+        Box(Modifier.guideTarget(SpotifyGuide.WRITE)) {
         PlaylistDetailContent(playlist, chapters, scan.history, linkedDesigns,
         cardActions = cardActions, canEdit = belongsToLibrary && !busy,
         onLibraryAction = { libraryAction(playlist, it) }, onNewDesign = { startStudio(playlist) },
         onDesign = { startStudio(playlist, it) },
         onDirect = { confirmDirect = true }, onDonor = { confirmDonor = true }, onHistory = { navigate(History) })
+        }
        }
       }
       CardManagement -> Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {

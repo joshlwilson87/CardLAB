@@ -32,12 +32,13 @@ interface SpotifyBrowserSource {
 }
 
 @Composable
-fun SpotifyPlaylistScreen(source: SpotifyBrowserSource, onBack: () -> Unit, modifier: Modifier = Modifier, onSettings: (() -> Unit)? = null) {
+fun SpotifyPlaylistScreen(source: SpotifyBrowserSource, onBack: () -> Unit, modifier: Modifier = Modifier, onSettings: (() -> Unit)? = null,
+                          guideAttemptId: String? = null) {
     val state by source.state.collectAsState()
     val guide = LocalGuideRuntime.current
     val guideProgress = guide?.progress
     LaunchedEffect(state.connected, guideProgress) {
-        if (state.connected && guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "spotify") {
+        if (state.connected && guide?.ownsAttempt(SpotifyGuide.ID, guideAttemptId) == true && guideProgress?.stepId == "spotify") {
             guide?.ticket()?.let { guide.accept(it, "spotify.ready") }
         }
     }

@@ -1,5 +1,6 @@
 package com.cardlab.android
 
+import com.cardlab.android.tutorial.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,6 +53,13 @@ fun ProductionPlaylistScreen(
             }
         } finally { preparing = false }
     }
+    val guide = LocalGuideRuntime.current
+    val guideProgress = guide?.progress
+    LaunchedEffect(owner, preparing, guideProgress) {
+        if (owner != null && !preparing && guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "yoto") {
+            guide?.ticket()?.let { guide.accept(it, "yoto.ready") }
+        }
+    }
     if (owner == null || preparing) {
         BackHandler(onBack = onExit)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -60,7 +68,7 @@ fun ProductionPlaylistScreen(
             Text("Connect Yoto with permission to create personal playlists.")
             (signInError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Button(onClick = onAuthorize, enabled = !preparing) { Text("Authorize Yoto") }
+            Button(onClick = onAuthorize, enabled = !preparing, modifier = Modifier.guideTarget(SpotifyGuide.YOTO)) { Text("Authorize Yoto") }
             if (connected) OutlinedButton(onClick = { retry++ }, enabled = !preparing) { Text("Verify access") }
         }
     } else key(account) {
@@ -153,7 +161,7 @@ private fun ConnectedPlaylistScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val enabled = !owner.importing && !session.busy && !scanningFolder
-                Button(enabled = enabled, modifier = Modifier.weight(1f), onClick = {
+                Button(enabled = enabled, modifier = Modifier.weight(1f).guideTarget(SpotifyGuide.AUDIO), onClick = {
                     if (folderUri == null) catalogPicker.launch(arrayOf("audio/*"))
                     else { folderNotice = null; owner.refreshFolder(folder, explicit = true) }
                 }) {

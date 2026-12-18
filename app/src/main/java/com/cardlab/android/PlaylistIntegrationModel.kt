@@ -76,7 +76,32 @@ class PlaylistAccountSession(
             .putBoolean("$account:catalog", permittedCatalog).apply()
     }
 
+    // The ordinary draft stays in its original owner and store. Each guide
+    // attempt gets a different review, even while a previous draft is unfinished.
     val review = PlaylistReviewSession()
+    private val guidedReviews = mutableMapOf<String, PlaylistReviewSession>()
+    var reviewAttemptId by mutableStateOf<String?>(null)
+        private set
+    val currentReview: PlaylistReviewSession
+        get() = reviewAttemptId?.let { guidedReviews.getValue(it) } ?: review
+
+    fun selectReviewAttempt(attemptId: String?) {
+        if (attemptId == reviewAttemptId) return
+        require(attemptId == null || attemptId.matches(Regex("[a-f0-9]{32}")))
+        // Never accept a pending ordinary Spotify import into a new guide (or
+        // vice versa). Account authorization and cached playlist list remain.
+        spotify.cancelSelectionRequest()
+        if (attemptId != null) guidedReviews.getOrPut(attemptId) { PlaylistReviewSession() }
+        reviewAttemptId = attemptId
+    }
+
+    fun activeReviewReferences(): Set<String> {
+        val sessions = listOf(review) + guidedReviews.values
+        check(!importing && sessions.none { it.busy })
+        return sessions.flatMap { session ->
+            session.review?.rows.orEmpty().mapNotNull { it.candidate?.reference } + listOfNotNull(session.artwork)
+        }.toSet()
+    }
     var candidates by mutableStateOf(emptyList<AudioCandidate>())
         private set
     var importing by mutableStateOf(true)
@@ -168,20 +193,21 @@ class PlaylistAccountSession(
 
     private var scheduledFolderRefresh: Job? = null
 
-    internal fun scheduleFolderRefresh() {
+    internal fun scheduleFolderRefresh(session: PlaylistReviewSession = currentReview) {
         val folder = AudioImportFolder(app, account)
         if (folder.selected() == null) return
         scheduledFolderRefresh?.cancel()
         scheduledFolderRefresh = scope.launch {
             delay(350)
-            snapshotFlow { importing || review.busy }.first { !it }
-            refreshFolder(folder, explicit = false)
+            snapshotFlow { importing || session.busy }.first { !it }
+            refreshFolder(folder, explicit = false, session = session)
         }
     }
 
-    internal fun refreshFolder(folder: AudioImportFolder, explicit: Boolean) {
+    internal fun refreshFolder(folder: AudioImportFolder, explicit: Boolean,
+                               session: PlaylistReviewSession = currentReview) {
         val tree = folder.selected() ?: return
-        if (importing || review.busy || review.pendingFileAssignment != null) return
+        if (importing || session.busy || session.pendingFileAssignment != null) return
         val now = SystemClock.elapsedRealtime()
         if (!explicit && inspectedTree == tree && now - lastFolderRefresh < 5_000L) return
         importing = true
@@ -211,14 +237,14 @@ class PlaylistAccountSession(
                 persistRecordings(updated)
                 check(app.yoto.processingAccount.value == account && folder.selected() == tree)
                 candidates = updated
-                review.removeLocalAlternatives(deleted + (checked - next.keys))
+                session.removeLocalAlternatives(deleted + (checked - next.keys))
                 inspectedTree = tree
                 lastFolderRefresh = now
                 folderInspection = files.filter { entry ->
                     entry.key in next || (entry.key !in checked && before[entry.key] == entry)
                 }.associateBy(FolderAudioFile::key)
                 val added = inspected.count { audioDocumentKey(it.reference) !in currentKeys }
-                val matched = if (inspected.isNotEmpty()) applyImportedMatches(updated) else 0
+                val matched = if (inspected.isNotEmpty()) applyImportedMatches(updated, session) else 0
                 folderStatus = buildString {
                     append(if (added == 1) "1 new recording found." else "$added new recordings found.")
                     if (matched > 0) append(" $matched tracks filled for review.")
@@ -233,7 +259,7 @@ class PlaylistAccountSession(
                     }
                     if (available != null && app.yoto.processingAccount.value == account && folder.selected() == tree) {
                         val retained = available.map { audioDocumentKey(it.reference) }.toSet()
-                        review.removeLocalAlternatives(candidates.map { audioDocumentKey(it.reference) }.toSet() - retained)
+                        session.removeLocalAlternatives(candidates.map { audioDocumentKey(it.reference) }.toSet() - retained)
                         candidates = available
                         folderInspection = emptyMap()
                     }
@@ -253,10 +279,10 @@ class PlaylistAccountSession(
         }
     }
 
-    private suspend fun applyImportedMatches(recordings: List<AudioCandidate>): Int {
+    private suspend fun applyImportedMatches(recordings: List<AudioCandidate>, session: PlaylistReviewSession): Int {
         repeat(2) {
-            val expected = review.review ?: return 0
-            if (review.busy || review.pendingFileAssignment != null) return 0
+            val expected = session.review ?: return 0
+            if (session.busy || session.pendingFileAssignment != null) return 0
             val matches = withContext(Dispatchers.Default) {
                 expected.rows.map { row ->
                     ensureActive()
@@ -265,14 +291,14 @@ class PlaylistAccountSession(
                 }
             }
             check(app.yoto.processingAccount.value == account)
-            if (review.review === expected && !review.busy && review.pendingFileAssignment == null)
-                return review.applyLocalMatches(expected, matches)
+            if (session.review === expected && !session.busy && session.pendingFileAssignment == null)
+                return session.applyLocalMatches(expected, matches)
         }
         return 0
     }
 
-    fun addRecordings(uris: List<Uri>, create: Boolean) {
-        if (importing || review.busy || uris.isEmpty() || (create && review.review != null)) return
+    fun addRecordings(uris: List<Uri>, create: Boolean, session: PlaylistReviewSession = currentReview) {
+        if (importing || session.busy || uris.isEmpty() || (create && session.review != null)) return
         importing = true
         scope.launch {
             try {
@@ -287,12 +313,12 @@ class PlaylistAccountSession(
                 persistRecordings(catalogSnapshot)
                 check(app.yoto.processingAccount.value == account)
                 candidates = catalogSnapshot
-                if (create && found.isNotEmpty()) review.restore(localPlaylistReview(found))
-                val added = if (!create && catalogSnapshot.isNotEmpty()) applyImportedMatches(catalogSnapshot) else 0
+                if (create && found.isNotEmpty()) session.restore(localPlaylistReview(found))
+                val added = if (!create && catalogSnapshot.isNotEmpty()) applyImportedMatches(catalogSnapshot, session) else 0
                 val omitted = uris.size - found.size
                 notice = buildString {
                     append("${found.size} files imported.")
-                    if (!create && review.review != null) {
+                    if (!create && session.review != null) {
                         if (added > 0) append(" $added tracks filled. Review before approving.")
                         else append(" No empty tracks filled. Check Assign recording for alternatives.")
                     }
@@ -308,8 +334,9 @@ class PlaylistAccountSession(
         }
     }
 
-    fun addPermittedRecording(title: String, url: String, create: Boolean, companion: Boolean = false) {
-        if (importing || title.isBlank() || (create && review.review != null)) return
+    fun addPermittedRecording(title: String, url: String, create: Boolean, companion: Boolean = false,
+                              session: PlaylistReviewSession = currentReview) {
+        if (importing || title.isBlank() || (create && session.review != null)) return
         importing = true
         scope.launch {
             try {
@@ -322,7 +349,7 @@ class PlaylistAccountSession(
                 val candidate = AudioCandidate(title, emptyList(), null, AudioOrigin.AUTHORIZED_DOWNLOAD, reference,
                     provenance = RecordingProvenance(if (companion) "Permitted link · Audio Engine" else "Permitted link", "Permission confirmed when added"))
                 candidates = (candidates + candidate).distinctBy { it.reference }
-                if (create) review.restore(PlaylistReview(title, listOf(TrackReview(ImportedTrack(title, emptyList(), null), candidate))))
+                if (create) session.restore(PlaylistReview(title, listOf(TrackReview(ImportedTrack(title, emptyList(), null), candidate))))
                 notice = if (companion) "Audio Engine recording added. The trusted engine must be installed before processing." else "Approved download added. Audio will be fetched when processing starts."
             } catch (error: CancellationException) {
                 throw error

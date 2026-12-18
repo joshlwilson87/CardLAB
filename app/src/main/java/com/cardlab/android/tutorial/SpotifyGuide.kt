@@ -1,0 +1,48 @@
+package com.cardlab.android.tutorial
+
+/** Workflow contract; do not expose in the menu until its targets and events are wired. */
+object SpotifyGuide {
+    const val ID = "spotify-seal"
+    const val YOTO = "spotify.yoto.authorize"
+    const val CONNECT = "spotify.connect"
+    const val SELECT = "spotify.playlist.select"
+    const val REVIEW = "spotify.review"
+    const val SEAL = "spotify.seal"
+    const val AUDIO = "spotify.audio.refresh"
+    const val SUBMIT = "spotify.submit"
+    const val OPEN = "spotify.job.open"
+    const val WRITE = "spotify.card.write"
+
+    val entry = GuideMenuEntry(
+        GuideDefinition(ID, 1, listOf(
+            GuideStep("yoto", "Authorize Yoto to create personal playlists.", GuideStepKind.ACTION,
+                YOTO, "yoto.ready", skipWhenFact = "yoto.ready"),
+            GuideStep("spotify", "Connect your Spotify account to browse playlists.", GuideStepKind.ACTION,
+                CONNECT, "spotify.ready", skipWhenFact = "spotify.ready"),
+            GuideStep("choose", "Choose the Spotify playlist you want to recreate. CardLAB imports track information, not Spotify audio.",
+                GuideStepKind.ACTION, SELECT, "review.ready"),
+            GuideStep("review", "Review the tracks. Approve suitable recordings you have permission to use, and skip unwanted tracks.",
+                GuideStepKind.ACTION, REVIEW, "review.confirmed"),
+            GuideStep("seal", "Use Download with Seal for permitted recordings that still need audio. Skip this step if you already have the files.",
+                GuideStepKind.ACTION, SEAL, "seal.opened", optional = true, skipWhenFact = "audio.ready"),
+            GuideStep("return", "Finish any permitted downloads in Seal, then return to CardLAB.",
+                GuideStepKind.EXTERNAL, completionEvent = "seal.returned", optional = true, skipWhenFact = "audio.ready"),
+            GuideStep("audio", "Refresh your audio folder or import files. Check that the recordings match your selected tracks.",
+                GuideStepKind.ACTION, AUDIO, "audio.ready", skipWhenFact = "audio.ready"),
+            GuideStep("submit", "Check the playlist and submit it to Yoto.", GuideStepKind.ACTION,
+                SUBMIT, "job.submitted"),
+            GuideStep("processing", "Wait for CardLAB to finish processing and verify the playlist in your Yoto account.",
+                GuideStepKind.WAIT, completionEvent = "job.verified"),
+            GuideStep("open", "Open your completed playlist.", GuideStepKind.ACTION, OPEN, "playlist.opened"),
+            GuideStep("write", "Choose the write option for your own compatible NFC card.", GuideStepKind.ACTION,
+                WRITE, "write.armed", optional = true),
+            GuideStep("verify", "Hold the card against your phone until CardLAB confirms the write.",
+                GuideStepKind.WAIT, completionEvent = "write.verified", optional = true),
+            GuideStep("finish", "Your playlist is ready. You can use Card Studio to create and print a matching label.",
+                GuideStepKind.INFORMATION, completionEvent = "finish")
+        )),
+        "Create a Spotify playlist card",
+        "Import a playlist, find permitted audio, create it in Yoto and write a card.",
+        "Create content"
+    )
+}

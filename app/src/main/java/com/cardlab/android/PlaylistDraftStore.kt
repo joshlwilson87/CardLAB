@@ -9,8 +9,9 @@ import java.io.File
 import java.security.MessageDigest
 
 /** Private per-account drafts. Restore only persisted document grants and opaque, account-bound download references. */
-class PlaylistDraftStore(private val context: Context, private val accountKey: String? = null) {
-    private val suffix = accountKey?.also { require(it.matches(Regex("[a-f0-9]{64}"))) }?.let { "-$it" }.orEmpty()
+class PlaylistDraftStore(private val context: Context, private val accountKey: String? = null,
+                         guideAttemptId: String? = null) {
+    private val suffix = playlistDraftSuffix(accountKey, guideAttemptId)
     private val file = AtomicFile(File(context.noBackupFilesDir, "playlist-review-draft$suffix.json"))
     private val reservation = AtomicFile(File(context.noBackupFilesDir, "playlist-submission$suffix.json"))
 
@@ -133,6 +134,16 @@ class PlaylistDraftStore(private val context: Context, private val accountKey: S
 }
 
 
+/** A tutorial attempt can never read, overwrite, reserve or clear an ordinary draft. */
+internal fun playlistDraftSuffix(accountKey: String?, guideAttemptId: String?): String {
+    require(accountKey == null || accountKey.matches(Regex("[a-f0-9]{64}")))
+    require(guideAttemptId == null || (accountKey != null && guideAttemptId.matches(Regex("[a-f0-9]{32}"))))
+    return (accountKey?.let { "-$it" }.orEmpty()) + (guideAttemptId?.let { "-guide-$it" }.orEmpty())
+}
+
+internal fun isSavedPlaylistDraft(name: String): Boolean =
+    name.matches(Regex("playlist-review-draft(?:-[a-f0-9]{64}(?:-guide-[a-f0-9]{32})?)?\\.json"))
+
 internal fun playlistSubmissionFingerprint(review: PlaylistReview, accountKey: String, cover: String? = null): String {
     val snapshot = AudioJob(id = "00000000-0000-0000-0000-000000000000",
         collection = AudioCollection.from(review, cover), accountKey = accountKey)
@@ -145,7 +156,7 @@ internal fun playlistSubmissionFingerprint(review: PlaylistReview, accountKey: S
 internal fun savedDraftAudioReferences(context: Context): Set<String> {
     val names = requireNotNull(context.noBackupFilesDir.list()).map {
         it.removeSuffix(".bak").removeSuffix(".new")
-    }.filter { it.matches(Regex("playlist-review-draft(-[a-f0-9]{64})?\\.json")) }.distinct()
+    }.filter(::isSavedPlaylistDraft).distinct()
     return names.flatMap { name ->
         val bytes = AtomicFile(File(context.noBackupFilesDir, name)).readFully()
         require(bytes.size <= 5_000_000)

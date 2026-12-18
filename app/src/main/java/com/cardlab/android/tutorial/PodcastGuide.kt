@@ -8,9 +8,9 @@ object PodcastGuide {
     const val QUEUE = "podcast.queue"
     val entry = GuideMenuEntry(
         GuideDefinition(ID, 1, listOf(
-            GuideStep("yoto", "Connect Yoto to create a personal listening collection.", GuideStepKind.ACTION,
+            GuideStep("yoto", "Authorize Yoto in your browser to create a personal listening collection, then return to CardLAB.", GuideStepKind.ACTION,
                 SpotifyGuide.YOTO, "yoto.ready", skipWhenFact = "yoto.ready"),
-            GuideStep("feed", "Import a podcast from Spotify or add a permitted RSS feed. Choose the feed you want to use.",
+            GuideStep("feed", "Copy the Spotify show or episode link first, then return to CardLAB and paste it, or add a permitted RSS feed directly. If Spotify asks you to sign in, return to CardLAB afterwards. Choose the feed you want to use.",
                 GuideStepKind.ACTION, FEED, "podcast.feed.ready"),
             GuideStep("mode", "Choose familiar favourites or fresh discoveries, set the episode limit and pin episodes you want to keep.",
                 GuideStepKind.INFORMATION, MODE, "podcast.selection.reviewed"),

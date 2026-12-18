@@ -67,7 +67,7 @@ fun PlaylistJobsScreen(
     val guideProgress = guide?.progress
     val trackedJob = guide?.trackedJobId
     LaunchedEffect(jobs, guideProgress, trackedJob) {
-        if (trackedJob != null && guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "processing" &&
+        if (trackedJob != null && (guideProgress?.guideId == SpotifyGuide.ID || guideProgress?.guideId == PodcastGuide.ID) && guideProgress?.stepId == "processing" &&
             jobs.any { it.id == trackedJob && it.phase == PlaylistJobPhase.COMPLETE && it.canOpenPlaylist }) {
             guide?.ticket()?.let { guide.accept(it, "job.verified") }
         }
@@ -170,7 +170,7 @@ fun PlaylistJobsScreen(
                             if (activeReferences != null && job.phase == PlaylistJobPhase.COMPLETE) OutlinedButton(onClick = { automaticOffer = false; cleanupMessage = null; cleanup = job.id }, modifier = Modifier.fillMaxWidth()) { Text("Check source audio cleanup") }
                             val id = requireNotNull(job.verifiedPlaylistId)
                             Button(onClick = {
-                                if (job.id == trackedJob && guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "open") {
+                                if (job.id == trackedJob && (guideProgress?.guideId == SpotifyGuide.ID || guideProgress?.guideId == PodcastGuide.ID) && guideProgress?.stepId == "open") {
                                     guide?.ticket()?.let { guide.acceptPlaylist(it, id) }
                                 }
                                 onWriteCard(id)

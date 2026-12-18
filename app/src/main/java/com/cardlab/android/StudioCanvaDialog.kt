@@ -25,7 +25,8 @@ enum class StudioCanvaEntry { Design, Edit, Update, Settings }
 fun StudioCanvaDialog(
     design: StudioDesign, back: Boolean, store: StudioStore, playlist: Playlist?,
     loadCover: suspend (String) -> android.graphics.Bitmap?,
-    onChange: (StudioDesign) -> Unit, onClose: () -> Unit, entry: StudioCanvaEntry = StudioCanvaEntry.Design
+    onChange: (StudioDesign) -> Unit, onClose: () -> Unit, entry: StudioCanvaEntry = StudioCanvaEntry.Design,
+    connectionOnly: Boolean = false
 ) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -313,7 +314,7 @@ fun StudioCanvaDialog(
             finally { busy=false }
         }
     }
-    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text(if(back)"Canva · rear cover" else "Canva · front cover")},text={
+    AlertDialog(onDismissRequest={if(!busy)onClose()},title={Text(if(connectionOnly) "Canva connection" else if(back)"Canva · rear cover" else "Canva · front cover")},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             val pixels=CanvaGeometry.pixels(design.dimensions)
             val ready = !busy && activeProfile != null
@@ -325,6 +326,7 @@ fun StudioCanvaDialog(
                 connected == false -> "Canva needs reconnection"
                 else -> "Canva connection status unavailable"
             }, style = MaterialTheme.typography.bodySmall)
+            if (!connectionOnly) {
             if(linkedDesign==null){
                 Button(modifier=Modifier.fillMaxWidth(),enabled=ready && connected != false,onClick={run{
                     val created=it.create(design.title+if(back)" · rear" else " · front",design.dimensions)
@@ -333,6 +335,7 @@ fun StudioCanvaDialog(
             }else{
                 Button(modifier=Modifier.fillMaxWidth(), enabled = !busy, onClick = ::editInCanva) { Text("Edit in Canva") }
                 OutlinedButton(modifier=Modifier.fillMaxWidth(),enabled=ready && exportReady && connected != false,onClick={replace=true}){Text(if(exportJobId == null) "Refresh artwork" else "Resume export")}
+            }
             }
             if (loaded && (activeProfile == null || (activeProfile?.publicAccount == true && connected == false))) {
                 StudioCanvaEnrollment(connection, reauthorize = activeProfile != null) {
@@ -393,6 +396,7 @@ fun StudioCanvaDialog(
                 }){Text("Forget")}
             }
             }
+            if (!connectionOnly) {
             if(linkedDesign == null) {
                 if (autofillJobId != null) {
                     OutlinedButton(enabled = ready && connected != false, onClick = {
@@ -448,6 +452,7 @@ fun StudioCanvaDialog(
             }){Text("Open Canva")}
             OutlinedButton(enabled=!busy,onClick={manual=true}){Text("Import finished PNG")}
             HorizontalDivider()
+            }
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(autofilling)TextButton(onClick={running?.cancel();message="Template job paused."}){Text("Pause template job")}

@@ -6,13 +6,14 @@ import android.content.Context
 class GuideProgressStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("guided_tutorials", Context.MODE_PRIVATE)
 
-    fun save(progress: GuideProgress, jobId: String? = null) {
+    fun save(progress: GuideProgress, jobId: String? = null, playlistId: String? = null) {
         val prefix = progress.guideId + "."
         prefs.edit()
             .putInt(prefix + "version", progress.version)
             .putString(prefix + "step", progress.stepId)
             .putString(prefix + "status", progress.status.name)
             .putString(prefix + "job", jobId)
+            .putString(prefix + "playlist", playlistId)
             .apply()
     }
 
@@ -29,9 +30,11 @@ class GuideProgressStore(context: Context) {
 
     fun loadJobId(guideId: String): String? = prefs.getString(guideId + ".job", null)
 
+    fun loadPlaylistId(guideId: String): String? = prefs.getString(guideId + ".playlist", null)
+
     fun clear(guideId: String) {
         val prefix = guideId + "."
         prefs.edit().remove(prefix + "version").remove(prefix + "step")
-            .remove(prefix + "status").remove(prefix + "job").apply()
+            .remove(prefix + "status").remove(prefix + "job").remove(prefix + "playlist").apply()
     }
 }

@@ -14,6 +14,11 @@ class GuideTargets {
     private val entries = mutableStateMapOf<String, Entry>()
 
     fun bounds(id: String): Rect? = entries[id]?.bounds
+        ?: entries.entries.asSequence()
+            .filter { it.key.startsWith("$id.") }
+            .map { it.value.bounds }
+            .filter { it.width > 0f && it.height > 0f }
+            .minWithOrNull(compareBy<Rect> { it.top }.thenBy { it.left })
 
     fun register(id: String, owner: Any, bounds: Rect) {
         if (bounds.width > 0f && bounds.height > 0f) {

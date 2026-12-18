@@ -50,6 +50,12 @@ class GuideRuntime(private val store: GuideProgressStore) {
         return true
     }
 
+    fun savedProgress(entries: List<GuideMenuEntry>): Map<String, GuideProgress> =
+        entries.mapNotNull { entry ->
+            val definition = entry.definition
+            store.load(definition)?.let { definition.id to it }
+        }.toMap()
+
     fun ticket(): Ticket? = step?.takeIf { progress?.status == GuideStatus.ACTIVE }
         ?.let { Ticket(generation, it.id) }
 
@@ -69,7 +75,20 @@ class GuideRuntime(private val store: GuideProgressStore) {
     }
 
     fun skip(facts: Set<String> = emptySet()) {
-        if (controller?.skipOptional(facts) == true) publish()
+        val current = step ?: return
+        val guideId = progress?.guideId
+        if (controller?.skipOptional(facts) != true) return
+        // Skipping an optional handover also skips its dependent follow-up.
+        val dependent = when {
+            guideId == SpotifyGuide.ID && current.id == "seal" -> "return"
+            guideId in setOf(SpotifyGuide.ID, PodcastGuide.ID) && current.id == "write" -> "verify"
+            guideId == StudioGuide.ID && current.id == "canva" -> "refresh"
+            else -> null
+        }
+        if (dependent != null && controller?.currentStep?.id == dependent) {
+            controller?.skipOptional(facts)
+        }
+        publish()
     }
 
     fun pause() {

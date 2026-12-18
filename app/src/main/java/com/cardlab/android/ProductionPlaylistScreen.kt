@@ -56,7 +56,7 @@ fun ProductionPlaylistScreen(
     val guide = LocalGuideRuntime.current
     val guideProgress = guide?.progress
     LaunchedEffect(owner, preparing, guideProgress) {
-        if (owner != null && !preparing && guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "yoto") {
+        if (owner != null && !preparing && (guideProgress?.guideId == SpotifyGuide.ID || guideProgress?.guideId == PodcastGuide.ID) && guideProgress?.stepId == "yoto") {
             guide?.ticket()?.let { guide.accept(it, "yoto.ready") }
         }
     }

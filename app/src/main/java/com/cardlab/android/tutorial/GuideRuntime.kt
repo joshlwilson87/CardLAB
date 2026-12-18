@@ -28,6 +28,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         val saved = store.load(definition) ?: return false
         if (saved.status != GuideStatus.PAUSED) return false
         pause()
+        trackedJobId = store.loadJobId(definition.id)
         controller = GuideController(definition).also {
             if (!it.restore(saved)) return false
             it.resume(facts)
@@ -47,8 +48,10 @@ class GuideRuntime(private val store: GuideProgressStore) {
     }
 
     fun acceptSubmission(ticket: Ticket, jobId: String): Boolean {
-        if (jobId.isBlank() || !accept(ticket, "job.submitted")) return false
+        if (jobId.isBlank() || ticket.generation != generation) return false
+        if (controller?.acceptEvent(ticket.stepId, "job.submitted") != true) return false
         trackedJobId = jobId
+        publish()
         return true
     }
 
@@ -73,7 +76,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         generation++
         progress = controller?.progress
         step = controller?.currentStep
-        progress?.let(store::save)
+        progress?.let { store.save(it, trackedJobId) }
     }
 }
 

@@ -1,1 +1,1 @@
-provision-family 4
+enable-family-metadata 5

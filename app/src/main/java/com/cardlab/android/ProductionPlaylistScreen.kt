@@ -30,6 +30,8 @@ fun ProductionPlaylistScreen(
     onDesignCard: (String) -> Unit,
     sharedPodcast: String? = null,
     creationSource: String? = null,
+    reviewGuideAttempt: String? = null,
+    podcastGuideAttempt: String? = null,
     onCreationSourceHandled: () -> Unit = {}
 ) {
     val account by app.yoto.processingAccount.collectAsState()
@@ -56,7 +58,10 @@ fun ProductionPlaylistScreen(
     val guide = LocalGuideRuntime.current
     val guideProgress = guide?.progress
     LaunchedEffect(owner, preparing, guideProgress) {
-        if (owner != null && !preparing && (guideProgress?.guideId == SpotifyGuide.ID || guideProgress?.guideId == PodcastGuide.ID) && guideProgress?.stepId == "yoto") {
+        val ownsGuide = !jobsOnly && (if (podcastsOnly)
+            guide?.ownsAttempt(PodcastGuide.ID, podcastGuideAttempt) == true
+            else guide?.ownsAttempt(SpotifyGuide.ID, reviewGuideAttempt) == true)
+        if (owner != null && !preparing && ownsGuide && guideProgress?.stepId == "yoto") {
             guide?.ticket()?.let { guide.accept(it, "yoto.ready") }
         }
     }
@@ -79,9 +84,7 @@ fun ProductionPlaylistScreen(
                 jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 PlaylistJobsScreen(app.playlistProcessing.jobs, onExit, onWriteCard, onDesignCard,
                     Modifier.weight(1f), onSettings = onSettings, activeReferences = {
-                        check(!owner.importing && !owner.review.busy)
-                        owner.review.review?.rows.orEmpty().mapNotNull { it.candidate?.reference }.toSet() +
-                            listOfNotNull(owner.review.artwork)
+                        owner.activeReviewReferences()
                     })
             }
         } else if (podcastsOnly) {
@@ -92,9 +95,17 @@ fun ProductionPlaylistScreen(
                 owner.launchSpotify = { spotifyLauncher.launch(it) }
                 onDispose { owner.launchSpotify = null }
             }
-            PodcastsScreen(app, owner.account, onExit, onOpenJobs, onSettings, owner.spotify, sharedPodcast)
+            PodcastsScreen(app, owner.account, onExit, onOpenJobs, onSettings, owner.spotify, sharedPodcast, podcastGuideAttempt)
         } else {
-            ConnectedPlaylistScreen(app, owner, onExit, onOpenJobs, onSettings, creationSource, onCreationSourceHandled)
+            // Scope the review before composing it, so no old Spotify selection
+            // or normal draft can be observed by the new attempt for a frame.
+            LaunchedEffect(owner, reviewGuideAttempt) { owner.selectReviewAttempt(reviewGuideAttempt) }
+            if (owner.reviewAttemptId == reviewGuideAttempt) {
+                key(reviewGuideAttempt) {
+                    ConnectedPlaylistScreen(app, owner, onExit, onOpenJobs, onSettings,
+                        creationSource, reviewGuideAttempt, onCreationSourceHandled)
+                }
+            } else LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
 }
@@ -107,9 +118,10 @@ private fun ConnectedPlaylistScreen(
     onOpenJobs: () -> Unit,
     onSettings: () -> Unit,
     creationSource: String?,
+    reviewGuideAttempt: String?,
     onCreationSourceHandled: () -> Unit
 ) {
-    val session = owner.review
+    val session = owner.currentReview
     val spotify = owner.spotify
     val spotifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         spotify.authorizationResult(it.data)
@@ -129,10 +141,10 @@ private fun ConnectedPlaylistScreen(
             catch (_: Exception) { folderNotice = "Could not retain access to this folder." }
         }
     }
-    LaunchedEffect(owner, folderUri) { owner.scheduleFolderRefresh() }
+    LaunchedEffect(owner, folderUri, session) { owner.scheduleFolderRefresh(session) }
     val catalogPicker = rememberLauncherForActivityResult(RememberedAudioDocuments(audioLocation)) {
         audioLocation.remember(it.firstOrNull())
-        owner.addRecordings(it, create = false)
+        owner.addRecordings(it, create = false, session = session)
     }
     val externalCatalogPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let(owner::importPermittedCatalog)
@@ -141,7 +153,7 @@ private fun ConnectedPlaylistScreen(
     var catalogConfirmation by remember { mutableStateOf(false) }
     val playlistPicker = rememberLauncherForActivityResult(RememberedAudioDocuments(audioLocation)) {
         audioLocation.remember(it.firstOrNull())
-        owner.addRecordings(it, create = true)
+        owner.addRecordings(it, create = true, session = session)
     }
     var coverError by remember { mutableStateOf<String?>(null) }
     val chooseCover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -163,7 +175,7 @@ private fun ConnectedPlaylistScreen(
                 val enabled = !owner.importing && !session.busy && !scanningFolder
                 Button(enabled = enabled, modifier = Modifier.weight(1f).guideTarget(SpotifyGuide.AUDIO), onClick = {
                     if (folderUri == null) catalogPicker.launch(arrayOf("audio/*"))
-                    else { folderNotice = null; owner.refreshFolder(folder, explicit = true) }
+                    else { folderNotice = null; owner.refreshFolder(folder, explicit = true, session = session) }
                 }) {
                     Text(when {
                         scanningFolder -> "Scanning…"
@@ -225,13 +237,13 @@ private fun ConnectedPlaylistScreen(
         jobError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (owner.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
         PlaylistFlowScreen(owner.workflow, spotify, session, onExit, onOpenJobs, Modifier.weight(1f),
-            draftAccount = owner.account, onSettings = onSettings,
+            draftAccount = owner.account, draftGuideAttempt = reviewGuideAttempt, onSettings = onSettings,
             creationSource = creationSource.takeUnless { it == "audio" && (owner.importing || scanningFolder) },
             onCreationSourceHandled = onCreationSourceHandled,
             onStartAudio = { playlistPicker.launch(arrayOf("audio/*")) },
             sourceControls = sourceControls,
             folderControls = FolderRecordingControls(folderUri != null, scanningFolder, owner.folderStatus,
-                { folderPicker.launch(folderUri) }, { explicit -> owner.refreshFolder(folder, explicit) }))
+                { folderPicker.launch(folderUri) }, { explicit -> owner.refreshFolder(folder, explicit, session) }))
     }
     if (discoveryOptions) AlertDialog(onDismissRequest = { discoveryOptions = false },
         title = { Text("Recording discovery sources") },
@@ -284,7 +296,7 @@ private fun ConnectedPlaylistScreen(
             } }, dismissButton = { TextButton(onClick = { addPermitted = false }) { Text("Cancel") } },
             confirmButton = { TextButton(enabled = title.isNotBlank() && parsed != null && (!companion || (configured && eligible)), onClick = {
                 addPermitted = false
-                owner.addPermittedRecording(title.trim(), requireNotNull(parsed).toString(), session.review == null, companion)
+                owner.addPermittedRecording(title.trim(), requireNotNull(parsed).toString(), session.review == null, companion, session)
             }) { Text("Approve link") } })
     }
     pending?.let { imported ->

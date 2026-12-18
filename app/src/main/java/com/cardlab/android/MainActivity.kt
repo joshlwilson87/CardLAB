@@ -606,8 +606,8 @@ class MainActivity : ComponentActivity() {
   val guideProgress = guide?.progress
   val guidePlaylist = guide?.trackedPlaylistId
   LaunchedEffect(guideProgress, guidePlaylist, scan.mode, scan.playlistId, scan.verified) {
-   if (guidePlaylist != null && guidePlaylist == scan.playlistId && scan.mode == "write" && guideProgress?.guideId == SpotifyGuide.ID) {
-    val event = when (guideProgress.stepId) {
+   if (guidePlaylist != null && guidePlaylist == scan.playlistId && scan.mode == "write" && (guideProgress?.guideId == SpotifyGuide.ID || guideProgress?.guideId == PodcastGuide.ID)) {
+    val event = when (guideProgress?.stepId) {
      "write" -> "write.armed"
      "verify" -> if (scan.verified) "write.verified" else null
      else -> null

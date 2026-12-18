@@ -863,11 +863,33 @@ class MainActivity : ComponentActivity() {
     screens.SaveableStateProvider(page.name) {
     Column(Modifier.weight(1f)) {
      when(page) {
-      Home -> HomeHub(
+      Home -> {
+       val setupPrefs = remember { getSharedPreferences("setup", MODE_PRIVATE) }
+       var showSetup by rememberSaveable {
+        mutableStateOf(!setupPrefs.getBoolean("connections_seen", false) &&
+         runCatching { packageManager.getPackageInfo(packageName, 0).let { it.firstInstallTime == it.lastUpdateTime } }.getOrDefault(false))
+       }
+       Column {
+        if (showSetup) {
+         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton(onClick = {
+           setupPrefs.edit().putBoolean("connections_seen", true).apply()
+           showSetup = false
+           navigate(Settings)
+          }) { Text("Set up connections and SealEx") }
+          TextButton(onClick = {
+           setupPrefs.edit().putBoolean("connections_seen", true).apply()
+           showSetup = false
+          }) { Text("Later") }
+         }
+        }
+        HomeHub(
        draftTitle, jobs, recentLibraryItems(playlists, recentIds), onCreate = { openCreation() },
        onWrite = { navigate(Library) },
        onStudio = { startStudio(null, StudioTemplates.create("New card", null)) }, onJobs = { navigate(Jobs) },
        onPodcasts = { navigate(Podcasts) }, onResume = { openCreation() }, onOpen = ::openDetail)
+       }
+      }
       CreateHub -> CreateHubContent(draftTitle, jobs,
        onSpotify = { openCreation("spotify") }, onAudio = { openCreation("audio") }, onPlaylist = { openCreation() },
        onPodcasts = { navigate(Podcasts) }, onJobs = { navigate(Jobs) })
@@ -919,11 +941,20 @@ class MainActivity : ComponentActivity() {
        val spotifyOwner = playlistIntegration.active?.takeIf { it.account == processingAccount }
        if (spotifyOwner != null) SpotifyConnectionSettings(spotifyOwner)
        else Text("Connect with Yoto playlist access to manage Spotify here.", style = MaterialTheme.typography.bodySmall)
-       HorizontalDivider()
-       if (spotifyOwner != null) {
-        AudioFolderSettings(spotifyOwner)
-        HorizontalDivider()
+       var showCanvaConnection by rememberSaveable { mutableStateOf(false) }
+       OutlinedButton(onClick = { showCanvaConnection = true }) { Text("Canva connection") }
+       if (showCanvaConnection) {
+        val context = this@MainActivity
+        val connectionDesign = remember { StudioDesign(title = "Canva connection") }
+        val studioStore = remember(context) { StudioStore(context) }
+        StudioCanvaDialog(connectionDesign, false, studioStore, playlist = null, loadCover = { null },
+         onChange = {}, onClose = { showCanvaConnection = false },
+         entry = StudioCanvaEntry.Settings, connectionOnly = true)
        }
+       YouTubeVideoSettings()
+       SealSetupSettings(spotifyOwner)
+       PublicVideoShareSettings()
+       HorizontalDivider()
        Text("Appearance",style=MaterialTheme.typography.titleLarge)
        Column(Modifier.selectableGroup()) {
         CardLabAppearance.entries.forEach { option ->
@@ -942,8 +973,6 @@ class MainActivity : ComponentActivity() {
        updates.SettingsPanel(::startActivity) { updateInstaller.launch(it) }
        HorizontalDivider()
        Text("Advanced", style = MaterialTheme.typography.titleLarge)
-       YouTubeVideoSettings()
-       PublicVideoShareSettings()
        OutlinedButton(onClick={resetNfc=true}, enabled=!scan.busy){Text("Reset NFC records")}
        CompanionStatusPanel()
        TextButton(onClick={showLicense=true}){Text("NFC license")}

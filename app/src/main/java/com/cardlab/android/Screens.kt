@@ -31,12 +31,12 @@ data class WriteEntry(val title:String,val id:String?,val time:Long,val method:S
  }
 }
 @Composable fun ScanPanel(mode:String,title:String,status:String,busy:Boolean,verified:Boolean,diagnostics:String?,count:Int,available:Boolean,enabled:Boolean,retryRequired:Boolean,enableNfc:()->Unit,scanDestination:()->Unit,retry:()->Unit,another:()->Unit,choose:()->Unit,finish:()->Unit,discardRecovery:(()->Unit)? = null) {
- Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
   val maintenance = mode == "format" || mode == "reset"
-  Text(when(mode){"source","sourceRead"->"Copy a card · Step 1 of 2";"inspect"->"Read a card";"format"->"Format card";"reset"->"Reset reusable card";else->"Write card"},style=MaterialTheme.typography.titleLarge)
-  Text(title)
+  HubHeader(when(mode){"source","sourceRead"->"Copy a card · Step 1 of 2";"inspect"->"Read a card";"format"->"Format card";"reset"->"Reset reusable card";else->"Write card"})
+  Text(title, style = MaterialTheme.typography.titleMedium)
   Surface(color=if(verified||mode=="inspect") Mint else if(mode=="source"||mode=="sourceRead") Color(0xFFF6B5A8) else Butter,shape=MaterialTheme.shapes.large,modifier=Modifier.fillMaxWidth()) {
-   Canvas(Modifier.fillMaxWidth().height(220.dp).padding(24.dp)) {
+   Canvas(Modifier.fillMaxWidth().height(184.dp).padding(20.dp)) {
     val w=size.width;val h=size.height;val u=minOf(w,h)/160f;val x=w/2-80*u;val y=h/2-80*u
     fun pt(a:Float,b:Float)=Offset(x+a*u,y+b*u)
     drawCircle(if(verified) Color(0xFF83C6B5) else Cream,65*u,pt(80f,80f))
@@ -87,7 +87,7 @@ internal fun ReadCardResult(
 ) {
     var details by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Read a card", style = MaterialTheme.typography.titleLarge)
+        HubHeader("Read a card")
         val playlist = result.playlist
         if (playlist == null) Text(result.type, style = MaterialTheme.typography.headlineMedium)
         else {

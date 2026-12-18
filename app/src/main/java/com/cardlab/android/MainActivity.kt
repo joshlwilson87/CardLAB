@@ -35,6 +35,7 @@ import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -172,7 +173,7 @@ class MainActivity : ComponentActivity() {
    "reset" -> "Reset reusable card"
    else -> selected?.title ?: "Personal MYO playlist"
   }
-  scan.method = if (mode == "source") "Donor copy" else "Experimental direct"
+  scan.method = if (mode == "source") "Donor copy" else "CardLAB write"
   scan.playlistId = if (mode == "write") selected?.id else null
   scan.status = when (mode) {
    "source" -> "Scan a card linked to your personal Yoto content."
@@ -564,6 +565,9 @@ class MainActivity : ComponentActivity() {
 
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
+  // Draw the themed background through the system bars consistently on Android 11+.
+  enableEdgeToEdge()
+  window.isNavigationBarContrastEnforced = false
   studioReturnsToOrigin = savedInstanceState?.getBoolean("studioReturnsToOrigin") ?: false
   val selection = savedInstanceState?.getString("selectedPlaylist")
   selected = client.library.value.playlists.firstOrNull { it.id == selection }
@@ -587,7 +591,11 @@ class MainActivity : ComponentActivity() {
     }
     Surface(Modifier.fillMaxSize(), color = background) {
      val runtime = remember { GuideRuntime(GuideProgressStore(applicationContext)) }
-     GuideHost(runtime) { AppScreen() }
+     // Content and coach marks share the same full-window coordinate system.
+     // Reserve system insets for the app once; the guide is a separate sibling overlay.
+     GuideHost(runtime) {
+      Box(Modifier.fillMaxSize().safeDrawingPadding()) { AppScreen() }
+     }
     }
    }
   }
@@ -790,7 +798,7 @@ class MainActivity : ComponentActivity() {
    BackHandler { showGuides = false }
    GuidesScreen(GuideCatalog.entries, guide.savedProgress(GuideCatalog.entries),
     onStart = { launchGuide(it, false) }, onResume = { launchGuide(it, true) },
-    onClose = { showGuides = false }, modifier = Modifier.safeDrawingPadding())
+    onClose = { showGuides = false }, modifier = Modifier)
    return
   }
   fun libraryAction(playlist: Playlist, action: LibraryAction) {
@@ -870,7 +878,7 @@ class MainActivity : ComponentActivity() {
    if (request != null && owner != null) {
     PlaylistEditSpotifyDialog(owner) { request.complete(it) }
    }
-   Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+   Column(Modifier.fillMaxSize()) {
     PlaylistEditHost(editor, picker, allowLiveSave = connected, onExit = { editSession = null }, onSaved = {
      editSession = null
      editedPlaylistId = editor.draft.id
@@ -901,8 +909,8 @@ class MainActivity : ComponentActivity() {
    }
    return
   }
-  Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-   Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+  Column(Modifier.fillMaxSize()) {
+   Column(Modifier.weight(1f).padding(start = 16.dp, end = 16.dp, top = CardLabPageTopPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
    val identified = scan.inspection
    if (scan.mode == "inspect" && identified != null) {
     ReadCardResult(identified, scan.lookingUpContent, connected,
@@ -1132,8 +1140,8 @@ class MainActivity : ComponentActivity() {
    text={Text("Confirm that the source is linked to your own Yoto content. Use a separate generic card as the destination.")},
    confirmButton={TextButton(onClick={confirmDonor=false;arm("source")}){Text("Scan my card")}},
    dismissButton={TextButton(onClick={confirmDonor=false}){Text("Cancel")}})
-  if (confirmDirect) AlertDialog(onDismissRequest={confirmDirect=false},title={Text("Try experimental writing?")},
-   text={Text("Use a compatible generic card you own. CardLAB checks your current MYO library before writing. For Yoto’s supported replacement-card assignment, use Link to a Card in the official Yoto app.")},
+  if (confirmDirect) AlertDialog(onDismissRequest={confirmDirect=false},title={Text("Write to card")},
+   text={Text("Use a compatible generic card you own. CardLAB checks that this playlist is in your current Yoto library before writing. Initialising a blank card permanently sets its NFC format bits.")},
    confirmButton={TextButton(onClick={
     confirmDirect=false
     val playlistId = selected?.id
@@ -1147,7 +1155,7 @@ class MainActivity : ComponentActivity() {
       ?: error("Choose an eligible playlist in your current Yoto library.")
      arm("write", payload)
     }
-   }){Text("Scan destination")}},
+   }){Text("Scan card")}},
    dismissButton={TextButton(onClick={confirmDirect=false}){Text("Cancel")}})
   scan.maintenanceOffer?.let { permission ->
    val formatting = scan.mode == "format"
@@ -1185,7 +1193,7 @@ class MainActivity : ComponentActivity() {
   if(clear) AlertDialog(onDismissRequest={clear=false},title={Text("Clear write history?")},text={Text("Protected source cards will remain protected.")},confirmButton={TextButton(onClick={saveHistory(emptyList());clear=false}){Text("Clear")}},dismissButton={TextButton(onClick={clear=false}){Text("Cancel")}})
  }
  @Composable private fun HistoryRow(entry:WriteEntry) {
-  Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { Text(entry.title,style=MaterialTheme.typography.titleMedium); Text(entry.method+" · "+DateFormat.getDateTimeInstance().format(Date(entry.time)),style=MaterialTheme.typography.bodySmall) } }
+  Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { Text(entry.title,style=MaterialTheme.typography.titleMedium); Text((if (entry.method == "Experimental direct") "CardLAB write" else entry.method)+" · "+DateFormat.getDateTimeInstance().format(Date(entry.time)),style=MaterialTheme.typography.bodySmall) } }
  }
 
 }

@@ -24,6 +24,8 @@ val Sky = Color(0xFFBCE5FA)
 val Lavender = Color(0xFFDFD6F6)
 val Ink = Color(0xFF25252D)
 val Cream = Color(0xFFFFF8E9)
+// Breathing room below the device-specific safe area, separate from system insets.
+internal val CardLabPageTopPadding = 12.dp
 private val Light = lightColorScheme(primary=Ink,onPrimary=Cream,primaryContainer=Butter,onPrimaryContainer=Ink,secondaryContainer=Color(0xFFF6B5A8),onSecondaryContainer=Ink,tertiaryContainer=Mint,onTertiaryContainer=Ink,background=Cream,onBackground=Ink,surface=Color.White,onSurface=Ink,surfaceContainer=Color(0xFFF9F3E7),surfaceContainerHighest=Color(0xFFF4ECDE),surfaceVariant=Color(0xFFF0E8D8),onSurfaceVariant=Color(0xFF514B43))
 private val Dark = darkColorScheme(primary=Butter,onPrimary=Ink,primaryContainer=Butter,onPrimaryContainer=Ink,secondaryContainer=Color(0xFFF6B5A8),onSecondaryContainer=Ink,tertiaryContainer=Mint,onTertiaryContainer=Ink,background=Ink,onBackground=Cream,surface=Ink,onSurface=Cream,surfaceContainer=Color(0xFF2B2B34),surfaceContainerHighest=Color(0xFF36363F),surfaceVariant=Color(0xFF36363F),onSurfaceVariant=Color(0xFFE4DCCD))
 enum class CardLabAppearance(val label: String) {

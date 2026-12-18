@@ -231,7 +231,7 @@ internal fun StudioHost(
             notice=""
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding()){
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(top = if (editor == null) CardLabPageTopPadding else 4.dp)){
         if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
         if(!queueReady){ Box(Modifier.padding(horizontal = 16.dp)) { hubHeader() }; if(error.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth()) }
         else if(printing) Box(Modifier.fillMaxSize()) { StudioQueueScreen(queue,{queue=it},{

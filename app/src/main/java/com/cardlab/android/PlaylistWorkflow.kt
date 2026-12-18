@@ -203,6 +203,7 @@ fun PlaylistWorkflowHost(
     modifier: Modifier = Modifier,
     session: PlaylistReviewSession = remember { PlaylistReviewSession() },
     draftAccount: String? = null,
+    draftGuideAttempt: String? = null,
     onOpenJobs: () -> Unit = {},
     onSettings: (() -> Unit)? = null,
     folderControls: FolderRecordingControls? = null,
@@ -217,7 +218,7 @@ fun PlaylistWorkflowHost(
     val guide = LocalGuideRuntime.current
     val guideProgress = guide?.progress
     LaunchedEffect(review, guideProgress) {
-        if (review?.ready == true && guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "audio") {
+        if (review?.ready == true && guide?.ownsAttempt(SpotifyGuide.ID, draftGuideAttempt) == true && guideProgress?.stepId == "audio") {
             guide?.ticket()?.let { guide.accept(it, "audio.ready") }
         }
     }
@@ -410,8 +411,8 @@ fun PlaylistWorkflowHost(
             if (tree.isAlive) tree.removeOnWindowFocusChangeListener(focus)
         }
     }
-    val draftStore = remember(context.applicationContext, draftAccount) {
-        PlaylistDraftStore(context.applicationContext, draftAccount)
+    val draftStore = remember(context.applicationContext, draftAccount, draftGuideAttempt) {
+        PlaylistDraftStore(context.applicationContext, draftAccount, draftGuideAttempt)
     }
     val persistDrafts = onReviewedTracks == null && (service.persistDrafts || draftAccount != null)
     var draftReady by remember { mutableStateOf(false) }
@@ -436,6 +437,10 @@ fun PlaylistWorkflowHost(
             if (creationSource == "audio") onStartAudio()
         }
     }
+    LaunchedEffect(draftReady, review, guideProgress, draftGuideAttempt) {
+        if (draftReady && review == null && spotifyPlaylist == null && draftGuideAttempt != null &&
+            guide?.recoverMissingSpotifyDraft(draftGuideAttempt) == true) onSpotify()
+    }
     val draftSnapshot = session.draftWithVideos()
     LaunchedEffect(session.videoGeneration, draftReady, review != null) {
         videoJob?.let { it.cancel(); it.join() }
@@ -452,7 +457,7 @@ fun PlaylistWorkflowHost(
         }
     }
     fun openPublicLink(url: String, share: Boolean = false, target: String? = null, rememberNative: Boolean = false, search: Pair<Int, String>? = null) {
-        val guideTicket = guide?.ticket()?.takeIf { guideProgress?.guideId == SpotifyGuide.ID && it.stepId == "seal" }
+        val guideTicket = guide?.ticket()?.takeIf { guide.ownsAttempt(SpotifyGuide.ID, draftGuideAttempt) && it.stepId == "seal" }
         stopPreview()
         // Persist the review before leaving CardLAB, including a newly saved video reference.
         videoRow = null
@@ -920,7 +925,7 @@ fun PlaylistWorkflowHost(
                         val submission = if (draftAccount == null) proposed else withContext(Dispatchers.IO) {
                             draftStore.reserveSubmission(durableReview, proposed, session.artwork)
                         }
-                        val guideTicket = guide?.ticket()?.takeIf { guideProgress?.guideId == SpotifyGuide.ID && it.stepId == "submit" }
+                        val guideTicket = guide?.ticket()?.takeIf { guide.ownsAttempt(SpotifyGuide.ID, draftGuideAttempt) && it.stepId == "submit" }
                         val id = service.submit(current, session.artwork, submission)
                         if (guideTicket != null) guide?.acceptSubmission(guideTicket, id)
                         session.clear()

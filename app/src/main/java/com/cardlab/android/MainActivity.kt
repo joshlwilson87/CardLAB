@@ -585,7 +585,10 @@ class MainActivity : ComponentActivity() {
      bars.isAppearanceLightStatusBars = lightBackground
      bars.isAppearanceLightNavigationBars = lightBackground
     }
-    Surface(Modifier.fillMaxSize(), color = background) { AppScreen() }
+    Surface(Modifier.fillMaxSize(), color = background) {
+     val runtime = remember { GuideRuntime(GuideProgressStore(applicationContext)) }
+     GuideHost(runtime) { AppScreen() }
+    }
    }
   }
   updates.check()
@@ -714,6 +717,45 @@ class MainActivity : ComponentActivity() {
   fun openCreation(source: String? = null) {
    creationSource = source
    navigate(Review)
+  }
+  var showGuides by rememberSaveable { mutableStateOf(false) }
+  fun launchGuide(id: String, resume: Boolean) {
+   val runtime = guide ?: return
+   val definition = GuideCatalog.entries.firstOrNull { it.definition.id == id }?.definition ?: return
+   val facts = if (connected && processingAccount != null) setOf("yoto.ready") else emptySet()
+   if (resume) {
+    if (!runtime.resume(definition, facts)) return
+   } else runtime.start(definition, facts)
+   showGuides = false
+   when (id) {
+    SpotifyGuide.ID, PodcastGuide.ID -> when (runtime.step?.id) {
+     "processing", "open" -> navigate(Jobs)
+     "write", "verify", "finish" -> {
+      val tracked = playlists.firstOrNull { it.id == runtime.trackedPlaylistId }
+      if (tracked != null) openDetail(tracked) else {
+       runtime.pause()
+       navigate(Library)
+       message = "Guided playlist unavailable. Refresh your library and resume from Home Guides."
+      }
+     }
+     else -> if (id == SpotifyGuide.ID) openCreation("spotify") else navigate(Podcasts)
+    }
+    else -> {
+     if (resume && runtime.step?.id != "select" && studioSession.editor == null) {
+      runtime.pause()
+      startStudio(null)
+      message = "Reopen your design, then resume the guide from Home."
+     } else if (resume && studioSession.editor != null) navigate(Studio)
+     else startStudio(null)
+    }
+   }
+  }
+  if (showGuides && guide != null) {
+   BackHandler { showGuides = false }
+   GuidesScreen(GuideCatalog.entries, guide.savedProgress(GuideCatalog.entries),
+    onStart = { launchGuide(it, false) }, onResume = { launchGuide(it, true) },
+    onClose = { showGuides = false }, modifier = Modifier.safeDrawingPadding())
+   return
   }
   fun libraryAction(playlist: Playlist, action: LibraryAction) {
    if (busy || !connected || playlists.none { it.id == playlist.id }) return
@@ -898,6 +940,7 @@ class MainActivity : ComponentActivity() {
           }) { Text("Later") }
          }
         }
+        OutlinedButton(onClick = { guide?.pause(); showGuides = true }, modifier = Modifier.fillMaxWidth()) { Text("Guides") }
         HomeHub(
        draftTitle, jobs, recentLibraryItems(playlists, recentIds), onCreate = { openCreation() },
        onWrite = { navigate(Library) },

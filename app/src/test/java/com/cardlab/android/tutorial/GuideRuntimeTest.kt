@@ -64,4 +64,43 @@ class GuideRuntimeTest {
         assertFalse(runtime.accept(ticket, "studio.editor.ready"))
         assertEquals("select", runtime.step?.id)
     }
+    @Test fun freshAttemptsDifferButPausedAttemptSurvivesRecreation() {
+        val definition = SpotifyGuide.entry.definition
+        val runtime = GuideRuntime(store)
+        runtime.start(definition)
+        val first = requireNotNull(runtime.attemptId)
+        assertTrue(first.matches(Regex("[a-f0-9]{32}")))
+        assertTrue(runtime.ownsAttempt(definition.id, first))
+        assertFalse(runtime.ownsAttempt(definition.id, null))
+        runtime.pause()
+        assertFalse(runtime.ownsAttempt(definition.id, first))
+        val resumed = GuideRuntime(store)
+        assertTrue(resumed.resume(definition))
+        assertEquals(first, resumed.attemptId)
+        resumed.start(definition)
+        assertNotEquals(first, resumed.attemptId)
+    }
+
+    @Test fun legacyMidReviewProgressDoesNotAdoptOrdinaryDraft() {
+        val definition = SpotifyGuide.entry.definition
+        store.save(GuideProgress(definition.id, definition.version, "review", GuideStatus.PAUSED))
+        val runtime = GuideRuntime(store)
+        assertTrue(runtime.resume(definition, setOf("yoto.ready", "spotify.ready")))
+        assertEquals("choose", runtime.step?.id)
+        assertNotNull(runtime.attemptId)
+    }
+
+    @Test fun missingGuidedDraftRewindsOnlyItsOwnActiveAttempt() {
+        val runtime = GuideRuntime(store)
+        runtime.start(SpotifyGuide.entry.definition, setOf("yoto.ready", "spotify.ready"))
+        assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.ready"))
+        val oldTicket = requireNotNull(runtime.ticket())
+        val attempt = requireNotNull(runtime.attemptId)
+        assertFalse(runtime.recoverMissingSpotifyDraft("0".repeat(32)))
+        assertEquals("review", runtime.step?.id)
+        assertTrue(runtime.recoverMissingSpotifyDraft(attempt))
+        assertEquals("choose", runtime.step?.id)
+        assertEquals(attempt, runtime.attemptId)
+        assertFalse(runtime.accept(oldTicket, "review.confirmed"))
+    }
 }

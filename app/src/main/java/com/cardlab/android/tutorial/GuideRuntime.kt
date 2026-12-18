@@ -77,7 +77,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
         return true
     }
 
-    data class Ticket internal constructor(val generation: Long, val stepId: String)
+    data class Ticket internal constructor(val generation: Long, val stepId: String, internal val submissionCatchUp: Boolean = false)
 
     fun start(definition: GuideDefinition, facts: Set<String> = emptySet()) {
         pause()
@@ -155,10 +155,51 @@ class GuideRuntime(private val store: GuideProgressStore) {
         return true
     }
 
+    /** Explicit submission from the guide's own draft is valid even if the user
+     * worked ahead while the guide was minimised. Do not advance on button taps:
+     * only the successful submission result may catch up the earlier prompts. */
+    fun submissionTicket(guideId: String, expectedAttempt: String?): Ticket? {
+        if (!ownsAttempt(guideId, expectedAttempt)) return null
+        val current = step ?: return null
+        val allowed = when (guideId) {
+            SpotifyGuide.ID -> setOf("review", "seal", "return", "audio", "submit")
+            PodcastGuide.ID -> setOf("mode", "submit")
+            else -> emptySet()
+        }
+        if (current.id !in allowed) return null
+        return Ticket(generation, current.id, submissionCatchUp = true)
+    }
+
     fun acceptSubmission(ticket: Ticket, jobId: String): Boolean {
-        if (jobId.isBlank() || ticket.generation != generation) return false
-        if (controller?.acceptEvent(ticket.stepId, "job.submitted") != true) return false
+        if (jobId.isBlank() || ticket.generation != generation || ticket.stepId != step?.id ||
+            progress?.status != GuideStatus.ACTIVE) return false
+        val currentController = controller ?: return false
+        if (ticket.submissionCatchUp) {
+            val guideId = progress?.guideId
+            // Only deterministic, same-attempt checkpoints before submission.
+            if (guideId == SpotifyGuide.ID) {
+                if (currentController.currentStep?.id == "review") currentController.acceptEvent("review", "review.confirmed")
+                if (currentController.currentStep?.id == "seal") currentController.skipOptional()
+                if (currentController.currentStep?.id == "return") currentController.skipOptional()
+                if (currentController.currentStep?.id == "audio") currentController.acceptEvent("audio", "audio.ready")
+            } else if (guideId == PodcastGuide.ID && currentController.currentStep?.id == "mode") {
+                currentController.acceptEvent("mode", "podcast.selection.reviewed")
+            }
+        }
+        if (currentController.acceptEvent("submit", "job.submitted") != true) return false
         trackedJobId = jobId
+        publish()
+        return true
+    }
+
+    /** A confirmed direct handover into Seal can occur while reviewing a track. */
+    fun acceptSealHandoff(ticket: Ticket, expectedAttempt: String?): Boolean {
+        if (!ownsAttempt(SpotifyGuide.ID, expectedAttempt) ||
+            ticket.generation != generation || ticket.stepId != step?.id ||
+            ticket.stepId !in setOf("review", "seal")) return false
+        val currentController = controller ?: return false
+        if (ticket.stepId == "review" && !currentController.acceptEvent("review", "review.confirmed")) return false
+        if (!currentController.acceptEvent("seal", "seal.opened")) return false
         publish()
         return true
     }

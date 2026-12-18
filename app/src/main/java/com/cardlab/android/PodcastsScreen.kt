@@ -247,7 +247,7 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
                 val target = effectiveTarget?.let(::CloudPlaylistReceipt)
                 val targetTitle = library.playlists.firstOrNull { it.id == effectiveTarget }?.title ?: recipe.title
                 replace(recipe.copy(target = effectiveTarget, pendingJob = id))
-                val guideTicket = guide?.ticket()?.takeIf { guide.ownsAttempt(PodcastGuide.ID, guideAttemptId) && it.stepId == "submit" }
+                val guideTicket = guide?.submissionTicket(PodcastGuide.ID, guideAttemptId)
                 app.playlistProcessing.submission.submit(account, AudioCollection(targetTitle, items), id, target)
                 if (guideTicket != null) guide?.acceptSubmission(guideTicket, id)
                 onJobs()

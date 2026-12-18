@@ -25,7 +25,7 @@ object SpotifyGuide {
                 CONNECT, "spotify.ready", skipWhenFact = "spotify.ready"),
             GuideStep("choose", "Choose the Spotify playlist you want to recreate. If none appear, clear the search and tap Refresh playlists. CardLAB imports track information, not Spotify audio.",
                 GuideStepKind.ACTION, SELECT, "review.ready"),
-            GuideStep("review", "For missing tracks, tap Review suggested matches (or Find video). Tap Open to check a suggestion, then Use link if correct, or Search YouTube for another. A link is not audio: approve once a permitted recording is matched, or skip unwanted tracks. Minimise the guide while you review.",
+            GuideStep("review", "For missing tracks, tap Review suggested matches (or Find video). Tap Open to check a suggestion, then Use link if correct, or Search YouTube for another. A link is not audio. If using Seal, finish the permitted downloads there, return here and tap Refresh audio. Approve matched audio, skip unwanted tracks, and minimise the guide while you work.",
                 GuideStepKind.INFORMATION, REVIEW, "review.confirmed"),
             GuideStep("seal", "Use Download with Seal for permitted recordings that still need audio. Finish the downloads in Seal, then return to CardLAB and tap Refresh audio. If your audio is already ready, skip Seal and its return step.",
                 GuideStepKind.ACTION, SEAL, "seal.opened", optional = true),

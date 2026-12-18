@@ -458,7 +458,7 @@ fun PlaylistWorkflowHost(
         }
     }
     fun openPublicLink(url: String, share: Boolean = false, target: String? = null, rememberNative: Boolean = false, search: Pair<Int, String>? = null) {
-        val guideTicket = guide?.ticket()?.takeIf { guide.ownsAttempt(SpotifyGuide.ID, draftGuideAttempt) && it.stepId == "seal" }
+        val guideTicket = guide?.ticket()?.takeIf { guide.ownsAttempt(SpotifyGuide.ID, draftGuideAttempt) && it.stepId in setOf("review", "seal") }
         stopPreview()
         // Persist the review before leaving CardLAB, including a newly saved video reference.
         videoRow = null
@@ -477,9 +477,10 @@ fun PlaylistWorkflowHost(
             if (search != null && snapshot != null) {
                 session.pendingVideoSearch = PendingVideoSearch(snapshot, search.first, search.second, System.currentTimeMillis())
             }
-            val opened = if (share) shareVideo(context, intent, target, rememberNative)
-            else runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
-            if (opened && share && target?.let { android.content.ComponentName.unflattenFromString(it)?.packageName in setOf("com.sanshiro.sealex", "com.junkfood.seal") } == true && guideTicket != null) guide?.accept(guideTicket, "seal.opened")
+            val opened = if (share) shareVideo(context, intent, target, rememberNative) { packageName ->
+                if (packageName in setOf("com.sanshiro.sealex", "com.junkfood.seal") && guideTicket != null)
+                    guide?.acceptSealHandoff(guideTicket, draftGuideAttempt)
+            } else runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
             if (!opened) {
                 session.pendingVideoSearch = null
                 error = "No app could handle this link."
@@ -974,7 +975,7 @@ fun PlaylistWorkflowHost(
                         val submission = if (draftAccount == null) proposed else withContext(Dispatchers.IO) {
                             draftStore.reserveSubmission(durableReview, proposed, session.artwork)
                         }
-                        val guideTicket = guide?.ticket()?.takeIf { guide.ownsAttempt(SpotifyGuide.ID, draftGuideAttempt) && it.stepId == "submit" }
+                        val guideTicket = guide?.submissionTicket(SpotifyGuide.ID, draftGuideAttempt)
                         val id = service.submit(current, session.artwork, submission)
                         if (guideTicket != null) guide?.acceptSubmission(guideTicket, id)
                         session.clear()

@@ -88,13 +88,17 @@ private fun currentRecipient(): String? {
     return target
 }
 
-internal fun shareVideo(context: Context, intent: Intent, target: String?, rememberNative: Boolean = false): Boolean {
+internal fun shareVideo(context: Context, intent: Intent, target: String?, rememberNative: Boolean = false,
+                        onDirectLaunch: (String) -> Unit = {}): Boolean {
     if (target != null) {
         val component = ComponentName.unflattenFromString(target)
         val direct = Intent(intent).apply {
             if (component != null) setComponent(component) else setPackage(target)
         }
-        if (runCatching { context.startActivity(direct) }.isSuccess) return true
+        if (runCatching { context.startActivity(direct) }.isSuccess) {
+            onDirectLaunch(component?.packageName ?: target)
+            return true
+        }
         if (preferredVideoRecipient(context) == target) sharePreferences(context).edit().remove(RECIPIENT).apply()
     }
     val callback = if (rememberNative) PendingIntent.getBroadcast(context, 0,

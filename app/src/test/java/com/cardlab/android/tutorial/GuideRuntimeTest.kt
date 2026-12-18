@@ -133,4 +133,43 @@ class GuideRuntimeTest {
         assertEquals(attempt, runtime.attemptId)
         assertFalse(runtime.accept(oldTicket, "review.confirmed"))
     }
+    private fun startSpotifyReview(runtime: GuideRuntime): String {
+        runtime.start(SpotifyGuide.entry.definition)
+        assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "creation.opened", setOf("yoto.ready", "spotify.ready")))
+        assertTrue(runtime.accept(requireNotNull(runtime.ticket()), "review.ready"))
+        return requireNotNull(runtime.attemptId)
+    }
+
+    @Test fun actualSubmissionFromMinimisedReviewCatchesUpToItsOwnJob() {
+        val runtime = GuideRuntime(store)
+        val attempt = startSpotifyReview(runtime)
+        runtime.minimise()
+        assertNull(runtime.submissionTicket(SpotifyGuide.ID, "0".repeat(32)))
+        val ticket = requireNotNull(runtime.submissionTicket(SpotifyGuide.ID, attempt))
+        assertEquals("review", runtime.step?.id)
+        assertFalse(runtime.acceptSubmission(ticket, ""))
+        assertTrue(runtime.acceptSubmission(ticket, "new-job"))
+        assertEquals("processing", runtime.step?.id)
+        assertEquals("new-job", runtime.trackedJobId)
+    }
+
+    @Test fun staleSubmissionCannotAttachJobToNewAttempt() {
+        val runtime = GuideRuntime(store)
+        val attempt = startSpotifyReview(runtime)
+        val ticket = requireNotNull(runtime.submissionTicket(SpotifyGuide.ID, attempt))
+        startSpotifyReview(runtime)
+        assertFalse(runtime.acceptSubmission(ticket, "old-job"))
+        assertNull(runtime.trackedJobId)
+        assertEquals("review", runtime.step?.id)
+    }
+
+    @Test fun directSealHandoffWhileReviewingAdvancesToReturnOnly() {
+        val runtime = GuideRuntime(store)
+        val attempt = startSpotifyReview(runtime)
+        val ticket = requireNotNull(runtime.ticket())
+        assertFalse(runtime.acceptSealHandoff(ticket, "0".repeat(32)))
+        assertTrue(runtime.acceptSealHandoff(ticket, attempt))
+        assertEquals("return", runtime.step?.id)
+        assertFalse(runtime.acceptSealHandoff(ticket, attempt))
+    }
 }

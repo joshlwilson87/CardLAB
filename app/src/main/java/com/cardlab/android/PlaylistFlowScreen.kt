@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.flow.StateFlow
+import com.cardlab.android.tutorial.*
 
 /** The Spotify adapter publishes a selection only after all metadata has been retrieved. */
 interface PlaylistFlowSpotifySource : SpotifyBrowserSource {
@@ -40,6 +41,14 @@ fun PlaylistFlowScreen(
         if (page == "spotify" && creationSource != null) onCreationSourceHandled()
     }
     val selection by spotify.selectedPlaylist.collectAsState()
+    val guide = LocalGuideRuntime.current
+    val guideProgress = guide?.progress
+    LaunchedEffect(selection, session.review, page, guideProgress) {
+        if (selection != null && session.review != null && page == "review" &&
+            guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "choose") {
+            guide?.ticket()?.let { guide.accept(it, "review.ready") }
+        }
+    }
     LaunchedEffect(selection, page) {
         if (page == "spotify" && selection != null) page = "review"
     }

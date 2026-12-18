@@ -1,6 +1,9 @@
 package com.cardlab.android.tutorial
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Rect
@@ -34,14 +37,25 @@ class GuideTargets {
 val LocalGuideTargets = staticCompositionLocalOf<GuideTargets?> { null }
 
 /** Attach to the real clickable or editable control, not a duplicate tutorial button. */
+@OptIn(ExperimentalFoundationApi::class)
 fun Modifier.guideTarget(id: String): Modifier = composed {
     val registry = LocalGuideTargets.current
     if (registry == null) return@composed this
     val owner = remember(registry, id) { Any() }
+    val runtime = LocalGuideRuntime.current
+    val requester = remember { BringIntoViewRequester() }
+    var positioned by remember { mutableStateOf(false) }
+    val activeTarget = runtime?.step?.target
+    LaunchedEffect(activeTarget, runtime?.progress?.status, positioned) {
+        if (positioned && activeTarget == id && runtime?.progress?.status == GuideStatus.ACTIVE) {
+            requester.bringIntoView()
+        }
+    }
     DisposableEffect(registry, id, owner) {
         onDispose { registry.remove(id, owner) }
     }
-    this.onGloballyPositioned { coordinates ->
+    this.bringIntoViewRequester(requester).onGloballyPositioned { coordinates ->
+        positioned = coordinates.isAttached
         if (coordinates.isAttached) registry.register(id, owner, coordinates.boundsInWindow())
         else registry.remove(id, owner)
     }

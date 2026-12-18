@@ -622,6 +622,9 @@ class MainActivity : ComponentActivity() {
   var clear by remember { mutableStateOf(false) }
   var showLicense by rememberSaveable { mutableStateOf(false) }
   var creationSource by rememberSaveable { mutableStateOf<String?>(null) }
+  var reviewGuideAttempt by rememberSaveable { mutableStateOf<String?>(null) }
+  var podcastGuideAttempt by rememberSaveable { mutableStateOf<String?>(null) }
+  var studioGuideAttempt by rememberSaveable { mutableStateOf<String?>(null) }
   var recentIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
   var renameId by rememberSaveable { mutableStateOf<String?>(null) }
   var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -714,14 +717,20 @@ class MainActivity : ComponentActivity() {
    selected = playlist
    navigate(PlaylistDetail)
   }
-  fun startStudio(seed: Playlist?, design: StudioDesign? = null) {
+  fun startStudio(seed: Playlist?, design: StudioDesign? = null, guideAttempt: String? = null) {
+   studioGuideAttempt = guideAttempt
    studioReturnsToOrigin = seed != null || design != null
    if (design == null) studioSession.open(seed) else studioSession.editor = StudioEditorState(design)
    navigate(Studio)
   }
-  fun openCreation(source: String? = null) {
+  fun openCreation(source: String? = null, guideAttempt: String? = null) {
+   reviewGuideAttempt = guideAttempt
    creationSource = source
    navigate(Review)
+  }
+  fun openPodcasts(guideAttempt: String? = null) {
+   podcastGuideAttempt = guideAttempt
+   navigate(Podcasts)
   }
   var showGuides by rememberSaveable { mutableStateOf(false) }
   fun launchGuide(id: String, resume: Boolean) {
@@ -743,14 +752,23 @@ class MainActivity : ComponentActivity() {
        message = "Guided playlist unavailable. Refresh your library and resume from Home Guides."
       }
      }
-     else -> if (id == SpotifyGuide.ID) openCreation("spotify") else navigate(Podcasts)
+     else -> if (id == SpotifyGuide.ID) {
+      val source = if (runtime.step?.id in setOf("yoto", "spotify", "choose")) "spotify" else null
+      playlistIntegration.active?.takeIf { it.account == processingAccount }?.let { owner ->
+       owner.selectReviewAttempt(runtime.attemptId)
+       if (source == null) owner.currentReview.page = "review"
+      }
+      openCreation(source, runtime.attemptId)
+     } else openPodcasts(runtime.attemptId)
     }
     else -> {
-     if (resume && runtime.step?.id != "select" && studioSession.editor == null) {
-      runtime.start(definition, facts)
-      startStudio(null)
-     } else if (resume && studioSession.editor != null) navigate(Studio)
-     else startStudio(null)
+      if (resume && runtime.step?.id != "select" &&
+          (studioSession.editor == null || studioGuideAttempt != runtime.attemptId)) {
+       // Do not resume a tutorial inside an unrelated open design.
+       runtime.start(definition, facts)
+       startStudio(null, guideAttempt = runtime.attemptId)
+      } else if (resume && studioSession.editor != null && studioGuideAttempt == runtime.attemptId) navigate(Studio)
+      else startStudio(null, guideAttempt = runtime.attemptId)
     }
    }
   }
@@ -857,13 +875,14 @@ class MainActivity : ComponentActivity() {
    return
   }
   if (page == Studio && scan.mode.isEmpty()) {
-   screens.SaveableStateProvider(Studio.name) {
+   screens.SaveableStateProvider(studioGuideAttempt?.let { "Studio.guide.$it" } ?: Studio.name) {
     StudioHost(studioSession, playlists = playlists,
      returnAfterEditor = studioReturnsToOrigin,
      onClose = ::back,
      hubHeader = { HubHeader(Studio.title, onBack = if (navigation.canGoBack) ::back else null,
       onSettings = { navigate(Settings) }) },
      hubNavigation = { AppTabs(Studio) { if (it != Studio) selectTab(it) } },
+     guideAttemptId = studioGuideAttempt,
      loadTrackTitles = { id -> client.scannedMetadata(id, includeTracklist = true)?.tracklist.orEmpty() })
    }
    return
@@ -921,7 +940,12 @@ class MainActivity : ComponentActivity() {
      TextButton(onClick={message=""}){Text("Dismiss")}
     }
     if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    screens.SaveableStateProvider(page.name) {
+    val screenStateKey = when (page) {
+     Review -> reviewGuideAttempt?.let { "Review.guide.$it" }
+     Podcasts -> podcastGuideAttempt?.let { "Podcasts.guide.$it" }
+     else -> null
+    } ?: page.name
+    screens.SaveableStateProvider(screenStateKey) {
     Column(Modifier.weight(1f)) {
      when(page) {
       Home -> {
@@ -949,19 +973,21 @@ class MainActivity : ComponentActivity() {
        draftTitle, jobs, recentLibraryItems(playlists, recentIds), onCreate = { openCreation() },
        onWrite = { navigate(Library) },
        onStudio = { startStudio(null, StudioTemplates.create("New card", null)) }, onJobs = { navigate(Jobs) },
-       onPodcasts = { navigate(Podcasts) }, onResume = { openCreation() }, onOpen = ::openDetail)
+       onPodcasts = { openPodcasts() }, onResume = { openCreation() }, onOpen = ::openDetail)
        }
       }
       CreateHub -> CreateHubContent(draftTitle, jobs,
        onSpotify = { openCreation("spotify") }, onAudio = { openCreation("audio") }, onPlaylist = { openCreation() },
-       onPodcasts = { navigate(Podcasts) }, onJobs = { navigate(Jobs) })
+       onPodcasts = { openPodcasts() }, onJobs = { navigate(Jobs) })
       Cards -> CardsHub(onWrite = { navigate(Library) }, onRead = { selected = null; arm("inspect") },
        onManage = { navigate(CardManagement) }, onReset = { selected = null; arm("reset") })
       Review, Jobs, Podcasts -> ProductionPlaylistScreen(app, playlistIntegration, jobsOnly = page == Jobs,
        podcastsOnly = page == Podcasts, sharedPodcast = sharedPodcast, onOpenJobs = { navigate(Jobs) }, onSettings = { navigate(Settings) },
        onAuthorize = { message = ""; startLogin(true) }, signInError = message.takeIf { it.isNotEmpty() },
        onExit = ::back, onWriteCard = { openVerifiedPlaylist(it, false) }, onDesignCard = { openVerifiedPlaylist(it, true) },
-       creationSource = creationSource, onCreationSourceHandled = { creationSource = null })
+        creationSource = creationSource, reviewGuideAttempt = reviewGuideAttempt,
+        podcastGuideAttempt = podcastGuideAttempt,
+        onCreationSourceHandled = { creationSource = null })
       Library -> LibraryScreen(library, connected, busy, onConnect = { startLogin() },
        onRefresh = { task { client.refreshLibrary() } }, onOpen = ::openDetail, onAction = ::libraryAction)
       PlaylistDetail -> {

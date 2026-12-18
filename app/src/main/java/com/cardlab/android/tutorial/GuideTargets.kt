@@ -1,0 +1,43 @@
+package com.cardlab.android.tutorial
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+
+/** Window-relative targets. A disposed registration cannot remove its replacement. */
+@Stable
+class GuideTargets {
+    private data class Entry(val owner: Any, val bounds: Rect)
+    private val entries = mutableStateMapOf<String, Entry>()
+
+    fun bounds(id: String): Rect? = entries[id]?.bounds
+
+    fun register(id: String, owner: Any, bounds: Rect) {
+        if (bounds.width > 0f && bounds.height > 0f) {
+            entries[id] = Entry(owner, bounds)
+        } else remove(id, owner)
+    }
+
+    fun remove(id: String, owner: Any) {
+        if (entries[id]?.owner === owner) entries.remove(id)
+    }
+}
+
+val LocalGuideTargets = staticCompositionLocalOf<GuideTargets?> { null }
+
+/** Attach to the real clickable or editable control, not a duplicate tutorial button. */
+fun Modifier.guideTarget(id: String): Modifier = composed {
+    val registry = LocalGuideTargets.current
+    if (registry == null) return@composed this
+    val owner = remember(registry, id) { Any() }
+    DisposableEffect(registry, id, owner) {
+        onDispose { registry.remove(id, owner) }
+    }
+    this.onGloballyPositioned { coordinates ->
+        if (coordinates.isAttached) registry.register(id, owner, coordinates.boundsInWindow())
+        else registry.remove(id, owner)
+    }
+}

@@ -233,7 +233,7 @@ internal fun StudioHost(
     Column(Modifier.fillMaxSize().safeDrawingPadding()){
         if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
         if(!queueReady){ Box(Modifier.padding(horizontal = 16.dp)) { hubHeader() }; if(error.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        else if(printing) Box(Modifier.fillMaxSize().guideTarget(StudioGuide.EXPORT)) { StudioQueueScreen(queue,{queue=it},{
+        else if(printing) Box(Modifier.fillMaxSize()) { StudioQueueScreen(queue,{queue=it},{
             exportPdf(null)
         },{printing=false},busy,images,onDownload={
             if(!busy){downloadSnapshot=queue.toList();downloadPicker.launch("CardLAB-print.pdf")}
@@ -370,7 +370,7 @@ internal fun StudioHost(
                 { p -> task { store.delete(p.id); projects = store.list() } },
                 { printing = true }, { newTemplate = true }, { confirmCleanup = true },
                 images, { p, title -> task { store.rename(p.id, title); projects = store.list(); notice = "Design renamed" } },
-                Modifier.weight(1f).guideTarget(StudioGuide.SELECT), queue.sumOf { it.copies }
+                Modifier.weight(1f), queue.sumOf { it.copies }
             )
             hubNavigation()
             if (newTemplate) AlertDialog(

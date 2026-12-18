@@ -1,5 +1,8 @@
 package com.cardlab.android
 
+import com.cardlab.android.tutorial.StudioGuide
+import com.cardlab.android.tutorial.guideTarget
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -71,7 +74,7 @@ fun StudioProjectLibrary(projects:List<StudioDesign>,onNew:()->Unit,onOpen:(Stud
     var options by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=16.dp, vertical=8.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)){
-        ActionTile("New label", "Start with a blank design", Lavender, onNew, Modifier.fillMaxWidth(), compact = true)
+        ActionTile("New label", "Start with a blank design", Lavender, onNew, Modifier.fillMaxWidth().guideTarget(StudioGuide.SELECT + ".new"), compact = true)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick=onPrint, modifier=Modifier.weight(1f)) {
                 Text(if (queued == 0) "Print queue" else "Queue · $queued")
@@ -106,7 +109,7 @@ fun StudioProjectLibrary(projects:List<StudioDesign>,onNew:()->Unit,onOpen:(Stud
                         }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                        Button(onClick={onOpen(project)}){Text("Edit")}
+                        Button(onClick={onOpen(project)}, modifier=Modifier.guideTarget(StudioGuide.SELECT + "." + project.id)){Text("Edit")}
                         Box {
                             TextButton(onClick={projectOptions=true}){Text("More")}
                             DropdownMenu(expanded=projectOptions,onDismissRequest={projectOptions=false}) {
@@ -185,7 +188,7 @@ fun StudioQueueScreen(queue:List<StudioPrintItem>,onChange:(List<StudioPrintItem
             }
         }
         Text("Print at actual size (100%). Check the 50 mm calibration line before cutting.")
-        Button(enabled=!busy && count in 1..200 && layout.isSuccess,onClick=onDownload,modifier=Modifier.fillMaxWidth()){Text("Download PDF")}
+        Button(enabled=!busy && count in 1..200 && layout.isSuccess,onClick=onDownload,modifier=Modifier.fillMaxWidth().guideTarget(StudioGuide.EXPORT)){Text("Download PDF")}
         Button(enabled=!busy && count in 1..200 && layout.isSuccess,onClick=onExport,modifier=Modifier.fillMaxWidth()){
             Text(if(busy)"Preparing PDF…" else "Share PDF")
         }

@@ -1,4 +1,6 @@
 package com.cardlab.android
+
+import com.cardlab.android.tutorial.*
 import android.os.Bundle
 import com.cardlab.android.AppPage.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -600,6 +602,19 @@ class MainActivity : ComponentActivity() {
   super.onSaveInstanceState(outState)
  }
  @Composable private fun AppScreen() {
+  val guide = LocalGuideRuntime.current
+  val guideProgress = guide?.progress
+  val guidePlaylist = guide?.trackedPlaylistId
+  LaunchedEffect(guideProgress, guidePlaylist, scan.mode, scan.playlistId, scan.verified) {
+   if (guidePlaylist != null && guidePlaylist == scan.playlistId && scan.mode == "write" && guideProgress?.guideId == SpotifyGuide.ID) {
+    val event = when (guideProgress.stepId) {
+     "write" -> "write.armed"
+     "verify" -> if (scan.verified) "write.verified" else null
+     else -> null
+    }
+    if (event != null) guide?.ticket()?.let { guide.accept(it, event) }
+   }
+  }
   var resetNfc by remember { mutableStateOf(false) }
   var clear by remember { mutableStateOf(false) }
   var showLicense by rememberSaveable { mutableStateOf(false) }

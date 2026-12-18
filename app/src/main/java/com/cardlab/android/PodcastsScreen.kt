@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
-internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit, onJobs: () -> Unit, onSettings: (() -> Unit)? = null, spotify: SpotifyBrowserAdapter, sharedLink: String?) {
+internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit, onJobs: () -> Unit, onSettings: (() -> Unit)? = null, spotify: SpotifyBrowserAdapter, sharedLink: String?, guideAttemptId: String? = null) {
     val store = remember(account) { PodcastStore(app, account) }
     val feeds = remember { PodcastFeeds() }
     val snapshots by app.playlistProcessing.manager.snapshots.collectAsState()
@@ -69,7 +69,7 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
     val guide = LocalGuideRuntime.current
     val guideProgress = guide?.progress
     LaunchedEffect(recipe?.id, guideProgress) {
-        if (recipe != null && guideProgress?.guideId == PodcastGuide.ID && guideProgress.stepId == "feed") {
+        if (recipe != null && guide?.ownsAttempt(PodcastGuide.ID, guideAttemptId) == true && guideProgress?.stepId == "feed") {
             guide?.ticket()?.let { guide.accept(it, "podcast.feed.ready") }
         }
     }
@@ -247,7 +247,7 @@ internal fun PodcastsScreen(app: CardLabApp, account: String, onExit: () -> Unit
                 val target = effectiveTarget?.let(::CloudPlaylistReceipt)
                 val targetTitle = library.playlists.firstOrNull { it.id == effectiveTarget }?.title ?: recipe.title
                 replace(recipe.copy(target = effectiveTarget, pendingJob = id))
-                val guideTicket = guide?.ticket()?.takeIf { guideProgress?.guideId == PodcastGuide.ID && it.stepId == "submit" }
+                val guideTicket = guide?.ticket()?.takeIf { guide.ownsAttempt(PodcastGuide.ID, guideAttemptId) && it.stepId == "submit" }
                 app.playlistProcessing.submission.submit(account, AudioCollection(targetTitle, items), id, target)
                 if (guideTicket != null) guide?.acceptSubmission(guideTicket, id)
                 onJobs()

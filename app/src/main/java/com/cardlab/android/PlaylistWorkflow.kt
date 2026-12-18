@@ -1,5 +1,7 @@
 package com.cardlab.android
 
+import com.cardlab.android.tutorial.*
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -212,6 +214,13 @@ fun PlaylistWorkflowHost(
 ) {
     val scope = rememberCoroutineScope()
     var review by session::review
+    val guide = LocalGuideRuntime.current
+    val guideProgress = guide?.progress
+    LaunchedEffect(review, guideProgress) {
+        if (review?.ready == true && guideProgress?.guideId == SpotifyGuide.ID && guideProgress.stepId == "audio") {
+            guide?.ticket()?.let { guide.accept(it, "audio.ready") }
+        }
+    }
     var alternatives by session::alternatives
     var input by rememberSaveable { mutableStateOf("") }
     var format by rememberSaveable { mutableStateOf(PlaylistTextFormat.TEXT) }
@@ -443,6 +452,7 @@ fun PlaylistWorkflowHost(
         }
     }
     fun openPublicLink(url: String, share: Boolean = false, target: String? = null, rememberNative: Boolean = false, search: Pair<Int, String>? = null) {
+        val guideTicket = guide?.ticket()?.takeIf { guideProgress?.guideId == SpotifyGuide.ID && it.stepId == "seal" }
         stopPreview()
         // Persist the review before leaving CardLAB, including a newly saved video reference.
         videoRow = null
@@ -463,6 +473,7 @@ fun PlaylistWorkflowHost(
             }
             val opened = if (share) shareVideo(context, intent, target, rememberNative)
             else runCatching { context.startActivity(android.content.Intent.createChooser(intent, chooser)) }.isSuccess
+            if (opened && share && target != null && guideTicket != null) guide?.accept(guideTicket, "seal.opened")
             if (!opened) {
                 session.pendingVideoSearch = null
                 error = "No app could handle this link."
@@ -523,7 +534,7 @@ fun PlaylistWorkflowHost(
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             TextButton(onClick = onExit, enabled = !busy, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Back") }
             Text(if (review == null) "Create a playlist" else "Review tracks", style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f).padding(start = 8.dp))
+                modifier = Modifier.weight(1f).padding(start = 8.dp).guideTarget(SpotifyGuide.REVIEW))
             if (busy) TextButton(onClick = { job?.cancel() }, enabled = !submitting) { Text("Cancel") }
             else if (onSettings != null) TextButton(onClick = onSettings) { Text("Settings") }
         }
@@ -745,7 +756,7 @@ fun PlaylistWorkflowHost(
             }
             val limit = myoShapeIssue(current.title, current.rows.count { it.decision == ReviewDecision.APPROVED }, allowEmpty = true)
             limit?.let { Text(it.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            Button(onClick = { confirm = true }, enabled = !busy && current.ready && limit == null, modifier = Modifier.fillMaxWidth()) { Text(if (onReviewedTracks == null) "Review and create" else "Add approved tracks") }
+            Button(onClick = { confirm = true }, enabled = !busy && current.ready && limit == null, modifier = Modifier.fillMaxWidth().guideTarget(SpotifyGuide.SUBMIT)) { Text(if (onReviewedTracks == null) "Review and create" else "Add approved tracks") }
         }
     }
     val openUri = androidx.compose.ui.platform.LocalUriHandler.current
@@ -907,7 +918,9 @@ fun PlaylistWorkflowHost(
                         val submission = if (draftAccount == null) proposed else withContext(Dispatchers.IO) {
                             draftStore.reserveSubmission(durableReview, proposed, session.artwork)
                         }
+                        val guideTicket = guide?.ticket()?.takeIf { guideProgress?.guideId == SpotifyGuide.ID && it.stepId == "submit" }
                         val id = service.submit(current, session.artwork, submission)
+                        if (guideTicket != null) guide?.accept(guideTicket, "job.submitted")
                         session.clear()
                         if (persistDrafts) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { draftStore.clear() }
                         onJob(id)

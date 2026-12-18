@@ -1,5 +1,6 @@
 package com.cardlab.android
 
+import com.cardlab.android.tutorial.*
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +44,18 @@ internal fun StudioHost(
     val scope=rememberCoroutineScope()
     var projects by remember{mutableStateOf(emptyList<StudioDesign>())}
     var editor by session::editor
+    val guide = LocalGuideRuntime.current
+    val guideProgress = guide?.progress
+    fun studioTicket(step: String): GuideRuntime.Ticket? =
+        guide?.ticket()?.takeIf {
+            guideProgress?.guideId in setOf(StudioGuide.ID, "studio-print") && it.stepId == step
+        }
+    LaunchedEffect(editor?.design?.id, editor?.back, guideProgress) {
+        if (editor != null) {
+            studioTicket("select")?.let { guide?.accept(it, "studio.editor.ready") }
+            if (editor?.back == true) studioTicket("rear")?.let { guide?.accept(it, "studio.rear.selected") }
+        }
+    }
     var projectId by rememberSaveable { mutableStateOf(editor?.design?.id) }
     var rearSide by rememberSaveable { mutableStateOf(editor?.back ?: false) }
     var queue by remember{mutableStateOf(emptyList<StudioPrintItem>())}
@@ -186,6 +199,7 @@ internal fun StudioHost(
     fun exportPdf(destination:android.net.Uri?,snapshot:List<StudioPrintItem> = queue.toList()){
         if(busy)return
         busy=true
+        val exportTicket = studioTicket("export")
         task{try{
             val printImages=mutableMapOf<String,Bitmap>()
             val keys=snapshot.flatMap{refs(it.design,it.back)}.distinct()
@@ -201,6 +215,7 @@ internal fun StudioHost(
                 }
                 notice="PDF saved"
             }
+            exportTicket?.let { guide?.accept(it, "studio.pdf.ready") }
         }finally{busy=false}}
     }
     val downloadPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")){uri->
@@ -234,7 +249,10 @@ internal fun StudioHost(
                     StudioTracklistDialog(state.design,
                         loadTitles = { state.design.playlistId?.let { loadTrackTitles(it) }.orEmpty() },
                         onApply = { layers ->
-                            if (editor === state) state.replaceRearTracklist(layers)
+                            if (editor === state) {
+                                state.replaceRearTracklist(layers)
+                                studioTicket("tracklist")?.let { guide?.accept(it, "studio.tracklist.ready") }
+                            }
                             tracklist = false
                         }, onClose = { tracklist = false })
                 }
@@ -244,6 +262,7 @@ internal fun StudioHost(
                 if (queue.sumOf { it.copies } < 200) {
                     queue = queue + StudioPrintItem(state.design, state.back)
                     printing = true
+                    studioTicket("queue")?.let { guide?.accept(it, "studio.queued") }
                 } else notice = "The print queue is full."
             }
             canva?.let { entry ->
@@ -261,7 +280,7 @@ internal fun StudioHost(
             StudioEditorScreen(
                 state, images,
                 onImport = { importTarget = state to state.back; picker.launch("image/*") },
-                onSave = { design -> task { store.save(design); projects = store.list(); notice = "Design saved" } },
+                onSave = { design -> val ticket = studioTicket("save"); task { store.save(design); projects = store.list(); notice = "Design saved"; ticket?.let { guide?.accept(it, "studio.saved") } } },
                 onClose = ::closeEditor,
                 snap = snap,
                 workspaceActions = {
@@ -276,7 +295,7 @@ internal fun StudioHost(
                                 DropdownMenuItem(text = { Text("Studio settings") }, onClick = { options = false; editorSettings = true })
                             }
                         }
-                        Box {
+                        Box(Modifier.guideTarget(StudioGuide.QUEUE)) {
                             StudioAction("Print queue", Icons.AutoMirrored.Outlined.List, onClick = { queueOptions = true })
                             DropdownMenu(expanded = queueOptions, onDismissRequest = { queueOptions = false }) {
                                 DropdownMenuItem(text = { Text("Add this face to queue") }, onClick = { queueOptions = false; addToQueue() })

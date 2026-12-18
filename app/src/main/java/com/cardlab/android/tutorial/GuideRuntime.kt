@@ -56,6 +56,14 @@ class GuideRuntime(private val store: GuideProgressStore) {
             store.load(definition)?.let { definition.id to it }
         }.toMap()
 
+    val positionLabel: String
+        get() {
+            val definition = GuideCatalog.entries.firstOrNull { it.definition.id == progress?.guideId }?.definition
+                ?: return "CardLAB guide"
+            val index = definition.steps.indexOfFirst { it.id == step?.id }
+            return if (index >= 0) "Step ${index + 1} of ${definition.steps.size}" else "CardLAB guide"
+        }
+
     fun ticket(): Ticket? = step?.takeIf { progress?.status == GuideStatus.ACTIVE }
         ?.let { Ticket(generation, it.id) }
 
@@ -116,7 +124,7 @@ class GuideRuntime(private val store: GuideProgressStore) {
 val LocalGuideRuntime = staticCompositionLocalOf<GuideRuntime?> { null }
 
 @Composable
-fun GuideHost(runtime: GuideRuntime, positionLabel: String, facts: () -> Set<String> = { emptySet() },
+fun GuideHost(runtime: GuideRuntime, positionLabel: String = runtime.positionLabel, facts: () -> Set<String> = { emptySet() },
               content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalGuideRuntime provides runtime, LocalGuideTargets provides runtime.targets) {
         androidx.compose.foundation.layout.Box {

@@ -1,0 +1,23 @@
+name: Verified CardLAB acceptance APK
+on:
+  push:
+    branches: [cardlab-v0215-acceptance-artifact]
+permissions:
+  contents: read
+jobs:
+  artifact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify the signed acceptance APK checksum
+        run: sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CardLAB-0.2.15-acceptance
+          path: |
+            CardLAB-0.2.15.apk
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

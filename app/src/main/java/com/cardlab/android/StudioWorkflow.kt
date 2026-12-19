@@ -57,7 +57,7 @@ fun StudioDimensionsDialog(initial:CardDimensions,onDismiss:()->Unit,onApply:(Ca
             }
             OutlinedTextField(presetName,{presetName=it},label={Text("Preset name")},singleLine=true)
             TextButton(enabled=candidate!=null && presetName.isNotBlank(),onClick={candidate?.let{d->prefs.edit().putString(presetName.trim(),listOf(d.width,d.height,d.clearance,d.cornerRadius,d.bleed).joinToString(",")).apply();presets=prefs.all.keys.sorted();presetName=""}}){Text("Save current dimensions as preset")}
-            TextButton(onClick={width="54.0";height="85.6";clearance="0.8";radius="3.0";bleed="1.0"}){Text("Restore standard card")}
+            TextButton(onClick={width="54.0";height="85.6";clearance="0.8";radius="3.0";bleed="2.0"}){Text("Restore standard card")}
         }
     },confirmButton={TextButton(enabled=candidate!=null,onClick={candidate?.let(onApply)}){Text("Apply")}},
         dismissButton={TextButton(onClick=onDismiss){Text("Cancel")}})

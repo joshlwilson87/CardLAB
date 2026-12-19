@@ -950,7 +950,10 @@ class MainActivity : ComponentActivity() {
      }) else null)
    } else {
     val ownsHeader = page in setOf(Review, Podcasts, Jobs)
-    if (page == Home) HomeHeader { navigate(Settings) }
+    if (page == Home) HomeHeader(
+     onGuides = guide?.let { runtime -> { runtime.pause(); showGuides = true } },
+     onSettings = { navigate(Settings) }
+    )
     else HubHeader(
      page.title,
      onBack = if (navigation.canGoBack && !ownsHeader) ::back else null,
@@ -990,7 +993,6 @@ class MainActivity : ComponentActivity() {
           }) { Text("Later") }
          }
         }
-        OutlinedButton(onClick = { guide?.pause(); showGuides = true }, modifier = Modifier.fillMaxWidth()) { Text("Guides") }
         HomeHub(
        draftTitle, jobs, recentLibraryItems(playlists, recentIds), onCreate = { openSpotifyEntry() },
        onWrite = { navigate(Library) },

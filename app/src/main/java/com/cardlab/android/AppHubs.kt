@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -43,10 +44,13 @@ internal fun HubHeader(title: String, onBack: (() -> Unit)? = null, onSettings: 
 }
 
 @Composable
-internal fun HomeHeader(onSettings: () -> Unit) {
+internal fun HomeHeader(onGuides: (() -> Unit)?, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         BrandHeader(Modifier.weight(1f))
-        TextButton(onClick = onSettings) { Text("Settings") }
+        if (onGuides != null) TextButton(onClick = onGuides) { Text("Guides") }
+        IconButton(onClick = onSettings) {
+            Icon(painterResource(R.drawable.ic_settings), contentDescription = "Settings")
+        }
     }
 }
 

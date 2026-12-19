@@ -1,6 +1,6 @@
-# CardLAB 0.2.12
+# CardLAB 0.2.16
 
-- Find Yoto, Spotify, Canva, YouTube and SealEx controls together under Settings → Connections.
-- Open Canva connection settings without opening a Studio design.
-- Follow guided SealEx setup, from the official installer to choosing the sharing app and granting access to the audio folder.
-- New installations offer a setup shortcut on Home.
+- Open Guides from the Home header, beside the Settings cog.
+- Follow the redesigned Spotify, podcast and Studio guides, with clearer instructions and the ability to minimise and resume.
+- Open Seal directly from track review and follow clearer audio-readiness and playlist processing steps.
+- Updated system bars and spacing match the selected appearance.

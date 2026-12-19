@@ -3,6 +3,13 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.json.JSONObject
 class StudioDesignTest {
+    @Test fun existingBleedAndCanvaLinksArePreserved(){
+        val original = StudioTemplates.create("Existing", null).copy(dimensions = CardDimensions(bleed = 1.0)).linkCanva(false, "front", "url")
+        val restored = StudioDesign.read(original.json())
+        assertEquals(original, restored)
+        assertEquals(1.0, restored.dimensions.bleed, 0.00001)
+        assertEquals(54.4, restored.dimensions.printWidth, 0.00001)
+    }
     @Test fun roundTrip(){
         val original=StudioTemplates.create("Stories","https://example.com/art.png","playlist",4)
             .copy(dimensions=CardDimensions(53.0,85.0),gradientEnd=0xff123456.toInt(),gradientAngle=135f,

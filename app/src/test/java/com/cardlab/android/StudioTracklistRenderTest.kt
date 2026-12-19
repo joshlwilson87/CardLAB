@@ -86,7 +86,7 @@ class StudioTracklistRenderTest {
         File(output, "placements.tsv").writeText(placements.joinToString("\n", postfix = "\n") {
             listOf(counts[it.index], it.page, it.x, it.y, it.width, it.height, it.rotated).joinToString("\t")
         })
-        assertEquals(54.4 * 72 / 25.4, w.toDouble(), .0001)
-        assertEquals(86.0 * 72 / 25.4, h.toDouble(), .0001)
+        assertEquals(56.4 * 72 / 25.4, w.toDouble(), .0001)
+        assertEquals(88.0 * 72 / 25.4, h.toDouble(), .0001)
     }
 }

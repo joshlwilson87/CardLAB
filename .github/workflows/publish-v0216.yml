@@ -1,0 +1,40 @@
+name: Publish verified CardLAB 0.2.16 APK
+on:
+  push:
+    branches: [cardlab-v0216-release-upload]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify, upload and publish the approved release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          timeout 240 gh run watch 50468772126 --repo "$GITHUB_REPOSITORY" --interval 10 --exit-status
+          gh run view 50468772126 --repo "$GITHUB_REPOSITORY" --json headSha,conclusion | jq -e '
+            .headSha=="699a45941458f939f640a2a37b730c5ae4b413c7" and .conclusion=="success"'
+          api="repos/$GITHUB_REPOSITORY/releases"
+          asset=CardLAB-0.2.16.apk
+          digest=4170a076c9bd818d7e8aaba29a82594702fd788d5ceeb49e57f361ae8d9297b6
+          printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -
+          gh api "$api/488934733" | jq -e '
+            .draft and (.prerelease|not) and .tag_name=="v0.2.16" and
+            .target_commitish=="699a45941458f939f640a2a37b730c5ae4b413c7" and (.assets|length)==0'
+          tagged=$(git ls-remote origin refs/tags/v0.2.16 | cut -f1)
+          [[ -z "$tagged" || "$tagged" == "699a45941458f939f640a2a37b730c5ae4b413c7" ]]
+          gh release upload v0.2.16 "$asset" --repo "$GITHUB_REPOSITORY"
+          gh api "$api/488934733" | jq -e --arg digest "sha256:$digest" '
+            .draft and (.assets|length)==1 and .assets[0].name=="CardLAB-0.2.16.apk" and
+            .assets[0].size==24690587 and .assets[0].state=="uploaded" and .assets[0].digest==$digest'
+          gh api "$api/latest" | jq -e '
+            .tag_name=="v0.2.12" and (.draft|not) and (.prerelease|not) and
+            .assets[0].digest=="sha256:6270622f0881407bd8704fa2b10d501cc2c7f05834423da447cb157d41779f4b"'
+          gh release edit v0.2.16 --draft=false --latest --repo "$GITHUB_REPOSITORY"

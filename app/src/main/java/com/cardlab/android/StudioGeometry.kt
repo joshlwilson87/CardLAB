@@ -1,7 +1,7 @@
 package com.cardlab.android
 
 data class CardDimensions(val width: Double = 54.0, val height: Double = 85.6,
-    val clearance: Double = 0.8, val cornerRadius: Double = 3.0, val bleed: Double = 1.0) {
+    val clearance: Double = 0.8, val cornerRadius: Double = 3.0, val bleed: Double = 2.0) {
     init {
         require(width.isFinite() && height.isFinite() && width in 10.0..190.0 && height in 10.0..277.0)
         require(clearance.isFinite() && clearance >= 0 && clearance * 2 < minOf(width,height))
